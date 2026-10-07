@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add Linux desktop support (Dart-only, native actions throw `UnsupportedError`). (#3272)
+
 ## 5.0.0-dev.1
 
 - **Breaking:** Require Flutter 3.44 and Dart 3.12 or newer. See `migration5.md`. (#3377)

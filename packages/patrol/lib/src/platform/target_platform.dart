@@ -18,6 +18,8 @@ enum PatrolTargetPlatform {
 
   /// Windows.
   windows,
+  /// Linux desktop.
+  linux,
 }
 
 /// The platform this test run targets.
@@ -57,6 +59,9 @@ PatrolTargetPlatform get patrolTargetPlatform {
   if (current_platform.isWindows) {
     return PatrolTargetPlatform.windows;
   }
+  if (current_platform.isLinux) {
+    return PatrolTargetPlatform.linux;
+  }
 
   throw UnsupportedError('Patrol does not support the current platform');
 }
@@ -70,6 +75,7 @@ PatrolTargetPlatform parsePatrolTargetPlatform(String name) {
     'macos' => PatrolTargetPlatform.macOS,
     'web' => PatrolTargetPlatform.web,
     'windows' => PatrolTargetPlatform.windows,
+    'linux' => PatrolTargetPlatform.linux,
     _ => throw StateError(
       'Build-time test discovery reported an unknown target platform "$name". '
       'Your patrol_cli and patrol versions are probably incompatible.',

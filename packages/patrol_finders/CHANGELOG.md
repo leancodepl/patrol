@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add `isLinux` getter to `PatrolTester`. (#3272)
+
 ## 4.0.0-dev.1
 
 - Add `PatrolTesterConfig.dragWithoutFling`. When true, scrolling methods such as `scrollTo()`
