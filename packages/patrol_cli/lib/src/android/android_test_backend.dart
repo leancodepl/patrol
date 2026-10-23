@@ -507,6 +507,7 @@ allprojects { project ->
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
+              testFileSuffix: options.flutter.testFileSuffix,
               onLogEntry: composeLogEntryCallback(
                 onLogEntry: onLogEntry,
                 videoRecordingManager: videoRecordingManager,
@@ -775,6 +776,7 @@ allprojects { project ->
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
+              testFileSuffix: options.flutter.testFileSuffix,
               onLogEntry: composeLogEntryCallback(
                 onLogEntry: onLogEntry,
                 videoRecordingManager: videoRecordingManager,
@@ -892,6 +894,7 @@ allprojects { project ->
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
+              testFileSuffix: options.flutter.testFileSuffix,
               onLogEntry: onLogEntry,
             )
             ..listen()
