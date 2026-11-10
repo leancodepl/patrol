@@ -55,6 +55,21 @@ void main() {
       expect(definition.canAttachAt(1), isTrue);
       expect(definition.canAttachAt(2), isFalse);
       expect(definition.canAttachAt(3), isFalse);
+      expect(definition.relaunchesApp, isTrue);
+    });
+
+    test('a test whose later phases all attach does not relaunch the app', () {
+      final definition = patrolPhasesOf(
+        phases([
+          PatrolPhase((_) => Future.value()),
+          PatrolPhase(
+            (_) => Future.value(),
+            launch: const PatrolAppLaunch.attach(),
+          ),
+        ]),
+      )!;
+
+      expect(definition.relaunchesApp, isFalse);
     });
 
     test('rejects an empty phase list', () {

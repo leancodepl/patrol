@@ -95,6 +95,10 @@ final class PatrolPhases {
     return requestedPhaseIndex ?? 0;
   }
 
+  /// Whether a phase after the first one kills the app and launches it again.
+  bool get relaunchesApp =>
+      phases.skip(1).any((phase) => !phase.launch.keepsProcess);
+
   /// Describes how to start the phase after [phaseIndex].
   PatrolPhaseContinuation? continuationAfter(int phaseIndex) {
     phaseAt(phaseIndex);

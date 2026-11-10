@@ -17,10 +17,22 @@ class PatrolAppServiceClient(private val address: String) {
     // The connection is created on first use. By then the app has reported its readiness,
     // and with it the port its PatrolAppService listens on.
     private val lazyClient = lazy {
+        // Read before the port: an engine records its port before it bumps the generation, so
+        // this generation is never newer than the engine the port belongs to.
+        val generation = PatrolEngines.generation
         Client(address = address, port = port, timeout = timeout, timeUnit = timeUnit).also {
+            connectedGeneration = generation
             Logger.i("Created PatrolAppServiceClient: ${it.serverUrl}")
         }
     }
+
+    /**
+     * The [PatrolEngines.generation] whose port this client connects to, or null before its
+     * first request.
+     */
+    @Volatile
+    var connectedGeneration: Int? = null
+        private set
     private val client: Client
         get() = lazyClient.value
 
@@ -32,7 +44,7 @@ class PatrolAppServiceClient(private val address: String) {
      */
     val port: Int
         get() {
-            PatrolServer.appServicePort?.let { return it }
+            PatrolEngines.appServicePort?.let { return it }
 
             val portStr = patrolBuildConfigString("PATROL_APP_PORT")
             if (portStr == null) {
@@ -56,10 +68,13 @@ class PatrolAppServiceClient(private val address: String) {
 
     @Throws(PatrolAppServiceClientException::class)
     fun runDartTest(name: String): Contracts.RunDartTestResponse {
-        Logger.i("PatrolAppServiceClient.runDartTest($name)")
-        return client.runDartTest(Contracts.RunDartTestRequest(name))
+        return runDartTest(name, null, false)
     }
 
+    /**
+     * Runs [phaseIndex] of the Dart test [name], or the test from its start if it is null.
+     * [engineRestarted] tells the app that the runner attached to a new Flutter engine.
+     */
     @Throws(PatrolAppServiceClientException::class)
     fun runDartTest(
         name: String,

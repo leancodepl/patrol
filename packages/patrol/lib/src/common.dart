@@ -223,10 +223,12 @@ void patrolTest(
               ? ''
               : ' phase ${attachedPhaseIndex - 1}';
           throw StateError(
-            'The app restarted its Flutter engine while this test was '
-            'running$where, so the Dart test could not continue. If the '
-            'restart is expected, split the test with phases() and start the '
-            'phase that follows the restart with PatrolAppLaunch.attach().',
+            'The app restarted its Flutter engine, or started another one, '
+            'while this test was running$where, so the Dart test could not '
+            'continue. If the restart is expected, split the test with '
+            'phases() and start the phase that follows the restart with '
+            'PatrolAppLaunch.attach(). Patrol supports one Flutter engine at a '
+            'time.',
           );
         }
 
@@ -243,6 +245,14 @@ void patrolTest(
             throw UnsupportedError(
               'Phased Patrol tests with more than one phase are not supported '
               'with --coverage',
+            );
+          }
+          if (patrolBinding.patrolAppService.reuseAcrossTests &&
+              phasedTest.relaunchesApp) {
+            throw UnsupportedError(
+              'Phased Patrol tests that relaunch the app need the Android test '
+              'orchestrator, so they are not supported with BrowserStack Dart '
+              'coverage. Phases that use PatrolAppLaunch.attach() are.',
             );
           }
           phaseIndex = phasedTest.phaseIndexFor(requestedPhaseIndex);
@@ -274,7 +284,15 @@ void patrolTest(
 
           // The next phase attaches to the running app, and the engine is
           // still alive, so it runs here.
-          phaseIndex = nextRequest.phaseIndex ?? continuation.nextPhaseIndex;
+          if (nextRequest.name != global_state.currentTestFullName ||
+              nextRequest.phaseIndex != continuation.nextPhaseIndex) {
+            throw StateError(
+              'Expected phase ${continuation.nextPhaseIndex} of this test to '
+              'be requested next, but the native runner requested phase '
+              '${nextRequest.phaseIndex} of "${nextRequest.name}"',
+            );
+          }
+          phaseIndex = continuation.nextPhaseIndex;
           callbackToRun = phasedTest!.phaseAt(phaseIndex).callback;
         }
       } catch (err, st) {
