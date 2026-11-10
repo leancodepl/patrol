@@ -1,3 +1,10 @@
+## Unreleased
+
+- Add `PatrolAppLaunch.attach()`, which starts a phase in the running app. The test continues when
+  the app restarts its Flutter engine without a process death, e.g. when Android recreates the
+  activity for a deep link. A test that does not expect such a restart now fails with a clear
+  message instead of hanging.
+
 ## 5.0.0-dev.2
 
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw

@@ -54,9 +54,22 @@ class PatrolAppServiceClient {
     }
 
     @Throws(PatrolAppServiceClientException::class)
-    fun runDartTest(name: String, phaseIndex: Long): Contracts.RunDartTestResponse {
-        Logger.i("PatrolAppServiceClient.runDartTest($name, phaseIndex=$phaseIndex)")
-        return client.runDartTest(Contracts.RunDartTestRequest(name, phaseIndex))
+    fun runDartTest(
+        name: String,
+        phaseIndex: Long?,
+        engineRestarted: Boolean
+    ): Contracts.RunDartTestResponse {
+        Logger.i(
+            "PatrolAppServiceClient.runDartTest($name, phaseIndex=$phaseIndex, " +
+                "engineRestarted=$engineRestarted)"
+        )
+        return client.runDartTest(
+            Contracts.RunDartTestRequest(
+                name,
+                phaseIndex,
+                if (engineRestarted) true else null
+            )
+        )
     }
 
     fun close() {
