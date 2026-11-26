@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Regenerate API contracts for `PatrolAppLaunch.cleanInstall()`:
+  `RunDartTestResponse.nextPhaseCleanInstall`. (#3492)
 - Regenerate API contracts for `PatrolAppLaunch.attach()` and per-engine app service ports:
   `RunDartTestRequest.engineRestarted`, `RunDartTestResponse.nextPhaseKeepsProcess` and the
   port reported by `markPatrolAppServiceReady`. (#3393)
