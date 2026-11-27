@@ -18,6 +18,7 @@ enum PatrolTargetPlatform {
 
   /// Windows.
   windows,
+
   /// Linux desktop.
   linux,
 }

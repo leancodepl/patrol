@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add `isLinux` getter to `PatrolTester`. (#3272)
+- Add `isLinux` getter to `PatrolTester`. (#3308)
 
 ## 4.0.0-dev.1
 

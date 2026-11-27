@@ -12,5 +12,6 @@ const isMacOS = false;
 
 /// True if running on Windows.
 const isWindows = false;
+
 /// True if running on Linux.
 const isLinux = false;

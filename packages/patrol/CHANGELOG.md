@@ -1,6 +1,8 @@
 ## Unreleased
 
-- Add Linux desktop support (Dart-only, native actions throw `UnsupportedError`). (#3272)
+- Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
+  `UnsupportedError`. Adds `PatrolTargetPlatform.linux`. Needs a `patrol_cli` release that includes
+  Linux support (#3310). (#3308)
 
 ## 5.0.0-dev.1
 
