@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add Linux desktop support to `patrol build`, `patrol test` and `patrol develop` (Dart-only). (#3272)
+- Add Linux desktop support to `patrol build`, `patrol test` and `patrol develop` (Dart-only). (#3310)
 
 ## 5.0.0-dev.1
 
