@@ -272,6 +272,7 @@ void logDevelopRunEnd(PatrolLogWriter patrolLog) {
       ),
     )
     ..log(ConfigEntry(config: const {ConfigEntry.developCompletedKey: true}));
+  global_state.markDevelopRunOutcomeReported();
 }
 
 /// Creates a DartGroupEntry by visiting the subgroups of [parentGroup].

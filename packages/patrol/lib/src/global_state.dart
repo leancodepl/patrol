@@ -73,7 +73,17 @@ LiveTest? _failureReportedFor;
 /// test.
 void markCurrentTestFailureReported() {
   _failureReportedFor = Invoker.current!.liveTest;
+  markDevelopRunOutcomeReported();
 }
+
+var _developRunOutcomeReported = false;
+
+/// Records that the develop log has the end of the run or a failure entry,
+/// either of which ends the wait of `patrol mcp`.
+void markDevelopRunOutcomeReported() => _developRunOutcomeReported = true;
+
+/// Whether the develop log has the end of the run or a failure entry.
+bool get isDevelopRunOutcomeReported => _developRunOutcomeReported;
 
 /// Whether the current test failed without a failure entry in the develop log,
 /// which happens when a `setUp` throws and the test body never runs.

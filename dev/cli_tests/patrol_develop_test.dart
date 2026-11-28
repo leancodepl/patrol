@@ -66,12 +66,15 @@ void main() {
 $body}
 ''';
 
-/// The name of the test whose `setUp` throws in the last stage.
+/// The name of the test whose `setUp` throws.
 const setUpThrowsTestName = 'This test has a setUp that throws';
 
+/// The name of the failure entry logged for a `setUpAll` that throws.
+const setUpAllFailureName = '(setUpAll)';
+
 /// Files the test hot restarts into, in order. Each stage ends when `done`
-/// holds for its output: the end of the run, or for a throwing `setUp`, the
-/// test's failure entry.
+/// holds for its output: the end of the run, or for a throwing `setUp` or
+/// `setUpAll`, the failure entry.
 final skipStages =
     <({String name, String contents, bool Function(String) done})>[
       (
@@ -119,6 +122,15 @@ ${_passingTest()}
         contents: _testFile('''
   setUp(() => throw StateError('setUp failed'));
   patrol('$setUpThrowsTestName', (\$) async {});
+'''),
+      ),
+      (
+        name: 'a setUpAll that throws',
+        done: (output) =>
+            output.contains('❌') && output.contains(setUpAllFailureName),
+        contents: _testFile(r'''
+  setUpAll(() => throw StateError('setUpAll failed'));
+  patrol('This test never runs', ($) async {});
 '''),
       ),
     ];
