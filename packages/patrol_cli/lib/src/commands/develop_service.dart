@@ -133,7 +133,11 @@ class DevelopService {
   /// succeeded.
   String? _currentTestFile;
 
-  /// The dart-defines the running `flutter attach` compiles with; set by [run].
+  /// The target of the [restartInto] that is running.
+  String? _switchingTo;
+
+  /// The dart-defines the running `flutter attach` compiles with; set by [run]
+  /// and by a [restartInto] that replaced `flutter attach`.
   Map<String, String> _attachDartDefines = const {};
 
   /// The dart-defines of [_attachDartDefines] that patrol sets itself; set by
@@ -218,14 +222,18 @@ class DevelopService {
   /// new build.
   ///
   /// Returns null once the app runs the new test. Otherwise returns why it
-  /// does not, such as the compiler output of a rejected restart; the
-  /// session then keeps running the previous test, and the bundle is restored
-  /// so a later restart reruns it.
+  /// does not; the session then keeps running the previous test, and the
+  /// bundle is restored so a later restart reruns it. A switch that is still
+  /// running refuses another one.
   Future<String?> restartInto(
     String target, {
     Map<String, String> dartDefines = const {},
     Duration timeout = const Duration(minutes: 2),
   }) async {
+    if (_switchingTo case final other?) {
+      return 'The hot restart into $other is still running. Wait for it to '
+          'end, then switch again.';
+    }
     final bundleTarget = _bundleTarget;
     if (bundleTarget == null) {
       return 'This develop session runs a bundle it did not generate '
@@ -282,7 +290,11 @@ class DevelopService {
     }
 
     _acceptLogEntries = false;
+    _switchingTo = target;
     final previousDartDefines = _attachDartDefines;
+    // A replaced `flutter attach` compiles with the new defines whether or not
+    // the restart through it succeeds.
+    var attachHasNewDefines = reattach;
     if (reattach) {
       _attachDartDefines = newDartDefines;
       unawaited(
@@ -293,6 +305,9 @@ class DevelopService {
               onFailed: onFailed,
             )
             .catchError((Object err) {
+              if (err is StateError) {
+                attachHasNewDefines = false;
+              }
               if (!outcome.isCompleted) {
                 outcome.complete('Could not attach with the new defines: $err');
               }
@@ -319,12 +334,15 @@ class DevelopService {
           '${timeout.inSeconds}s.';
     } finally {
       _acceptLogEntries = true;
+      _switchingTo = null;
     }
 
     if (failure == null) {
       _currentTestFile = testFile;
     } else {
-      _attachDartDefines = previousDartDefines;
+      if (!attachHasNewDefines) {
+        _attachDartDefines = previousDartDefines;
+      }
       if (previousBundle != null) {
         bundle.writeAsStringSync(previousBundle);
       }

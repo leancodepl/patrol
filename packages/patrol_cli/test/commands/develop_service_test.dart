@@ -875,6 +875,47 @@ void main() {
         );
       });
 
+      test('keeps the new dart-defines when the restart through the replaced '
+          'flutter attach fails', () async {
+        void Function(String compilerOutput)? reattachFailed;
+        when(
+          () => flutterTool.reattach(
+            dartDefines: any(named: 'dartDefines'),
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        ).thenAnswer((invocation) async {
+          reattachFailed =
+              invocation.namedArguments[#onFailed]
+                  as void Function(String compilerOutput)?;
+        });
+        final service = await startSession();
+
+        final switched = service.restartInto(
+          'b_test.dart',
+          dartDefines: {'API_URL': 'two'},
+        );
+        await _waitFor(() => reattachFailed != null);
+        reattachFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
+
+        expect(await switched, contains('Error'));
+        expect(service.changesDartDefines({'API_URL': 'two'}), isFalse);
+      });
+
+      test('refuses a switch while another one is still running', () async {
+        final service = await startSession();
+
+        final first = service.restartInto('b_test.dart');
+        await _waitFor(() => restartCompleted != null);
+        expect(
+          await service.restartInto('b_test.dart'),
+          contains('still running'),
+        );
+
+        restartCompleted!();
+        expect(await first, isNull);
+      });
+
       test('switches a web session through the web backend', () async {
         registerFallbackValue(
           const WebAppOptions(
