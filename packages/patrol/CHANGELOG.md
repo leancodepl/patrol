@@ -1,3 +1,8 @@
+## Unreleased
+
+- The message after the last test of a `patrol develop` session names `t`, which switches the
+  test file. (#3451)
+
 ## 5.0.0-dev.1
 
 - **Breaking:** Require Flutter 3.44 and Dart 3.12 or newer. See `migration5.md`. (#3377)
