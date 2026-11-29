@@ -1,9 +1,10 @@
 ## Unreleased
 
-- With `--full-isolation` on iOS, try deleting the app through Springboard up to 3 times when an
-  attempt fails before "Remove App" is tapped, and don't press an app icon that is off the visible
-  home screen. Springboard can lag for a few seconds, for example while the simulator finishes the
-  previous test's screen recording, and the deletion then failed the next test.
+- With `--full-isolation` on iOS, wait until Springboard settles on a home screen before looking for
+  the app icon, press the icon only if Springboard still shows the same home screen, and try deleting
+  the app up to 3 times when an attempt fails before "Remove App" is tapped. Springboard can lag for a
+  few seconds, for example while the simulator finishes the previous test's screen recording, and the
+  deletion then failed the next test.
 
 ## 5.0.0-dev.1
 

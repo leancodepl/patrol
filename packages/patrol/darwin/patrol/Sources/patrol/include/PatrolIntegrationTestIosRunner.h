@@ -153,9 +153,10 @@ static const int PatrolUninstallAttempts = 3;
                                                                                                                      \
   /* Looks for the app's icon on the home screens and deletes it, in one attempt. */                                 \
   +(PatrolUninstallResult)uninstallAppNamed : (NSString *)appName fromSpringboard : (XCUIApplication *)springboard { \
-    /* Go to home screen (springboard) by pressing home button */                                                    \
+    /* Go to home screen (springboard) by pressing home button. Under load Springboard can apply the press           \
+       seconds later and switch to the first home screen only then, so wait until it settles. */                     \
     [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                    \
-    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                               \
+    NSString *page = [self settledHomeScreenPageIn:springboard];                                                     \
                                                                                                                      \
     /* Search for app icon on current screen and subsequent screens */                                               \
     int maxScreens = 10; /* Maximum number of screens to check */                                                    \
@@ -164,7 +165,8 @@ static const int PatrolUninstallAttempts = 3;
                                                                                                                      \
       XCUIElement *icon = springboard.icons[appName];                                                                \
       if ([self isIconOnScreen:icon inSpringboard:springboard]) {                                                    \
-        NSLog(@"App icon found on screen %d: %@", currentScreen + 1, appName);                                       \
+        NSLog(@"App icon found on screen %d (%@): %@", currentScreen + 1, page, appName);                            \
+        CGRect foundFrame = icon.frame;                                                                              \
                                                                                                                      \
         /* From the long press on, Springboard animates and does not become idle, so XCTest would wait               \
            a minute for it after every step. Wait for each element instead. If this XCTest has no wait to            \
@@ -172,10 +174,14 @@ static const int PatrolUninstallAttempts = 3;
         NSTimeInterval patience = PatrolReplaceQuiescenceWait() ? 1.0 : 40.0;                                        \
         __block PatrolUninstallResult result = PatrolUninstallResultRetry;                                           \
         PatrolWithoutQuiescenceWait(^{                                                                               \
-          /* XCTest fails the test when it presses an icon that is not hittable, so check it again right             \
-             before the press: the home screen may still have been settling. */                                      \
-          if (![self isIconOnScreen:icon inSpringboard:springboard]) {                                               \
-            NSLog(@"App icon moved off the screen before Patrol could press it: %@", appName);                       \
+          /* XCTest fails the test when it presses an icon that is not hittable. So right before the press,          \
+             check that Springboard still shows the same home screen and the icon has not moved. */                  \
+          [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];                         \
+          NSString *pageNow = [self homeScreenPageIn:springboard];                                                   \
+          if ((page != pageNow && ![page isEqualToString:pageNow]) ||                                                \
+              ![self isIconOnScreen:icon inSpringboard:springboard] || !CGRectEqualToRect(icon.frame, foundFrame)) { \
+            NSLog(@"Springboard left the home screen with the app icon before Patrol could press it (%@ -> %@): %@", \
+                  page, pageNow, appName);                                                                           \
             return;                                                                                                  \
           }                                                                                                          \
           [icon pressForDuration:1.3];                                                                               \
@@ -193,7 +199,7 @@ static const int PatrolUninstallAttempts = 3;
                      thenDragToCoordinate:endCoordinate                                                              \
                              withVelocity:XCUIGestureVelocityFast                                                    \
                       thenHoldForDuration:0.0];                                                                      \
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                           \
+        page = [self settledHomeScreenPageIn:springboard];                                                           \
       }                                                                                                              \
     }                                                                                                                \
                                                                                                                      \
@@ -205,6 +211,31 @@ static const int PatrolUninstallAttempts = 3;
     }                                                                                                                \
     /* Patrol has not touched the app yet, so it is still installed. */                                              \
     return PatrolUninstallResultRetry;                                                                               \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* The value of Springboard's home screen page indicator, such as "page 2 of 3" in the device's language,          \
+     or nil when it has none, for example with a single home screen. Patrol only compares it. */                     \
+  +(NSString *)homeScreenPageIn : (XCUIApplication *)springboard {                                                   \
+    XCUIElement *indicator = springboard.pageIndicators.firstMatch;                                                  \
+    return indicator.exists ? [indicator.value description] : nil;                                                   \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* Waits until the home screen page indicator has not changed for a second, at most 10 s, and returns              \
+     its value. */                                                                                                   \
+  +(NSString *)settledHomeScreenPageIn : (XCUIApplication *)springboard {                                            \
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10.0];                                                   \
+    NSString *page = [self homeScreenPageIn:springboard];                                                            \
+    NSDate *stableSince = [NSDate date];                                                                             \
+    while (-stableSince.timeIntervalSinceNow < 1.0 && deadline.timeIntervalSinceNow > 0) {                           \
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];                             \
+      NSString *current = [self homeScreenPageIn:springboard];                                                       \
+      if (current != page && ![current isEqualToString:page]) {                                                      \
+        NSLog(@"Home screen page changed: %@ -> %@", page, current);                                                 \
+        page = current;                                                                                              \
+        stableSince = [NSDate date];                                                                                 \
+      }                                                                                                              \
+    }                                                                                                                \
+    return page;                                                                                                     \
   }                                                                                                                  \
                                                                                                                      \
   /* Whether [icon] is on the visible home screen. XCTest can report an icon on another home screen, with            \
