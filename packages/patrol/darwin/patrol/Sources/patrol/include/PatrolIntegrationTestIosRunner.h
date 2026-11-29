@@ -86,9 +86,9 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
 // The outcome of one attempt to delete the app through Springboard.
 typedef NS_ENUM(NSInteger, PatrolUninstallResult) {
   PatrolUninstallResultDeleted,
-  // Failed before Patrol tapped "Remove App", so the app is still installed and Patrol can try again.
+  // Failed while the app is still installed, e.g. before Patrol tapped "Remove App", so Patrol can try again.
   PatrolUninstallResultRetry,
-  // Failed after "Remove App", when it isn't known whether the app is still installed.
+  // Failed when it isn't known whether the app is still installed.
   PatrolUninstallResultFailed,
 };
 
@@ -131,8 +131,8 @@ static const int PatrolUninstallAttempts = 3;
     XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];      \
                                                                                                                      \
     /* Springboard can lag behind or report a stale home screen for a few seconds, for example while the             \
-       simulator finishes the screen recording of the previous test. An attempt that fails before Patrol             \
-       taps "Remove App" leaves the app installed, so start again from the home screen. */                           \
+       simulator finishes the screen recording of the previous test. When an attempt fails while the app is          \
+       still installed, start again from the home screen. */                                                         \
     for (int attempt = 1;; attempt++) {                                                                              \
       PatrolUninstallResult result = [self uninstallAppNamed:appName fromSpringboard:springboard];                   \
       if (result == PatrolUninstallResultDeleted) {                                                                  \
@@ -276,9 +276,14 @@ static const int PatrolUninstallAttempts = 3;
     BOOL confirmedDelete = NO;                                                                                       \
     while (goneSince == nil || -goneSince.timeIntervalSinceNow < (confirmedDelete ? 1.0 : 3.0)) {                    \
       if (deadline.timeIntervalSinceNow <= 0) {                                                                      \
-        if (anyAlert.exists && !confirmButton.exists) {                                                              \
-          NSLog(@"An alert Patrol does not recognize is open: %@, buttons: %@", anyAlert.label,                      \
+        if (anyAlert.exists) {                                                                                       \
+          NSLog(@"An alert is still open: %@, buttons: %@", anyAlert.label,                                          \
                 [anyAlert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                    \
+        } else if (icon.exists && !removeAppButton.exists) {                                                         \
+          /* No alert or menu is left, and the icon is still on the home screen, so the app was not deleted.         \
+             If it was after all, the next attempt does not find the icon and fails the same way. */                 \
+          NSLog(@"The app icon is still on the home screen, so the app was not deleted: %@", appName);               \
+          return PatrolUninstallResultRetry;                                                                         \
         }                                                                                                            \
         NSLog(@"Could not confirm deleting the app: %@", appName);                                                   \
         return PatrolUninstallResultFailed;                                                                          \
