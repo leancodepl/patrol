@@ -114,6 +114,21 @@ void main() {
       ]);
     });
 
+    test('folds the backslash paths of a Windows host', () {
+      final tree = TestTree([
+        r'patrol_test\example_test.dart',
+        r'patrol_test\internal\group_test.dart',
+      ]);
+
+      expect(_plain(tree.render(maxRows: 20)).first, 'patrol_test/');
+      expect(_rows(tree), ['❯ ▸ internal/', '    example_test.dart']);
+      tree
+        ..onKey(TreeKey.right)
+        ..onKey(TreeKey.right);
+      expect(tree.onKey(TreeKey.enter), TreeOutcome.chosen);
+      expect(tree.chosen, r'patrol_test\internal\group_test.dart');
+    });
+
     test('cancels with Esc', () {
       expect(TestTree(_testFiles).onKey(TreeKey.cancel), TreeOutcome.cancelled);
     });

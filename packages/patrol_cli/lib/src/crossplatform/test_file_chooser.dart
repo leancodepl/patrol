@@ -250,7 +250,7 @@ class TestTree {
   TestTree(List<String> testFiles, {String? current}) : _current = current {
     var root = _Directory('', null);
     for (final file in testFiles) {
-      final segments = file.split('/');
+      final segments = _segments(file);
       var directory = root;
       for (final segment in segments.take(segments.length - 1)) {
         directory = directory.directories.putIfAbsent(
@@ -324,7 +324,7 @@ class TestTree {
   }
 
   _Directory? _directoryOf(String file) {
-    final segments = file.split('/');
+    final segments = _segments(file);
     _Directory? directory = _root;
     final rootDepth = _root.path.isEmpty ? 0 : _root.path.split('/').length;
     for (final segment in segments.take(segments.length - 1).skip(rootDepth)) {
@@ -414,7 +414,10 @@ class TestTree {
     return '  $indent$label';
   }
 
-  static String _name(String file) => file.split('/').last;
+  static String _name(String file) => _segments(file).last;
+
+  /// A Windows host names test files with backslashes.
+  static List<String> _segments(String file) => file.split(RegExp(r'[/\\]'));
 }
 
 class _Row {
