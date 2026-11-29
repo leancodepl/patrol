@@ -16,6 +16,7 @@
   `patrol test-without-building`, now exits with code 130 instead of 1, without a request to report
   a bug. The uninstall after `patrol test` gives up after 30 seconds when the device no longer
   answers. (#3454)
+- Report a dead `flutter attach` or `flutter logs` in `patrol develop`. (#3234)
 
 ## 4.10.0
 
