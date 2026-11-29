@@ -129,6 +129,10 @@ class DevelopService {
   /// generated the bundle.
   ({String testDirectory, String testFileSuffix})? _bundleTarget;
 
+  /// The test file the session runs; set by [run] and by a [restartInto] that
+  /// succeeded.
+  String? _currentTestFile;
+
   /// The dart-defines the running `flutter attach` compiles with; set by [run].
   Map<String, String> _attachDartDefines = const {};
 
@@ -317,7 +321,9 @@ class DevelopService {
       _acceptLogEntries = true;
     }
 
-    if (failure != null) {
+    if (failure == null) {
+      _currentTestFile = testFile;
+    } else {
       _attachDartDefines = previousDartDefines;
       if (previousBundle != null) {
         bundle.writeAsStringSync(previousBundle);
@@ -341,6 +347,7 @@ class DevelopService {
     }
 
     _bundleTarget = null;
+    _currentTestFile = target;
     if (options.generateBundle) {
       _testBundler.createDevelopTestBundle(testDirectory, target);
       _bundleTarget = (
@@ -408,6 +415,10 @@ class DevelopService {
               ))
                 p.relative(testFile),
             ],
+            currentTest: () => switch (_currentTestFile) {
+              final testFile? => p.relative(testFile),
+              null => null,
+            },
             switchTo: restartInto,
           );
     final File entrypoint;

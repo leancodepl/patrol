@@ -328,6 +328,7 @@ void main() {
                 platform: platform,
                 stdin: keys.stream,
                 onExit: () async {},
+                interactiveTerminal: false,
               )
               ..testSwitcher = TestSwitcher(
                 listTests: () => [

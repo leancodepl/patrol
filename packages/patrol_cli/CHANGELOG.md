@@ -105,8 +105,9 @@
 - `patrol mcp`'s `run` takes `dartDefines`. On a running Android, iOS or macOS session a changed value
   reattaches to the app with it in about 10 seconds; on web, and for defines read by native code, it
   takes `reset: true`.
-- `t` in `patrol develop` lists the project's test files and hot restarts into the one whose number
-  you type, without a rebuild.
+- `t` in `patrol develop` shows the project's test files as a tree to walk with the arrow keys, and
+  hot restarts into the one picked with Enter, without a rebuild. Without an interactive terminal it
+  lists them numbered.
 
 - **BREAKING CHANGE**
   - Remove `--tags` from `patrol develop`. It was accepted but never applied, so a session ran

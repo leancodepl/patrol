@@ -9,9 +9,13 @@ import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/completer.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
+import 'package:patrol_cli/src/crossplatform/test_file_chooser.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/platform.dart';
 import 'package:process/process.dart';
+
+export 'package:patrol_cli/src/crossplatform/test_file_chooser.dart'
+    show TestFileChooser, TestSwitcher;
 
 class FlutterTool {
   FlutterTool({
@@ -25,6 +29,7 @@ class FlutterTool {
     required this._onExit,
     @visibleForTesting this._adbTimeout = const Duration(seconds: 5),
     @visibleForTesting this._restartRejectionGrace = const Duration(seconds: 2),
+    @visibleForTesting this._interactiveTerminal,
   }) : _disposeScope = DisposeScope() {
     _disposeScope.disposedBy(parentDisposeScope);
   }
@@ -57,7 +62,11 @@ class FlutterTool {
   /// while this is null.
   TestSwitcher? testSwitcher;
 
-  late final _testFileChooser = TestFileChooser(_logger);
+  final bool? _interactiveTerminal;
+  late final _testFileChooser = TestFileChooser(
+    _logger,
+    interactive: _interactiveTerminal,
+  );
 
   String get _keyCommands => [
     'Patrol develop key commands:',
@@ -839,89 +848,6 @@ String getObservationUrl(String line) {
     );
   }
   return line.substring(startIndex);
-}
-
-/// What `t` in a develop session needs to switch the test file it runs.
-class TestSwitcher {
-  const TestSwitcher({required this.listTests, required this.switchTo});
-
-  /// The test files to offer, as the user names them.
-  final List<String> Function() listTests;
-
-  /// Hot-restarts the session into the test file. Returns null once it runs
-  /// it, otherwise why it does not.
-  final Future<String?> Function(String testFile) switchTo;
-}
-
-/// The `t` key of a develop session: offers the test files, then switches to
-/// the one whose number the user types before Enter. Any other key cancels.
-class TestFileChooser {
-  TestFileChooser(this._logger);
-
-  final Logger _logger;
-  List<String>? _offered;
-  TestSwitcher? _switcher;
-  var _typed = '';
-
-  /// Whether keys go to the choice instead of the session.
-  bool get isChoosing => _offered != null;
-
-  void offer(TestSwitcher switcher) {
-    final offered = switcher.listTests();
-    if (offered.isEmpty) {
-      _logger.warn('No test files to switch to.');
-      return;
-    }
-    _offered = offered;
-    _switcher = switcher;
-    _typed = '';
-    _logger.info(
-      [
-        'Type the number of the test file to run, then Enter:',
-        for (final (i, file) in offered.indexed) '${i + 1} $file',
-      ].join('\n'),
-    );
-  }
-
-  /// Handles keys typed while choosing, and returns once a chosen switch has
-  /// ended.
-  Future<void> onKeys(List<int> keys) async {
-    for (final char in String.fromCharCodes(keys).split('')) {
-      if (!isChoosing) {
-        return;
-      }
-      await _onKey(char);
-    }
-  }
-
-  Future<void> _onKey(String char) async {
-    if (RegExp('[0-9]').hasMatch(char)) {
-      _typed += char;
-      return;
-    }
-    final offered = _offered!;
-    final switcher = _switcher!;
-    final index = int.tryParse(_typed);
-    _offered = null;
-    _switcher = null;
-    _typed = '';
-    if ((char != '\r' && char != '\n') || index == null) {
-      _logger.info('Test switch cancelled.');
-      return;
-    }
-    if (index < 1 || index > offered.length) {
-      _logger.warn('No test file numbered $index.');
-      return;
-    }
-    final testFile = offered[index - 1];
-    _logger.success('Hot Restart into $testFile...');
-    final failure = await switcher.switchTo(testFile);
-    if (failure != null) {
-      _logger.warn(
-        'Still running the previous test file: ${failure.split('\n').first}',
-      );
-    }
-  }
 }
 
 class StdinModes {
