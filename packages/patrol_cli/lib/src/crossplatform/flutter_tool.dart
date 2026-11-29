@@ -110,7 +110,8 @@ class FlutterTool {
   ///
   /// If `flutter attach` hasn't connected yet the request is queued and sent
   /// as soon as it does. Once `flutter attach` has exited outside a quit, the
-  /// request is refused with a warning and neither callback fires.
+  /// request is refused with a warning and [onFailed] gets why it exited; an
+  /// exit while a restart is pending fails that restart the same way.
   ///
   /// [onCompleted] fires once `flutter attach` reports the restart as
   /// completed ('Restarted application ...'), not when it is requested.
@@ -127,6 +128,7 @@ class FlutterTool {
     // Repeats the stderr tail: a restart comes long after the exit scrolled by.
     if (_attachFailure case final failure?) {
       _logger.warn(failure);
+      onFailed?.call(failure);
       return;
     }
     _restartSettleTimer?.cancel();
@@ -526,6 +528,11 @@ class FlutterTool {
           _attachFailure = failure;
           _attachFailed.maybeComplete(failure);
           _logger.err(_attachUnavailable(code));
+          _pendingHotRestart = false;
+          if (_onRestartCompleted != null || _onRestartFailed != null) {
+            _restartErrors = StringBuffer(failure);
+            _settleRestart(completed: false);
+          }
           completer.maybeComplete();
         },
         onStderrLine: (line) => _restartErrors?.writeln(line),

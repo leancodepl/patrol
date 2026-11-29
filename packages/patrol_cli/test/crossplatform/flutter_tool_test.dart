@@ -789,12 +789,42 @@ void main() {
         expect(flutterTool.attachFailure, reason);
 
         var restarted = false;
-        flutterTool.hotRestart(onCompleted: () => restarted = true);
+        String? failure;
+        flutterTool.hotRestart(
+          onCompleted: () => restarted = true,
+          onFailed: (output) => failure = output,
+        );
 
         verify(() => logger.warn(reason)).called(1);
         expect(restarted, isFalse);
+        expect(failure, reason);
       },
     );
+
+    test('an exit fails the restart that waits for attach', () async {
+      final exited = Completer<int>();
+      stubProcess(
+        stdout: ['Syncing files to device...'],
+        exitCode: exited.future,
+      );
+      String? failure;
+      flutterTool.hotRestart(onFailed: (output) => failure = output);
+
+      unawaited(
+        flutterTool.attach(
+          flutterCommand: flutterCommand,
+          deviceId: 'testDeviceId',
+          target: 'target',
+          appId: 'appId',
+          dartDefines: {},
+          openBrowser: false,
+        ),
+      );
+      exited.complete(1);
+      await flutterTool.attachFailed.timeout(const Duration(seconds: 1));
+
+      expect(failure, allOf(isNotNull, contains('exited with code 1')));
+    });
 
     test('an exit after q records no failure', () async {
       final exited = Completer<int>();
