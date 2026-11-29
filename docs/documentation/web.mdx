@@ -19,7 +19,7 @@ This architecture allows you to write the same Patrol tests that work across mob
 
 ## Prerequisites
 
-Before running Patrol tests on web, ensure you have installed [Node.js](https://nodejs.org/).
+Before running Patrol tests on web, ensure you have installed [Node.js](https://nodejs.org/) 18 or newer.
 
 ## Running Tests on Web
 
@@ -64,8 +64,11 @@ Some options work only in Chromium:
 
 - `--coverage`, `--web-channel` and `--web-chromium-sandbox` are rejected with Firefox and WebKit.
 - The `clipboard-read` and `clipboard-write` permissions exist only in Chromium.
-- Firefox needs `--release` for now. In a debug build, the app stops starting after the first
-  tests.
+
+On Flutter older than 3.47, a debug web run can stall in any browser: once no page is connected to
+the debug server for about 15 s, later pages never start the app
+([flutter/flutter#178549](https://github.com/flutter/flutter/issues/178549)). A slow browser such as
+Firefox hits it more often. Upgrade Flutter or use `--release`.
 
 ### Supported Native Actions on Web
 
