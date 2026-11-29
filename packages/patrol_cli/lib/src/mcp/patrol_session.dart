@@ -454,6 +454,29 @@ final class PatrolSession {
         'Quit that session before running in ${requested.root}.';
   }
 
+  /// Why a reset cannot start [testFile]. It is asked while the session still
+  /// runs, because the reset quits that session before the cold start.
+  Future<String?> _resetRefusal({
+    required String testFile,
+    required String? requestedRoot,
+  }) async {
+    final ResolvedProject requested;
+    try {
+      requested = await _resolveProjectRoot(
+        testFile: testFile,
+        requestedRoot: requestedRoot,
+        remember: false,
+      );
+    } on ProjectResolutionException catch (err) {
+      return '$err';
+    }
+    if (cliOrigin.source == CliSource.project &&
+        !_servesFromProject(requested.root)) {
+      return _foreignProjectRefusal(requested.root);
+    }
+    return _incompatibilityRefusalIn(requested.root);
+  }
+
   /// Whether two paths lead to the same directory, symlinks included: on macOS
   /// a temporary directory is reached as both `/var/…` and `/private/var/…`.
   bool _sameDirectory(String a, String b) {
@@ -594,8 +617,9 @@ final class PatrolSession {
 
   /// The resolved project's `patrol` incompatibility, read on every call so an
   /// upgrade while the server runs counts.
-  String? get _versionWarning {
-    final root = _projectRoot;
+  String? get _versionWarning => _versionWarningIn(_projectRoot);
+
+  String? _versionWarningIn(String? root) {
     if (root == null) {
       return null;
     }
@@ -608,11 +632,14 @@ final class PatrolSession {
 
   /// Why a run refuses the resolved project's `patrol`, unless the develop args
   /// ask to run anyway.
-  String? get _incompatibilityRefusal {
+  String? get _incompatibilityRefusal =>
+      _incompatibilityRefusalIn(_projectRoot);
+
+  String? _incompatibilityRefusalIn(String? root) {
     if (developArgs.contains('--no-check-compatibility')) {
       return null;
     }
-    return switch (_versionWarning) {
+    return switch (_versionWarningIn(root)) {
       final incompatible? =>
         '$incompatible\n'
             'To run anyway, start the server with '
@@ -749,6 +776,10 @@ final class PatrolSession {
     final startDone = _startDone = Completer<void>();
     try {
       if (_isRunning) {
+        if (await _resetRefusal(testFile: testFile, requestedRoot: projectRoot)
+            case final refusal?) {
+          return refusal;
+        }
         // The cold start below waits for this session's teardown.
         sendCommand(SessionCommand.quit);
       }

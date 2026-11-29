@@ -1114,6 +1114,57 @@ packages:
     expect(fake.stdinChars, isNot(contains('R')));
   });
 
+  test('a reset refused for its project keeps the running session', () async {
+    final other = Directory.systemTemp.createTempSync('patrol_other_project');
+    addTearDown(() => other.deleteSync(recursive: true));
+    final fake = FakeDevelop(hotRestartReady: Future<void>.value());
+    final session = sessionWith(
+      fake,
+      cliOrigin: CliOrigin(
+        version: '4.9.0',
+        source: CliSource.project,
+        projectRoot: projectRoot.path,
+      ),
+    );
+    await startSession(session, 'app_test.dart');
+
+    final result = await session.startAndWait(
+      'app_test.dart',
+      device: 'test-device',
+      projectRoot: other.path,
+      timeout: const Duration(milliseconds: 50),
+      reset: true,
+    );
+
+    expect(result.started, isFalse);
+    expect(result.status.warning, contains('runs tests only there'));
+    expect(result.status.isDevelopRunning, isTrue);
+    expect(fake.events, ['create']);
+  });
+
+  test('a reset into a patrol this CLI cannot drive keeps the running '
+      'session', () async {
+    final other = Directory.systemTemp.createTempSync('patrol_other_project');
+    addTearDown(() => other.deleteSync(recursive: true));
+    File('${other.path}/pubspec.lock').writeAsStringSync(incompatibleLock());
+    final fake = FakeDevelop(hotRestartReady: Future<void>.value());
+    final session = sessionWith(fake);
+    await startSession(session, 'app_test.dart');
+
+    final result = await session.startAndWait(
+      'app_test.dart',
+      device: 'test-device',
+      projectRoot: other.path,
+      timeout: const Duration(milliseconds: 50),
+      reset: true,
+    );
+
+    expect(result.started, isFalse);
+    expect(result.status.warning, contains('compatibility-table'));
+    expect(result.status.isDevelopRunning, isTrue);
+    expect(fake.events, ['create']);
+  });
+
   test('refuses a hot restart while attach cannot act on it', () async {
     // hotRestartReady never completes: `flutter attach` would discard the 'R'.
     final fake = FakeDevelop();
