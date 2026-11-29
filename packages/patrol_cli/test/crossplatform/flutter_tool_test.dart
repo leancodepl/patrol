@@ -826,6 +826,72 @@ void main() {
       expect(failure, allOf(isNotNull, contains('exited with code 1')));
     });
 
+    test('a quit fails the hot restart it interrupts', () async {
+      final exited = Completer<int>();
+      final process = stubProcess(
+        stdout: ['Flutter run key commands.'],
+        exitCode: exited.future,
+      );
+      final processStdin = _MockIOSink();
+      when(() => process.stdin).thenReturn(processStdin);
+      when(() => processStdin.add(any())).thenReturn(null);
+      await flutterTool.attach(
+        flutterCommand: flutterCommand,
+        deviceId: 'testDeviceId',
+        target: 'target',
+        appId: 'appId',
+        dartDefines: {},
+        openBrowser: false,
+      );
+      String? failure;
+      flutterTool.hotRestart(onFailed: (output) => failure = output);
+
+      stdin.add('q'.codeUnits);
+      await pumpEventQueue();
+      exited.complete(0);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(failure, contains('quit before the hot restart finished'));
+      expect(flutterTool.attachFailure, isNull);
+    });
+
+    test(
+      'reattach after flutter attach exited fails without a new attach',
+      () async {
+        final exited = Completer<int>();
+        stubProcess(
+          stdout: ['Flutter run key commands.'],
+          exitCode: exited.future,
+        );
+        await flutterTool.attach(
+          flutterCommand: flutterCommand,
+          deviceId: 'testDeviceId',
+          target: 'target',
+          appId: 'appId',
+          dartDefines: {},
+          openBrowser: false,
+        );
+        exited.complete(1);
+        final reason = await flutterTool.attachFailed.timeout(
+          const Duration(seconds: 1),
+        );
+
+        String? failure;
+        await flutterTool.reattach(
+          dartDefines: {'API_URL': 'two'},
+          onFailed: (output) => failure = output,
+        );
+
+        expect(failure, reason);
+        verify(
+          () => processManager.start(
+            any(),
+            workingDirectory: any(named: 'workingDirectory'),
+          ),
+        ).called(1);
+      },
+    );
+
     test('an exit after q records no failure', () async {
       final exited = Completer<int>();
       stubProcess(

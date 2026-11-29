@@ -411,6 +411,13 @@ class FlutterTool {
     if (last == null || old == null) {
       throw StateError('Not attached to the app');
     }
+    // An attach that exited outside a quit stays refused, so a new one would
+    // start for nothing.
+    if (_attachFailure case final failure?) {
+      _logger.warn(failure);
+      onFailed?.call(failure);
+      return;
+    }
 
     _hotRestartActive = false;
     // Its exit handler treats an exit of anything but [_attachProcess] as
@@ -513,9 +520,17 @@ class FlutterTool {
       });
 
       void onExit(int code, String reason) {
-        if (scope.disposed ||
-            _quitting ||
-            !identical(process, _attachProcess)) {
+        if (!identical(process, _attachProcess)) {
+          return;
+        }
+        if (scope.disposed || _quitting) {
+          // Nothing completes a restart this process was running.
+          if (_onRestartCompleted != null || _onRestartFailed != null) {
+            _restartErrors = StringBuffer(
+              'flutter attach quit before the hot restart finished.',
+            );
+            _settleRestart(completed: false);
+          }
           return;
         }
         _hotRestartActive = false;
