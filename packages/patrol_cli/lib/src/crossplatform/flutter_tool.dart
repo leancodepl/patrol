@@ -512,29 +512,31 @@ class FlutterTool {
         completer.maybeComplete();
       });
 
+      void onExit(int code, String reason) {
+        if (scope.disposed ||
+            _quitting ||
+            !identical(process, _attachProcess)) {
+          return;
+        }
+        _hotRestartActive = false;
+        _attachExitCode = code;
+        final failure = 'Hot Restart is not available: $reason';
+        _attachFailure = failure;
+        _attachFailed.maybeComplete(failure);
+        _logger.err(_attachUnavailable(code));
+        _pendingHotRestart = false;
+        if (_onRestartCompleted != null || _onRestartFailed != null) {
+          _restartErrors = StringBuffer(failure);
+          _settleRestart(completed: false);
+        }
+        completer.maybeComplete();
+      }
+
       _reportExit(
         process,
         scope,
         'flutter attach',
-        (code, reason) {
-          if (scope.disposed ||
-              _quitting ||
-              !identical(process, _attachProcess)) {
-            return;
-          }
-          _hotRestartActive = false;
-          _attachExitCode = code;
-          final failure = 'Hot Restart is not available: $reason';
-          _attachFailure = failure;
-          _attachFailed.maybeComplete(failure);
-          _logger.err(_attachUnavailable(code));
-          _pendingHotRestart = false;
-          if (_onRestartCompleted != null || _onRestartFailed != null) {
-            _restartErrors = StringBuffer(failure);
-            _settleRestart(completed: false);
-          }
-          completer.maybeComplete();
-        },
+        onExit,
         onStderrLine: (line) => _restartErrors?.writeln(line),
       );
 
