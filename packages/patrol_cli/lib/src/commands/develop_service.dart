@@ -741,8 +741,10 @@ class DevelopService {
       showFlutterLogs: showFlutterLogs,
     );
 
+    // Patrol's own iOS log stream starts before the app does, so it sees the
+    // Dart VM service URL that a later `flutter logs` can miss.
     final vmServiceUrlCompleter =
-        attachUsingUrl && !flutterLogs.forwardFlutterLogs
+        attachUsingUrl && device.targetPlatform == TargetPlatform.iOS
         ? Completer<String>()
         : null;
 

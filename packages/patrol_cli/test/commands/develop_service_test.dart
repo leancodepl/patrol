@@ -1592,13 +1592,24 @@ void main() {
         },
       );
 
-      test('come from flutter logs on a flavorless simulator', () async {
-        final routing = await runOnIos(flavor: null, device: iosSimulator);
+      // `flutter logs` starts after the app can have printed the URL, so
+      // Patrol's own stream, started before the app, feeds attach the URL too.
+      test(
+        'come from flutter logs on a flavorless simulator, while Patrol also '
+        'feeds attach the URL',
+        () async {
+          const url = 'http://127.0.0.1:54296/4crAtS2Ux7w=/';
+          final routing = await runOnIos(flavor: null, device: iosSimulator);
 
-        expect(routing.fromFlutterLogs, isTrue);
-        expect(routing.fromPatrol, isFalse);
-        expect(routing.debugUrl, isNull);
-      });
+          expect(routing.fromFlutterLogs, isTrue);
+          expect(routing.fromPatrol, isFalse);
+
+          final debugUrl = routing.debugUrl;
+          expect(debugUrl, isNotNull);
+          routing.onVmServiceUrl?.call(url);
+          await expectLater(debugUrl, completion(url));
+        },
+      );
 
       // If the app dies before printing the URL, attach must not wait for it
       // forever.

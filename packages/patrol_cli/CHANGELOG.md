@@ -108,6 +108,9 @@
 - `t` in `patrol develop` shows the project's test files as a tree to walk with the arrow keys, and
   hot restarts into the one picked with Enter, without a rebuild. Without an interactive terminal it
   lists them numbered.
+- Fix `patrol develop` and `patrol mcp` on the iOS simulator sometimes never attaching for hot
+  restart, when the app printed its Dart VM service URL before `flutter logs` started. `q` also
+  quits a session that has not attached yet. (#3451)
 
 - **BREAKING CHANGE**
   - Remove `--tags` from `patrol develop`. It was accepted but never applied, so a session ran

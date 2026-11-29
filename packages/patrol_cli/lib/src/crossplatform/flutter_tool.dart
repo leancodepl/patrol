@@ -235,14 +235,36 @@ class FlutterTool {
       }
     }
 
+    // Keys work from the start, so `q` ends a session whose app never
+    // reports a Dart VM service URL.
+    if (!_listeningToKeys) {
+      _listeningToKeys = true;
+      _listenToKeys(
+        _disposeScope,
+        target: target,
+        onQuit: onQuitWithRevertInteractiveMode,
+      );
+    }
+
     if (attachUsingUrl) {
-      final url =
-          await (debugUrl ??
-              _readDebugUrlFromFlutterLogs(
-                deviceId,
-                flutterCommand: flutterCommand,
-              ));
-      if (url == null) {
+      final String? url;
+      try {
+        url = await _firstUrl([
+          ?debugUrl,
+          if (debugUrl == null || forwardFlutterLogs)
+            _readDebugUrlFromFlutterLogs(
+              deviceId,
+              flutterCommand: flutterCommand,
+            ),
+        ]);
+      } on Object {
+        // A quit stops the app, which fails the wait for its URL.
+        if (_quitting) {
+          return;
+        }
+        rethrow;
+      }
+      if (url == null || _quitting) {
         return;
       }
 
@@ -272,6 +294,25 @@ class FlutterTool {
         ),
       ]);
     }
+  }
+
+  /// The URL of whichever of [sources] reports one first. Fails once the first
+  /// source fails, or once all of them have: the caller's URL fails only when
+  /// the app is gone, and then no other source reports one either.
+  static Future<String?> _firstUrl(List<Future<String?>> sources) {
+    final url = Completer<String?>();
+    var failed = 0;
+    for (final (i, source) in sources.indexed) {
+      source.then(
+        url.maybeComplete,
+        onError: (Object err, StackTrace st) {
+          if ((++failed == sources.length || i == 0) && !url.isCompleted) {
+            url.completeError(err, st);
+          }
+        },
+      );
+    }
+    return url.future;
   }
 
   /// Completes with null once the session is disposed before the URL arrives.

@@ -995,6 +995,158 @@ void main() {
         verifyNever(() => processManager.start(any()));
       },
     );
+
+    group('with both a debug URL and flutter logs', () {
+      const url = 'http://127.0.0.1:54296/4crAtS2Ux7w=/';
+
+      MockProcess fakeProcess({
+        List<String> stdout = const [],
+        Future<int>? exitCode,
+      }) {
+        final process = MockProcess();
+        // No real process has this PID, so killing its tree reaches nothing.
+        when(() => process.pid).thenReturn(999999999);
+        when(() => process.stdout).thenAnswer(
+          (_) => Stream<List<int>>.fromIterable([
+            for (final line in stdout) utf8.encode('$line\n'),
+          ]),
+        );
+        when(
+          () => process.stderr,
+        ).thenAnswer((_) => const Stream<List<int>>.empty());
+        when(
+          () => process.exitCode,
+        ).thenAnswer((_) => exitCode ?? Completer<int>().future);
+        when(process.kill).thenReturn(true);
+        return process;
+      }
+
+      void stubAttachAndLogs({
+        required MockProcess attach,
+        required MockProcess logs,
+      }) {
+        Future<MockProcess> pick(Invocation invocation) async {
+          final args = invocation.positionalArguments.first as List<Object>;
+          return args.contains('logs') ? logs : attach;
+        }
+
+        when(
+          () => processManager.start(
+            any(),
+            workingDirectory: any(named: 'workingDirectory'),
+          ),
+        ).thenAnswer(pick);
+        when(
+          () => processManager.start(
+            any(),
+            runInShell: any(named: 'runInShell'),
+            workingDirectory: any(named: 'workingDirectory'),
+          ),
+        ).thenAnswer(pick);
+      }
+
+      Future<void> attachForHotRestart(Future<String> debugUrl) {
+        final terminal = MockStdin();
+        when(() => terminal.hasTerminal).thenReturn(false);
+        return IOOverrides.runZoned(
+          () => flutterTool.attachForHotRestart(
+            flutterCommand: flutterCommand,
+            deviceId: 'testDeviceId',
+            target: 'target',
+            appId: 'appId',
+            dartDefines: {},
+            openDevtools: false,
+            attachUsingUrl: true,
+            debugUrl: debugUrl,
+          ),
+          stdin: () => terminal,
+        );
+      }
+
+      List<String> attachArgs() => verify(
+        () => processManager.start(
+          captureAny(),
+          workingDirectory: any(named: 'workingDirectory'),
+        ),
+      ).captured.cast<List<Object>>().single.map((arg) => '$arg').toList();
+
+      test(
+        'attaches with the debug URL that flutter logs never reported',
+        () async {
+          stubAttachAndLogs(
+            attach: fakeProcess(stdout: ['Flutter run key commands.']),
+            logs: fakeProcess(stdout: ['Showing iPhone 17 logs:']),
+          );
+
+          await attachForHotRestart(
+            Future.value(url),
+          ).timeout(const Duration(seconds: 2));
+
+          expect(attachArgs(), containsAllInOrder(['--debug-url', url]));
+          verify(() => logger.success('Hot Restart: logs connected')).called(1);
+        },
+      );
+
+      test(
+        'waits for the debug URL when flutter logs exits before reporting one',
+        () async {
+          final debugUrl = Completer<String>();
+          stubAttachAndLogs(
+            attach: fakeProcess(stdout: ['Flutter run key commands.']),
+            logs: fakeProcess(exitCode: Future.value(1)),
+          );
+
+          final attached = attachForHotRestart(debugUrl.future);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          debugUrl.complete(url);
+          await attached.timeout(const Duration(seconds: 2));
+
+          expect(attachArgs(), containsAllInOrder(['--debug-url', url]));
+        },
+      );
+    });
+
+    test(
+      'q quits a session that is still waiting for the VM service URL',
+      () async {
+        var exits = 0;
+        final tool = FlutterTool(
+          logger: logger,
+          parentDisposeScope: disposeScope,
+          processManager: processManager,
+          platform: platform,
+          stdin: stdin.stream,
+          onExit: () async => exits++,
+        );
+        final terminal = MockStdin();
+        when(() => terminal.hasTerminal).thenReturn(false);
+        final debugUrl = Completer<String>();
+
+        final attached = IOOverrides.runZoned(
+          () => tool.attachForHotRestart(
+            flutterCommand: flutterCommand,
+            deviceId: 'testDeviceId',
+            target: 'target',
+            appId: 'appId',
+            dartDefines: {},
+            openDevtools: false,
+            attachUsingUrl: true,
+            debugUrl: debugUrl.future,
+            forwardFlutterLogs: false,
+          ),
+          stdin: () => terminal,
+        );
+        await Future<void>.delayed(Duration.zero);
+        stdin.add('q'.codeUnits);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(exits, 1);
+        // The quit stops the app, so the URL never comes.
+        debugUrl.completeError(const ToolExit('The app exited'));
+        await attached.timeout(const Duration(seconds: 1));
+        verifyNever(() => processManager.start(any()));
+      },
+    );
   });
 
   group('getObservationUrl', () {
