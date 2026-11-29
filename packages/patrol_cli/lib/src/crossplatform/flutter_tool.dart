@@ -31,7 +31,9 @@ class FlutterTool {
     @visibleForTesting this._restartRejectionGrace = const Duration(seconds: 2),
     @visibleForTesting this._interactiveTerminal,
   }) : _disposeScope = DisposeScope() {
-    _disposeScope.disposedBy(parentDisposeScope);
+    _disposeScope
+      ..disposedBy(parentDisposeScope)
+      ..addDispose(() => _testFileChooser?.dismiss());
   }
 
   /// The project `flutter attach` and `flutter logs` run in; the process's
@@ -63,7 +65,8 @@ class FlutterTool {
   TestSwitcher? testSwitcher;
 
   final bool? _interactiveTerminal;
-  late final _testFileChooser = TestFileChooser(
+  TestFileChooser? _testFileChooser;
+  TestFileChooser get _chooser => _testFileChooser ??= TestFileChooser(
     _logger,
     interactive: _interactiveTerminal,
   );
@@ -624,14 +627,14 @@ class FlutterTool {
   }) {
     _stdin
         .listen((event) async {
-          if (_testFileChooser.isChoosing) {
-            await _testFileChooser.onKeys(event);
+          if (_chooser.isChoosing) {
+            await _chooser.onKeys(event);
             return;
           }
 
           final char = String.fromCharCode(event.first);
           if ((char == 't' || char == 'T') && testSwitcher != null) {
-            _testFileChooser.offer(testSwitcher!);
+            _chooser.offer(testSwitcher!);
           } else if (char == 'r' || char == 'R') {
             if (!_hotRestartActive) {
               if (_attachFailure case final failure?) {

@@ -310,6 +310,7 @@ class WebTestBackend {
     });
 
     final testFileChooser = TestFileChooser(_logger);
+    _disposeScope.addDispose(testFileChooser.dismiss);
     final stdinSubscription = stdin.listen((event) async {
       if (event.isEmpty) {
         return;

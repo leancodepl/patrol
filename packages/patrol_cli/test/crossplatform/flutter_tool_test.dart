@@ -826,6 +826,48 @@ void main() {
       expect(failure, allOf(isNotNull, contains('exited with code 1')));
     });
 
+    test('disposing with the test tree open shows the cursor again', () async {
+      final keys = StreamController<List<int>>();
+      final scope = DisposeScope();
+      final toolLogger = MockLogger();
+      final written = <String>[];
+      when(() => toolLogger.write(any<String>())).thenAnswer((invocation) {
+        written.add(invocation.positionalArguments.first as String);
+      });
+      final tool =
+          FlutterTool(
+              logger: toolLogger,
+              parentDisposeScope: scope,
+              processManager: processManager,
+              platform: platform,
+              stdin: keys.stream,
+              onExit: () async {},
+              interactiveTerminal: true,
+            )
+            ..testSwitcher = TestSwitcher(
+              listTests: () => ['patrol_test/a_test.dart'],
+              switchTo: (_) async => null,
+            );
+      final process = stubProcess(stdout: ['Flutter run key commands.']);
+      when(process.kill).thenReturn(true);
+      await tool.attach(
+        flutterCommand: flutterCommand,
+        deviceId: 'testDeviceId',
+        target: 'target',
+        appId: 'appId',
+        dartDefines: {},
+        openBrowser: false,
+      );
+      keys.add('t'.codeUnits);
+      await pumpEventQueue();
+      expect(written.last, contains('\x1b[?25l'));
+
+      await scope.dispose();
+
+      expect(written.last, contains('\x1b[?25h'));
+      await keys.close();
+    });
+
     test('a quit fails the hot restart it interrupts', () async {
       final exited = Completer<int>();
       final process = stubProcess(

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/crossplatform/test_file_chooser.dart';
 import 'package:test/test.dart';
 
@@ -203,6 +204,20 @@ void main() {
           return null;
         },
       );
+    });
+
+    test('dismiss shows the cursor the tree hid', () {
+      final logger = MockLogger();
+      final written = <String>[];
+      when(() => logger.write(any<String>())).thenAnswer((invocation) {
+        written.add(invocation.positionalArguments.first as String);
+      });
+      TestFileChooser(logger, interactive: true)
+        ..offer(switcher)
+        ..dismiss();
+
+      expect(written.first, contains('\x1b[?25l'));
+      expect(written.last, contains('\x1b[?25h'));
     });
 
     test('switches to the test file picked with the arrows', () async {

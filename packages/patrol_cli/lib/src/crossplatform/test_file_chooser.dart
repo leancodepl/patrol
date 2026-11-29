@@ -153,6 +153,16 @@ class TestFileChooser {
     _logger.write(out.toString());
   }
 
+  /// Ends a choice in progress. The tree hides the terminal cursor until it
+  /// closes, so a session that ends with it open calls this.
+  void dismiss() {
+    if (_tree != null) {
+      _close();
+    }
+    _switcher = null;
+    _numbered = null;
+  }
+
   void _close() {
     _logger.write('\x1b[${_drawnLines}A\r\x1b[J$_showCursor');
     _drawnLines = 0;
