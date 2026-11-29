@@ -141,7 +141,7 @@ class TestFileChooser {
   }
 
   void _draw() {
-    final lines = _tree!.render(maxRows: _maxRows);
+    final lines = _tree!.render(height: _height);
     final out = StringBuffer();
     if (_drawnLines == 0) {
       out.write(_hideCursor);
@@ -160,11 +160,13 @@ class TestFileChooser {
     _switcher = null;
   }
 
-  int get _maxRows {
+  /// The terminal's lines but the one the cursor stays on below the tree. A
+  /// tree taller than that scrolls its top out of reach of the redraw.
+  int get _height {
     try {
-      return max(5, io.stdout.terminalLines - 4);
+      return max(9, io.stdout.terminalLines - 1);
     } on io.StdoutException {
-      return 20;
+      return 24;
     }
   }
 
@@ -375,10 +377,15 @@ class TestTree {
     return TreeOutcome.redraw;
   }
 
-  /// The tree as terminal lines: a title, at most [maxRows] rows around the
-  /// cursor, and the keys.
-  List<String> render({required int maxRows}) {
+  /// The tree as at most [height] terminal lines: a title, the rows around
+  /// the cursor, and the keys.
+  List<String> render({required int height}) {
     final rows = _rows;
+    // The title and the keys take two lines, and rows cut off above or below
+    // take one more each.
+    final maxRows = rows.length <= height - 2
+        ? rows.length
+        : max(1, height - 4);
     if (_cursor < _scroll) {
       _scroll = _cursor;
     } else if (_cursor >= _scroll + maxRows) {

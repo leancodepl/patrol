@@ -18,8 +18,8 @@ List<String> _plain(List<String> lines) => [
   for (final line in lines) line.replaceAll(_ansi, ''),
 ];
 
-List<String> _rows(TestTree tree, {int maxRows = 20}) {
-  final lines = _plain(tree.render(maxRows: maxRows));
+List<String> _rows(TestTree tree, {int height = 20}) {
+  final lines = _plain(tree.render(height: height));
   return lines.sublist(1, lines.length - 1);
 }
 
@@ -28,7 +28,7 @@ void main() {
     test('shows the common directory with its subdirectories folded', () {
       final tree = TestTree(_testFiles);
 
-      expect(_plain(tree.render(maxRows: 20)).first, 'patrol_test/');
+      expect(_plain(tree.render(height: 20)).first, 'patrol_test/');
       expect(_rows(tree), [
         '❯ ▸ internal/',
         '  ▸ web/',
@@ -99,13 +99,13 @@ void main() {
       expect(_rows(tree).last, '❯   example_test.dart');
     });
 
-    test('scrolls to keep the cursor among at most maxRows rows', () {
+    test('scrolls to keep the cursor in view within the height', () {
       final files = [
         for (var i = 0; i < 10; i++) 'patrol_test/t${i}_test.dart',
       ];
       final tree = TestTree(files, current: 'patrol_test/t8_test.dart');
 
-      expect(_rows(tree, maxRows: 3), [
+      expect(_rows(tree, height: 7), [
         '  ↑ 6 more',
         '    t6_test.dart',
         '    t7_test.dart',
@@ -120,13 +120,28 @@ void main() {
         r'patrol_test\internal\group_test.dart',
       ]);
 
-      expect(_plain(tree.render(maxRows: 20)).first, 'patrol_test/');
+      expect(_plain(tree.render(height: 20)).first, 'patrol_test/');
       expect(_rows(tree), ['❯ ▸ internal/', '    example_test.dart']);
       tree
         ..onKey(TreeKey.right)
         ..onKey(TreeKey.right);
       expect(tree.onKey(TreeKey.enter), TreeOutcome.chosen);
       expect(tree.chosen, r'patrol_test\internal\group_test.dart');
+    });
+
+    test('never draws more lines than the height', () {
+      final files = [
+        for (var i = 0; i < 30; i++) 'patrol_test/t${i}_test.dart',
+      ];
+      final tree = TestTree(files, current: 'patrol_test/t15_test.dart');
+
+      for (final height in [9, 10, 24]) {
+        final lines = _plain(tree.render(height: height));
+        expect(lines, hasLength(height));
+        expect(lines[1], startsWith('  ↑'));
+        expect(lines[lines.length - 2], startsWith('  ↓'));
+      }
+      expect(TestTree(_testFiles).render(height: 24), hasLength(5));
     });
 
     test('cancels with Esc', () {
