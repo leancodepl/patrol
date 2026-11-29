@@ -1,3 +1,8 @@
+## Unreleased
+
+- Make deleting the app for `--full-isolation` on iOS tolerate a slow Springboard: wait for the home
+  screen to settle and retry. (#3469)
+
 ## 5.0.0-dev.1
 
 - **Breaking:** Require Flutter 3.44 and Dart 3.12 or newer. See `migration5.md`. (#3377)
