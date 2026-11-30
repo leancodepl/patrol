@@ -88,6 +88,9 @@ typedef NS_ENUM(NSInteger, PatrolUninstallResult) {
   PatrolUninstallResultDeleted,
   // Failed while the app is still installed, e.g. before Patrol tapped "Remove App", so Patrol can try again.
   PatrolUninstallResultRetry,
+  // Patrol confirmed the deletion, but the icon stayed on the home screen. Patrol tries again, and if the icon
+  // is gone by then, the app counts as deleted.
+  PatrolUninstallResultUnconfirmed,
   // Failed when it isn't known whether the app is still installed.
   PatrolUninstallResultFailed,
 };
@@ -133,26 +136,41 @@ static const int PatrolUninstallAttempts = 3;
     /* Springboard can lag behind or report a stale home screen for a few seconds, for example while the             \
        simulator finishes the screen recording of the previous test. When an attempt fails while the app is          \
        still installed, start again from the home screen. */                                                         \
+    /* Without a quiescence wait to replace, an attempt can take minutes, so make only one. */                       \
+    int attempts = PatrolReplaceQuiescenceWait() ? PatrolUninstallAttempts : 1;                                      \
+    BOOL deletionConfirmed = NO;                                                                                     \
     for (int attempt = 1;; attempt++) {                                                                              \
-      PatrolUninstallResult result = [self uninstallAppNamed:appName fromSpringboard:springboard];                   \
+      PatrolUninstallResult result = [self uninstallAppNamed:appName                                                 \
+                                             fromSpringboard:springboard                                             \
+                                           deletionConfirmed:deletionConfirmed];                                     \
       if (result == PatrolUninstallResultDeleted) {                                                                  \
         return YES;                                                                                                  \
       }                                                                                                              \
-      if (result == PatrolUninstallResultFailed || attempt >= PatrolUninstallAttempts) {                             \
-        /* Take the screenshot while the menu or alert that blocked the deletion is still open. */                   \
-        [self attachFailureScreenshotTo:testCase];                                                                   \
-        /* Close the context menu or alert that is left open, so the next launch is not covered. */                  \
-        [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                \
+      if (result == PatrolUninstallResultUnconfirmed) {                                                              \
+        deletionConfirmed = YES;                                                                                     \
+      }                                                                                                              \
+      /* A menu or alert may still be open and keep Springboard busy, so do not wait for it to become idle. */       \
+      if (result == PatrolUninstallResultFailed || attempt >= attempts) {                                            \
+        PatrolWithoutQuiescenceWait(^{                                                                               \
+          /* Take the screenshot while the menu or alert that blocked the deletion is still open. */                 \
+          [self attachFailureScreenshotTo:testCase];                                                                 \
+          /* Close the context menu or alert that is left open, so the next launch is not covered. */                \
+          [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                              \
+        });                                                                                                          \
         return NO;                                                                                                   \
       }                                                                                                              \
-      NSLog(@"Could not delete the app on attempt %d of %d, trying again", attempt, PatrolUninstallAttempts);        \
-      [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                  \
+      NSLog(@"Could not delete the app on attempt %d of %d, trying again", attempt, attempts);                       \
+      PatrolWithoutQuiescenceWait(^{                                                                                 \
+        [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                \
+      });                                                                                                            \
       [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2.0]];                             \
     }                                                                                                                \
   }                                                                                                                  \
                                                                                                                      \
-  /* Looks for the app's icon on the home screens and deletes it, in one attempt. */                                 \
-  +(PatrolUninstallResult)uninstallAppNamed : (NSString *)appName fromSpringboard : (XCUIApplication *)springboard { \
+  /* Looks for the app's icon on the home screens and deletes it, in one attempt. [deletionConfirmed] tells          \
+     that an earlier attempt confirmed the deletion, so a missing icon means the app was deleted. */                 \
+  +(PatrolUninstallResult)uninstallAppNamed : (NSString *)appName fromSpringboard                                    \
+      : (XCUIApplication *)springboard deletionConfirmed : (BOOL)deletionConfirmed {                                 \
     /* Go to home screen (springboard) by pressing home button. Under load Springboard can apply the press           \
        seconds later and switch to the first home screen only then, so wait until it settles. */                     \
     [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                    \
@@ -208,8 +226,11 @@ static const int PatrolUninstallAttempts = 3;
     if (alert.exists) {                                                                                              \
       NSLog(@"An alert hides the home screen: %@, buttons: %@", alert.label,                                         \
             [alert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                           \
+    } else if (deletionConfirmed) {                                                                                  \
+      NSLog(@"The app icon is gone after the earlier attempt confirmed the deletion: %@", appName);                  \
+      return PatrolUninstallResultDeleted;                                                                           \
     }                                                                                                                \
-    /* Patrol has not touched the app yet, so it is still installed. */                                              \
+    /* Patrol has not confirmed the deletion yet, so the app is still installed. */                                  \
     return PatrolUninstallResultRetry;                                                                               \
   }                                                                                                                  \
                                                                                                                      \
@@ -274,16 +295,18 @@ static const int PatrolUninstallAttempts = 3;
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15.0 * patience];                                        \
     NSDate *goneSince = nil;                                                                                         \
     BOOL confirmedDelete = NO;                                                                                       \
+    BOOL tappedConfirm = NO; /* Any confirmation was tapped and its alert closed. */                                 \
     while (goneSince == nil || -goneSince.timeIntervalSinceNow < (confirmedDelete ? 1.0 : 3.0)) {                    \
       if (deadline.timeIntervalSinceNow <= 0) {                                                                      \
         if (anyAlert.exists) {                                                                                       \
           NSLog(@"An alert is still open: %@, buttons: %@", anyAlert.label,                                          \
                 [anyAlert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                    \
         } else if (icon.exists && !removeAppButton.exists) {                                                         \
-          /* No alert or menu is left, and the icon is still on the home screen, so the app was not deleted.         \
-             If it was after all, the next attempt does not find the icon and fails the same way. */                 \
-          NSLog(@"The app icon is still on the home screen, so the app was not deleted: %@", appName);               \
-          return PatrolUninstallResultRetry;                                                                         \
+          /* No alert or menu is left, but the icon is still on the home screen. After a confirmation,               \
+             Springboard may still be removing it or report a stale home screen, so the next attempt checks          \
+             whether the icon is gone. */                                                                            \
+          NSLog(@"The app icon is still on the home screen: %@", appName);                                           \
+          return tappedConfirm ? PatrolUninstallResultUnconfirmed : PatrolUninstallResultRetry;                      \
         }                                                                                                            \
         NSLog(@"Could not confirm deleting the app: %@", appName);                                                   \
         return PatrolUninstallResultFailed;                                                                          \
@@ -298,6 +321,7 @@ static const int PatrolUninstallAttempts = 3;
           NSLog(@"'%@' alert did not close, trying again", text);                                                    \
           continue;                                                                                                  \
         }                                                                                                            \
+        tappedConfirm = YES;                                                                                         \
         confirmedDelete = [text isEqualToString:deleteText];                                                         \
         continue;                                                                                                    \
       }                                                                                                              \
