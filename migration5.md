@@ -370,3 +370,5 @@ the Inbox before 5.0.0 is released.
   on iOS.
 - #3308, `patrol`: `PatrolTargetPlatform` has a new `linux` value. Exhaustive `switch`es on it
   need a `linux` (or `_`) case.
+- `patrol` (iOS/macOS): the pod no longer depends on `CocoaAsyncSocket`; add it to your own
+  dependencies if your app imports it.

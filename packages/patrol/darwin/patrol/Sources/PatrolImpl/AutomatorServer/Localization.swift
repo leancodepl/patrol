@@ -44,7 +44,11 @@ class Localization {
     #if SWIFT_PACKAGE
       let bundle = Bundle.module
     #else
-      let bundle = Bundle(for: Localization.self)
+      // CocoaPods puts the resources into patrol_resources.bundle.
+      let podBundle = Bundle(for: Localization.self)
+      let bundle =
+        podBundle.url(forResource: "patrol_resources", withExtension: "bundle")
+        .flatMap(Bundle.init(url:)) ?? podBundle
     #endif
 
     // Try to load the localized strings file for the target language

@@ -34,7 +34,6 @@ let package = Package(
   ],
   dependencies: [
     .package(name: "FlutterFramework", path: "../FlutterFramework"),
-    .package(url: "https://github.com/robbiehanson/CocoaAsyncSocket", from: "7.6.4"),
   ],
   targets: [
     .target(
@@ -53,7 +52,6 @@ let package = Package(
       name: "PatrolImpl",
       dependencies: [
         .product(name: "FlutterFramework", package: "FlutterFramework"),
-        .product(name: "CocoaAsyncSocket", package: "CocoaAsyncSocket"),
         "HTTPParserC",
       ],
       path: "Sources/PatrolImpl",
@@ -77,9 +75,13 @@ let package = Package(
     // module into the Clang interface.
     .target(
       name: "patrol",
-      dependencies: ["PatrolImpl"],
+      // Without PATROL_ENABLED (app builds not made by the patrol CLI) only
+      // PatrolPlugin is built, see patrol.podspec.
+      dependencies: [.product(name: "FlutterFramework", package: "FlutterFramework")]
+        + (patrolEnabled ? ["PatrolImpl"] : []),
       path: "Sources/patrol",
-      publicHeadersPath: "include"
+      publicHeadersPath: "include",
+      cSettings: patrolEnabled ? [.define("PATROL_ENABLED", to: "1")] : []
     ),
   ]
 )
