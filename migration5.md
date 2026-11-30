@@ -368,3 +368,5 @@ the Inbox before 5.0.0 is released.
   counts every matching element (a web heading and its text are 2 matches), so n can differ from
   Android. Tests that passed `instance` for Android only: use `PlatformSelector` or drop `instance`
   on iOS.
+- #3308, `patrol`: `PatrolTargetPlatform` has a new `linux` value. Exhaustive `switch`es on it
+  need a `linux` (or `_`) case.

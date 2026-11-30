@@ -15,10 +15,11 @@ void main() {
         parsePatrolTargetPlatform('windows'),
         PatrolTargetPlatform.windows,
       );
+      expect(parsePatrolTargetPlatform('linux'), PatrolTargetPlatform.linux);
     });
 
     test('rejects a name patrol_cli does not pass', () {
-      for (final name in ['', 'linux']) {
+      for (final name in ['', 'fuchsia']) {
         expect(
           () => parsePatrolTargetPlatform(name),
           throwsA(

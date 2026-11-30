@@ -1,3 +1,9 @@
+## Unreleased
+
+- Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
+  `UnsupportedError`. Adds `PatrolTargetPlatform.linux`. Needs a `patrol_cli` release that includes
+  Linux support (#3310). (#3308)
+
 ## 5.0.0-dev.1
 
 - **Breaking:** Require Flutter 3.44 and Dart 3.12 or newer. See `migration5.md`. (#3377)
