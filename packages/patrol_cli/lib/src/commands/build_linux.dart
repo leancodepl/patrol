@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:path/path.dart' show dirname, relative;
+import 'package:file/file.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
@@ -23,6 +23,7 @@ class BuildLinuxCommand extends PatrolCommand {
     required this._analytics,
     required this._logger,
     required this._compatibilityChecker,
+    required this._fs,
   }) {
     usesTargetOption();
     usesBuildModeOption();
@@ -44,6 +45,7 @@ class BuildLinuxCommand extends PatrolCommand {
   final PubspecReader _pubspecReader;
   final LinuxTestBackend _linuxTestBackend;
   final CompatibilityChecker _compatibilityChecker;
+  final FileSystem _fs;
 
   final Analytics _analytics;
   final Logger _logger;
@@ -171,7 +173,9 @@ class BuildLinuxCommand extends PatrolCommand {
       await _linuxTestBackend.build(linuxOpts);
 
       final binaryPath = await _linuxTestBackend.resolveBinaryPath(linuxOpts);
-      final bundlePath = relative(dirname(binaryPath));
+      // The injected file system's path context, so the printed path uses its
+      // separators instead of the host's (backslashes on Windows).
+      final bundlePath = _fs.path.relative(_fs.path.dirname(binaryPath));
       _logger.info('$bundlePath (app bundle)');
     } catch (err, st) {
       _logger

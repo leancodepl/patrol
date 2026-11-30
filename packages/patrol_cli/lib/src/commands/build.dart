@@ -93,6 +93,7 @@ class BuildCommand extends PatrolCommand {
         pubspecReader: pubspecReader,
         linuxTestBackend: linuxTestBackend,
         compatibilityChecker: compatibilityChecker,
+        fs: fs,
         analytics: analytics,
         logger: logger,
       ),

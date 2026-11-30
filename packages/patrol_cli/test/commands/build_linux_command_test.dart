@@ -1,9 +1,6 @@
-import 'dart:io';
-
 import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:path/path.dart' show join;
 import 'package:patrol_cli/src/commands/build_linux.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
@@ -72,9 +69,12 @@ void main() {
       ).thenReturn(PatrolPubspecConfig.empty(flutterPackageName: 'test_app'));
 
       when(() => linuxTestBackend.build(any())).thenAnswer((_) async {});
+      // POSIX paths on every host, so the printed bundle path is the same on
+      // Windows.
+      final fs = MemoryFileSystem();
       when(() => linuxTestBackend.resolveBinaryPath(any())).thenAnswer(
-        (_) async => join(
-          Directory.current.path,
+        (_) async => fs.path.join(
+          fs.currentDirectory.path,
           'build/linux/x64/staging/release/bundle/test_app',
         ),
       );
@@ -88,6 +88,7 @@ void main() {
         analytics: MockAnalytics(),
         logger: logger,
         compatibilityChecker: MockCompatibilityChecker(),
+        fs: fs,
       );
     });
 
