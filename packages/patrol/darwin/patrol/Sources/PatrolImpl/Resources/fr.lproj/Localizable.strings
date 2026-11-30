@@ -3,9 +3,12 @@
 "allow" = "Autoriser";
 "allow_once" = "Autoriser une fois";
 "allow_while_using_app" = "Autoriser pendant l'utilisation de l'app";
+"allow_while_using_app_alt" = "Autoriser lorsque l’app est active";
 "dont_allow" = "Ne pas autoriser";
+"dont_allow_alt" = "Refuser";
 "limit_access" = "Limiter l’accès…";  // … is a Unicode ellipsis
 "allow_full_access" = "Autoriser l’accès complet";
+"change_to_always_allow" = "Passer à « Toujours autoriser »";
 
 /* Notification identifiers */
 "open" = "Ouvrir";
@@ -19,7 +22,9 @@
 
 /* Location precision */
 "precise_off" = "Précis : Désactivé";
+"precise_off_alt" = "Position exacte : Non";
 "precise_on" = "Précis : Activé";
+"precise_on_alt" = "Position exacte : Oui";
 
 /* Gallery */
 "add" = "Ajouter";

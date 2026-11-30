@@ -25,6 +25,7 @@ public enum KeyboardBehavior: String, Codable {
 public enum HandlePermissionRequestCode: String, Codable {
   case whileUsing = "whileUsing"
   case onlyThisTime = "onlyThisTime"
+  case always = "always"
   case denied = "denied"
 }
 

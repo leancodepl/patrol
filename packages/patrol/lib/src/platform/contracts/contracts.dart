@@ -38,6 +38,7 @@ enum KeyboardBehavior {
 enum HandlePermissionRequestCode {
   whileUsing('whileUsing'),
   onlyThisTime('onlyThisTime'),
+  always('always'),
   denied('denied');
 
   const HandlePermissionRequestCode(this.value);
