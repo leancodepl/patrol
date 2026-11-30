@@ -228,9 +228,9 @@ extension TCPSocket: ReadStream, WriteStream {
 
 extension Endpoint {
   init?(_ endpoint: NWEndpoint) {
-    guard case let .hostPort(host, port) = endpoint else { return nil }
+    guard case .hostPort(let host, let port) = endpoint else { return nil }
 
-    if case let .name(name, _) = host {
+    if case .name(let name, _) = host {
       self.init(host: name, port: port.rawValue)
     } else {
       self.init(host: "\(host)", port: port.rawValue)

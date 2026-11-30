@@ -68,7 +68,8 @@ public final class TCPListener: NSObject {
     if let interface = interface {
       parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(interface), port: port)
     }
-    let listener = try interface == nil
+    let listener =
+      try interface == nil
       ? NWListener(using: parameters, on: port) : NWListener(using: parameters)
     self.listener = listener
 

@@ -33,7 +33,7 @@ let package = Package(
     .library(name: "patrol", targets: ["patrol"])
   ],
   dependencies: [
-    .package(name: "FlutterFramework", path: "../FlutterFramework"),
+    .package(name: "FlutterFramework", path: "../FlutterFramework")
   ],
   targets: [
     .target(
