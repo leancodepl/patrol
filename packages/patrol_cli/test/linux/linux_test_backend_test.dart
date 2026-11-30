@@ -395,24 +395,28 @@ set(APPLICATION_ID "pl.leancode.example_app")
     expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 1400)));
   });
 
-  test('fails at once when the app server answers with an error', () async {
-    final backend = createBackend(
-      MockClient((request) async => http.Response('boom', 500)),
-      readyTimeout: const Duration(seconds: 30),
-    );
+  test(
+    'fails at once when the app server answers with an error',
+    () async {
+      final backend = createBackend(
+        MockClient((request) async => http.Response('boom', 500)),
+        readyTimeout: const Duration(seconds: 30),
+      );
 
-    await expectLater(
-      backend.execute(_options(), _linuxDevice),
-      throwsA(
-        isA<ToolExit>().having(
-          (e) => e.message,
-          'message',
-          allOf(contains('listDartTests returned 500'), contains('boom')),
+      await expectLater(
+        backend.execute(_options(), _linuxDevice),
+        throwsA(
+          isA<ToolExit>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('listDartTests returned 500'), contains('boom')),
+          ),
         ),
-      ),
-    );
-    expect(launched, hasLength(1));
-  }, timeout: const Timeout(Duration(seconds: 5)));
+      );
+      expect(launched, hasLength(1));
+    },
+    timeout: const Timeout(Duration(seconds: 5)),
+  );
 
   test('stops and reports an interruption when Ctrl+C comes during a '
       'test', () async {
