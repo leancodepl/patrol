@@ -224,6 +224,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
           );
         case TargetPlatform.web:
         case TargetPlatform.windows:
+        case TargetPlatform.linux:
           return 1; // unreachable, guarded above
       }
     } catch (err, st) {

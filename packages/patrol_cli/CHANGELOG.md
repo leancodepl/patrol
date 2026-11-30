@@ -1,3 +1,9 @@
+## Unreleased
+
+- Add Linux desktop support to `patrol build`, `patrol test` and `patrol develop` (Dart-only).
+  `--flavor` on Linux needs Flutter 3.47.0 or newer. See the
+  [docs](https://patrol.leancode.co/cli-commands/test#linux-desktop). (#3310)
+
 ## 5.0.0-dev.1
 
 - **BREAKING CHANGE**

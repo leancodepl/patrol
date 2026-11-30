@@ -19,6 +19,7 @@ import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
@@ -42,6 +43,7 @@ class TestCommand extends PatrolCommand {
     required MacOSTestBackend macOSTestBackend,
     required this._webTestBackend,
     required this._windowsTestBackend,
+    required this._linuxTestBackend,
     required this._coverageTool,
     required this._webCoverageTool,
     required this._analytics,
@@ -99,6 +101,7 @@ class TestCommand extends PatrolCommand {
   final MacOSTestBackend _macosTestBackend;
   final WebTestBackend _webTestBackend;
   final WindowsTestBackend _windowsTestBackend;
+  final LinuxTestBackend _linuxTestBackend;
   final CoverageTool _coverageTool;
   final WebCoverageTool _webCoverageTool;
 
@@ -255,6 +258,13 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     final noTreeShakeIcons = boolArg('no-tree-shake-icons');
     final coverageEnabled = boolArg('coverage');
 
+    // Coverage collection finds the Dart VM service through `flutter logs`,
+    // which doesn't support Linux desktop.
+    if (coverageEnabled && device.targetPlatform == TargetPlatform.linux) {
+      _logger.err('Coverage is not supported on Linux yet.');
+      return 1;
+    }
+
     final coverageMode = switch ((coverageEnabled, isWeb)) {
       (false, _) => CoverageMode.none,
       (true, false) => CoverageMode.vm,
@@ -345,6 +355,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       TargetPlatform.android => androidFlavor,
       TargetPlatform.iOS => iosFlavor,
       TargetPlatform.macOS => macosFlavor,
+      // Linux has no pubspec config, so the flavor comes only from --flavor.
+      TargetPlatform.linux => stringArg('flavor'),
       _ => null,
     };
 
@@ -394,6 +406,11 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       appServerPort: super.appServerPort,
       testServerPort: super.testServerPort,
       emitTestManifest: emitTestManifest,
+    );
+
+    final linuxOpts = LinuxAppOptions(
+      flutter: flutterOpts,
+      appServerPort: super.appServerPort,
     );
 
     final webCoverageDataDir = coverageMode == CoverageMode.web
@@ -457,6 +474,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         macosOpts,
         webOpts,
         windowsOpts,
+        linuxOpts,
         device,
       );
     }
@@ -484,6 +502,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       macosOpts,
       webOpts,
       windowsOpts,
+      linuxOpts,
       uninstall: uninstall,
       device: device,
       showFlutterLogs: boolArg('show-flutter-logs'),
@@ -538,7 +557,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       case TargetPlatform.macOS:
       case TargetPlatform.web:
       case TargetPlatform.windows:
-      // No uninstall needed for macOS, web, and windows
+      case TargetPlatform.linux:
+      // No uninstall needed for macOS, web, Windows and Linux
     }
 
     try {
@@ -554,6 +574,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     MacOSAppOptions macosOpts,
     WebAppOptions webOpts,
     WindowsAppOptions windowsOpts,
+    LinuxAppOptions linuxOpts,
     Device device,
   ) async {
     final buildAction = switch (device.targetPlatform) {
@@ -562,6 +583,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       TargetPlatform.iOS => () => _iosTestBackend.build(iosOpts),
       TargetPlatform.web => () => _webTestBackend.build(webOpts),
       TargetPlatform.windows => () => _windowsTestBackend.build(windowsOpts),
+      TargetPlatform.linux => () => _linuxTestBackend.build(linuxOpts),
     };
 
     try {
@@ -581,7 +603,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     IOSAppOptions ios,
     MacOSAppOptions macos,
     WebAppOptions web,
-    WindowsAppOptions windows, {
+    WindowsAppOptions windows,
+    LinuxAppOptions linux, {
     required bool uninstall,
     required Device device,
     required bool showFlutterLogs,
@@ -664,6 +687,14 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         );
       case TargetPlatform.windows:
         action = () => _windowsTestBackend.execute(windows, device);
+      case TargetPlatform.linux:
+        action = () => _linuxTestBackend.execute(
+          linux,
+          device,
+          showFlutterLogs: showFlutterLogs,
+          hideTestSteps: hideTestSteps,
+          clearTestSteps: clearTestSteps,
+        );
     }
 
     var allPassed = true;
