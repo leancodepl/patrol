@@ -1,4 +1,4 @@
-#if PATROL_ENABLED && os(macOS)
+#if os(macOS)
 
   import XCTest
   import os

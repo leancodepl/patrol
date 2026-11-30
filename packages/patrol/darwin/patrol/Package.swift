@@ -3,14 +3,9 @@
 import Foundation
 import PackageDescription
 
-// PATROL_ENABLED flag must be set here, so OTHER_SWIFT_FLAGS don't work like they do in cocoapods
-// and we need to base it on a env flag set in patrol cli.
+// The patrol CLI sets PATROL_ENABLED=1 when it builds the app for tests. Only
+// then is PatrolImpl built, see the `patrol` target below and patrol.podspec.
 let patrolEnabled = ProcessInfo.processInfo.environment["PATROL_ENABLED"] == "1"
-
-let patrolImplSwiftSettings: [SwiftSetting] =
-  patrolEnabled
-  ? [.define("PATROL_ENABLED")]
-  : []
 
 let patrolImplBaseLinkerSettings: [LinkerSetting] = [
   .linkedFramework("UIKit", .when(platforms: [.iOS])),
@@ -64,7 +59,6 @@ let package = Package(
         .process("Resources/ja.lproj"),
         .process("Resources/ko.lproj"),
       ],
-      swiftSettings: patrolImplSwiftSettings,
       linkerSettings: patrolImplLinkerSettings
     ),
     // Public module named `patrol`. Flutter's registrants import this
