@@ -11,7 +11,7 @@ Runs tests that use flutter_test and patrol APIs as native macOS / iOS integrati
                        DESC
   s.homepage         = 'https://leancode.pl'
   s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Bartek Pacia' => 'bartek.pacia@leancode.pl' }
+  s.author           = { 'Patrol Team' => 'patrol@leancode.pl' }
   s.source           = { :http => 'https://github.com/leancodepl/patrol/tree/master/packages/patrol' }
   # Swift sources live in PatrolImpl; ObjC PatrolPlugin + runner macros in patrol/.
   # CocoaPods compiles them all into a single `patrol` module (DEFINES_MODULE),
