@@ -4,8 +4,8 @@
   location dialog that upgrades "While Using App" access to "Always". On Android it throws
   `UnsupportedError`. (#3471)
 - Fix granting permissions on iOS 26 in Polish: camera and other privacy dialogs say "Pozwól", not
-  "Pozwalaj". Also add the iOS 26 labels of French "Allow While Using App", French "Don't Allow" on
-  the notifications dialog, and the "Precise" location toggle in French and Polish. (#3471)
+  "Pozwalaj". Also add the iOS 26 labels of French "Allow While Using App" and French "Don't Allow"
+  on the notifications dialog. (#3471)
 
 ## 5.0.0-dev.2
 

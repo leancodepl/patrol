@@ -21,9 +21,7 @@
 
 /* Location precision */
 "precise_off" = "Dokładne: Wył.";
-"precise_off_alt" = "Dokładne: wył.";
 "precise_on" = "Dokładne: Wł.";
-"precise_on_alt" = "Dokładne: wł.";
 
 /* Gallery */
 "add" = "Dodaj";

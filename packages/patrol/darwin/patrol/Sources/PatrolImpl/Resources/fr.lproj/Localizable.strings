@@ -22,9 +22,7 @@
 
 /* Location precision */
 "precise_off" = "Précis : Désactivé";
-"precise_off_alt" = "Position exacte : Non";
 "precise_on" = "Précis : Activé";
-"precise_on_alt" = "Position exacte : Oui";
 
 /* Gallery */
 "add" = "Ajouter";
