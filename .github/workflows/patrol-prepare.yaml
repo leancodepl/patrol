@@ -190,9 +190,12 @@ jobs:
         flutter-channel: ['stable']
 
     # A fresh app that only adds patrol as a dev dependency, like a user's app.
+    env:
+      APP_DIR: ${{ github.workspace }}/../release_app
+
     defaults:
       run:
-        working-directory: ${{ runner.temp }}
+        working-directory: ${{ github.workspace }}/..
 
     steps:
       - name: Clone repository
@@ -222,7 +225,7 @@ jobs:
           flutter pub add "dev:patrol:{\"path\":\"$GITHUB_WORKSPACE/packages/patrol\"}"
 
       - name: Build the app in release mode without the patrol CLI
-        working-directory: ${{ runner.temp }}/release_app
+        working-directory: ${{ env.APP_DIR }}
         run: |
           if [ '${{ matrix.platform }}' = ios ]; then
             flutter build ios --release --no-codesign
@@ -231,7 +234,7 @@ jobs:
           fi
 
       - name: The app contains only the empty PatrolPlugin
-        working-directory: ${{ runner.temp }}/release_app
+        working-directory: ${{ env.APP_DIR }}
         run: |
           if [ '${{ matrix.platform }}' = ios ]; then
             app=build/ios/iphoneos/Runner.app
