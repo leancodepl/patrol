@@ -165,17 +165,9 @@ via `DispatchQueue.main.sync`. Calling XCTest from a background thread crashes w
 
 ### 7) Keep the extension out of release builds
 
-Flutter puts dev dependencies into iOS and macOS release builds too
-([flutter/flutter#163874](https://github.com/flutter/flutter/issues/163874)), so
-your extension is compiled into the app whenever it is built. Core Patrol builds
-its native code only when the patrol CLI builds the app for tests, which it
-marks by setting the `PATROL_ENABLED=1` environment variable (Xcode also sees it
-as a build setting). In other builds Patrol's Swift types, such as
-`PatrolServerExtension`, don't exist, so an extension that always compiles its
-sources fails with `cannot find type 'PatrolServerExtension' in scope`.
-
-Use the same switch in your package. Without `PATROL_ENABLED` build only the
-Flutter plugin class, which Flutter's plugin registrant needs:
+Build the extension's native code only when the Patrol CLI builds the app for
+tests. In other builds, build only the Flutter plugin class, which Flutter's
+plugin registrant needs:
 
 ```swift title="darwin/patrol_my_sdk/Sources/PatrolMySdk/PatrolMySdkPlugin.swift"
 import Flutter
@@ -190,54 +182,83 @@ The plugin class must not use anything from `patrol`. Leave out all other
 sources, including the `+load` registration, which calls
 `PatrolRegisterServerExtensionClass`.
 
-CocoaPods: exclude the sources with `EXCLUDED_SOURCE_FILE_NAMES`. The setting
-name that ends with `_` is used when `PATROL_ENABLED` is not set:
+<Info>
+  Flutter puts dev dependencies into iOS and macOS release builds too
+  ([flutter/flutter#163874](https://github.com/flutter/flutter/issues/163874)).
+  Core Patrol builds its native code only when the Patrol CLI sets the
+  `PATROL_ENABLED=1` environment variable, which Xcode also sees as a build
+  setting. Use the same switch in your package.
+</Info>
 
-```ruby title="darwin/patrol_my_sdk.podspec"
-  s.pod_target_xcconfig = {
-    'DEFINES_MODULE' => 'YES',
-    'EXCLUDED_SOURCE_FILE_NAMES' => '$(PATROL_MY_SDK_EXCLUDED_SOURCES_$(PATROL_ENABLED))',
-    'PATROL_MY_SDK_EXCLUDED_SOURCES_' => 'MySdkServerExtension.swift MySdkServerExtensionRegistration.m',
-  }
-```
+<Warning>
+  Without `PATROL_ENABLED`, Patrol's Swift types such as `PatrolServerExtension`
+  don't exist. An extension that always compiles all of its sources fails to
+  build with `cannot find type 'PatrolServerExtension' in scope`.
+</Warning>
 
-SwiftPM: choose the sources and dependencies from the environment variable.
-SwiftPM doesn't mix Swift and Objective-C in one target, so the `+load`
-registration is in its own target, which is linked only with `PATROL_ENABLED`:
+<Tabs
+  defaultIndex={0}
+  items={['CocoaPods', 'Swift Package Manager']}
+>
+  <Tab value="CocoaPods">
+    Exclude the sources with `EXCLUDED_SOURCE_FILE_NAMES`. The setting whose name
+    ends with `_` is used when `PATROL_ENABLED` is not set:
 
-```swift title="darwin/patrol_my_sdk/Package.swift"
-import Foundation
-import PackageDescription
+    ```ruby title="darwin/patrol_my_sdk.podspec"
+    s.pod_target_xcconfig = {
+      'DEFINES_MODULE' => 'YES',
+      'EXCLUDED_SOURCE_FILE_NAMES' => '$(PATROL_MY_SDK_EXCLUDED_SOURCES_$(PATROL_ENABLED))',
+      'PATROL_MY_SDK_EXCLUDED_SOURCES_' => 'MySdkServerExtension.swift MySdkServerExtensionRegistration.m',
+    }
+    ```
 
-let patrolEnabled = ProcessInfo.processInfo.environment["PATROL_ENABLED"] == "1"
+  </Tab>
+  <Tab value="Swift Package Manager">
+    Choose the sources and dependencies based on the environment variable. SPM
+    doesn't mix Swift and Objective-C in one target, so put the `+load`
+    registration in its own target and link it only with `PATROL_ENABLED`:
 
-let package = Package(
-  // ...
-  targets: [
-    .target(
-      name: "PatrolMySdkObjC",
-      dependencies: [.product(name: "patrol", package: "patrol")],
-      path: "patrol_my_sdk/Sources/PatrolMySdk",
-      sources: ["MySdkServerExtensionRegistration.m"],
-      publicHeadersPath: "."
-    ),
-    .target(
-      name: "patrol_my_sdk",
-      dependencies: [.product(name: "patrol", package: "patrol")]
-        + (patrolEnabled ? ["PatrolMySdkObjC"] : []),
-      path: "patrol_my_sdk/Sources/PatrolMySdk",
-      sources: ["PatrolMySdkPlugin.swift"]
-        + (patrolEnabled ? ["MySdkServerExtension.swift"] : [])
-    ),
-  ]
-)
-```
+    ```swift title="darwin/patrol_my_sdk/Package.swift"
+    import Foundation
+    import PackageDescription
 
-Dependencies of the pod or of the `patrol_my_sdk` target end up in every build.
-Add third-party SDKs only when `patrolEnabled` is true (SwiftPM). CocoaPods
-embeds a pod's dependencies and vendored frameworks in the app regardless, so
-keep them out of the app target in a Podfile `post_install` hook, as
-[patrol_axe](https://github.com/leancodepl/patrol_axe) does.
+    let patrolEnabled = ProcessInfo.processInfo.environment["PATROL_ENABLED"] == "1"
+
+    let package = Package(
+      // ...
+      targets: [
+        .target(
+          name: "PatrolMySdkObjC",
+          dependencies: [.product(name: "patrol", package: "patrol")],
+          path: "patrol_my_sdk/Sources/PatrolMySdk",
+          sources: ["MySdkServerExtensionRegistration.m"],
+          publicHeadersPath: "."
+        ),
+        .target(
+          name: "patrol_my_sdk",
+          dependencies: [.product(name: "patrol", package: "patrol")]
+            + (patrolEnabled ? ["PatrolMySdkObjC"] : []),
+          path: "patrol_my_sdk/Sources/PatrolMySdk",
+          sources: ["PatrolMySdkPlugin.swift"]
+            + (patrolEnabled ? ["MySdkServerExtension.swift"] : [])
+        ),
+      ]
+    )
+    ```
+
+  </Tab>
+</Tabs>
+
+<Warning>
+  The extension's dependencies end up in every app build:
+
+  - **Swift Package Manager:** add third-party SDKs as dependencies only when
+    `patrolEnabled` is true.
+  - **CocoaPods:** a pod's dependencies and vendored frameworks are always
+    embedded in the app. Keep them out of the app target in a Podfile
+    `post_install` hook, as [patrol_axe](https://github.com/leancodepl/patrol_axe)
+    does.
+</Warning>
 
 ### 8) Consumer app wiring
 
