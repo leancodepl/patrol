@@ -3,14 +3,9 @@
 import Foundation
 import PackageDescription
 
-// PATROL_ENABLED flag must be set here, so OTHER_SWIFT_FLAGS don't work like they do in cocoapods
-// and we need to base it on a env flag set in patrol cli.
+// The patrol CLI sets PATROL_ENABLED=1 when it builds the app for tests. Only
+// then is PatrolImpl built, see the `patrol` target below and patrol.podspec.
 let patrolEnabled = ProcessInfo.processInfo.environment["PATROL_ENABLED"] == "1"
-
-let patrolImplSwiftSettings: [SwiftSetting] =
-  patrolEnabled
-  ? [.define("PATROL_ENABLED")]
-  : []
 
 let patrolImplBaseLinkerSettings: [LinkerSetting] = [
   .linkedFramework("UIKit", .when(platforms: [.iOS])),
@@ -33,8 +28,7 @@ let package = Package(
     .library(name: "patrol", targets: ["patrol"])
   ],
   dependencies: [
-    .package(name: "FlutterFramework", path: "../FlutterFramework"),
-    .package(url: "https://github.com/robbiehanson/CocoaAsyncSocket", from: "7.6.4"),
+    .package(name: "FlutterFramework", path: "../FlutterFramework")
   ],
   targets: [
     .target(
@@ -53,7 +47,6 @@ let package = Package(
       name: "PatrolImpl",
       dependencies: [
         .product(name: "FlutterFramework", package: "FlutterFramework"),
-        .product(name: "CocoaAsyncSocket", package: "CocoaAsyncSocket"),
         "HTTPParserC",
       ],
       path: "Sources/PatrolImpl",
@@ -66,7 +59,6 @@ let package = Package(
         .process("Resources/ja.lproj"),
         .process("Resources/ko.lproj"),
       ],
-      swiftSettings: patrolImplSwiftSettings,
       linkerSettings: patrolImplLinkerSettings
     ),
     // Public module named `patrol`. Flutter's registrants import this
@@ -77,9 +69,13 @@ let package = Package(
     // module into the Clang interface.
     .target(
       name: "patrol",
-      dependencies: ["PatrolImpl"],
+      // Without PATROL_ENABLED (app builds not made by the patrol CLI) only
+      // PatrolPlugin is built, see patrol.podspec.
+      dependencies: [.product(name: "FlutterFramework", package: "FlutterFramework")]
+        + (patrolEnabled ? ["PatrolImpl"] : []),
       path: "Sources/patrol",
-      publicHeadersPath: "include"
+      publicHeadersPath: "include",
+      cSettings: patrolEnabled ? [.define("PATROL_ENABLED", to: "1")] : []
     ),
   ]
 )

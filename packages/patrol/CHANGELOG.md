@@ -3,6 +3,10 @@
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
   `UnsupportedError`. Adds `PatrolTargetPlatform.linux`. Needs a `patrol_cli` release that includes
   Linux support (#3310). (#3308)
+- iOS and macOS release builds no longer contain Patrol's native code: Flutter adds dev dependencies
+  to them (flutter/flutter#163874), so the plugin is built only when the patrol CLI builds the app
+  for tests, and otherwise is an empty `PatrolPlugin`. The pod no longer depends on
+  `CocoaAsyncSocket`; the server uses Network.framework. See `migration5.md`.
 
 ## 5.0.0-dev.1
 

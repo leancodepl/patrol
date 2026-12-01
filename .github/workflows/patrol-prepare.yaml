@@ -172,6 +172,77 @@ jobs:
         if: success() || failure()
         run: |
           find . -iname '*.h' -o -iname '*.m' | xargs -I {} clang-format --dry-run --Werror {}
+  # Flutter puts dev dependencies such as patrol into release builds
+  # (https://github.com/flutter/flutter/issues/163874). Without the patrol CLI
+  # (so without PATROL_ENABLED), the app must contain only the empty
+  # PatrolPlugin: no Patrol code, no XCTest link, no Patrol resources.
+  release-build-darwin:
+    if: github.event.pull_request.draft != true
+    name: ${{ matrix.platform }} release build without patrol CLI (${{ matrix.dependency-manager }})
+    runs-on: macos-26
+
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, macos]
+        dependency-manager: [cocoapods, swiftpm]
+        flutter-version: ['3.44.x']
+        flutter-channel: ['stable']
+
+    # A fresh app that only adds patrol as a dev dependency, like a user's app.
+    env:
+      APP_DIR: ${{ github.workspace }}/../release_app
+
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}/..
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: ${{ matrix.flutter-channel }}
+
+      - name: Preload Flutter artifacts
+        run: flutter precache --${{ matrix.platform }}
+
+      - name: Choose the dependency manager
+        run: |
+          if [ '${{ matrix.dependency-manager }}' = swiftpm ]; then
+            flutter config --enable-swift-package-manager
+          else
+            flutter config --no-enable-swift-package-manager
+          fi
+
+      - name: Create an app that depends on patrol
+        run: |
+          flutter create --platforms ${{ matrix.platform }} --org pl.leancode.check release_app
+          cd release_app
+          flutter pub add "dev:patrol:{\"path\":\"$GITHUB_WORKSPACE/packages/patrol\"}"
+
+      - name: Build the app in release mode without the patrol CLI
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          if [ '${{ matrix.platform }}' = ios ]; then
+            flutter build ios --release --no-codesign
+          else
+            flutter build macos --release
+          fi
+
+      - name: The app contains only the empty PatrolPlugin
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          if [ '${{ matrix.platform }}' = ios ]; then
+            app=build/ios/iphoneos/Runner.app
+          else
+            app=build/macos/Build/Products/Release/release_app.app
+          fi
+          "$GITHUB_WORKSPACE/.github/scripts/check-darwin-release-app.sh" "$app"
+
   prepare-published-deps:
     name: Resolve against published dependencies
     runs-on: ubuntu-latest
