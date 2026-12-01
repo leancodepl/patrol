@@ -152,10 +152,11 @@ Patrol can collect Dart line coverage on Firebase Test Lab the same way it does
 on [BrowserStack][bs coverage]: the app embeds it into the JaCoCo `.ec` files the
 test run writes, and `patrol coverage pull` turns them into a `patrol_lcov.info`.
 
-<Warning>
-  Dart coverage needs the **in-app** `androidTest` layout. The self-instrumenting
-  [`:patrolTest`](/documentation#android-setup) runner rejects `coverage=true`.
-</Warning>
+<Info>
+  Coverage works with both Android layouts. With the self-instrumenting
+  [`:patrolTest`](/documentation#android-setup) layout it needs `patrol` 5.0 and
+  `patrol_cli` 5.0 or newer; pass the `patrolTest` APK as `--test`.
+</Info>
 
 <Steps>
   <Step>

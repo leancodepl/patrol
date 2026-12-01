@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:vm_service/vm_service.dart' as vms;
 import 'package:vm_service/vm_service_io.dart' as vms;
 
@@ -17,6 +18,10 @@ import 'package:vm_service/vm_service_io.dart' as vms;
 /// payload roughly quadratically, risking BrowserStack's coverage size limit on
 /// large suites. A restarted process (test orchestrator on, or the app
 /// relaunching mid-suite) starts a fresh isolate, so it gets its own file.
+///
+/// With the self-instrumenting `:patrolTest` layout the runner lives in another
+/// process and can't read that directory, so it asks for the coverage over the
+/// app service instead (see [collectLcov] and [jacocoExecutionData]).
 ///
 /// Activated by `--dart-define=PATROL_BS_COVERAGE=true`. Optional
 /// `--dart-define=PATROL_BS_COVERAGE_PACKAGES=foo,bar` restricts collection
@@ -93,6 +98,11 @@ class BrowserStackCoverage {
   /// previous one's snapshot. `pid` alone could be reused within a session.
   static final _runId = '${DateTime.now().millisecondsSinceEpoch}_$pid';
 
+  /// Identifies this app process to a runner that collects coverage from it.
+  static String get processId => _runId;
+
+  static const _channel = MethodChannel('pl.leancode.patrol/main');
+
   static var _forceCompileModeLogged = false;
   static var _missingDirLogged = false;
   static String? _cachedDir;
@@ -139,8 +149,6 @@ class BrowserStackCoverage {
       return;
     }
 
-    _logForceCompileModeOnce();
-
     final stopwatch = Stopwatch()..start();
 
     try {
@@ -149,67 +157,151 @@ class BrowserStackCoverage {
         return;
       }
 
-      final service = await _connect();
-      final vm = await service.getVM();
-      final hitMap = <String, Map<int, int>>{};
-
-      for (final isolateRef in vm.isolates ?? const <vms.IsolateRef>[]) {
-        final id = isolateRef.id;
-        if (id == null) {
-          continue;
-        }
-        try {
-          final alreadyCompiled = _compiledLibraries[id];
-          final report = await service.getSourceReport(
-            id,
-            const ['Coverage'],
-            forceCompile: _forceCompile,
-            reportLines: true,
-            libraryFilters: _libraryFilters.isEmpty ? null : _libraryFilters,
-            librariesAlreadyCompiled:
-                _forceCompile &&
-                    alreadyCompiled != null &&
-                    alreadyCompiled.isNotEmpty
-                ? alreadyCompiled.toList()
-                : null,
-          );
-          _mergeReport(report, hitMap);
-          if (_forceCompile) {
-            // Recomputed every time rather than cached once, so libraries
-            // loaded later (deferred imports) still get compiled once.
-            _compiledLibraries[id] = await _collectedLibrariesOf(service, id);
-          }
-        } catch (_) {
-          // Isolate may have gone away mid-collection; ignore.
-        }
-      }
-
-      if (hitMap.isEmpty) {
+      final snapshot = await _snapshot(testName: testName);
+      if (snapshot == null) {
         return;
       }
 
-      final lcov = _formatLcov(testName: testName, hitMap: hitMap);
       // One file per process, overwritten each test: VM coverage accumulates
       // per isolate, so the latest snapshot already contains every prior test
       // run in this process.
       final file = File('$outDir/coverage_$_runId.lcov');
-      await file.writeAsString(lcov, flush: true);
-      // The timing and the filter state are the two things worth having in a
-      // device-farm log: they say whether force-compile is being scoped to the
-      // app's own libraries or is walking the whole program.
-      final scope = _libraryFilters.isEmpty
-          ? 'none (whole program)'
-          : _libraryFilters.join(' ');
-      // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
-      print(
-        'BrowserStackCoverage: wrote ${file.path} '
-        '(${hitMap.length} files, ${stopwatch.elapsedMilliseconds}ms, '
-        'forceCompile=$_forceCompile, libraryFilters=$scope, passed=$passed)',
+      await file.writeAsString(snapshot.lcov, flush: true);
+      _logCollected(
+        'wrote ${file.path}',
+        files: snapshot.files,
+        elapsed: stopwatch.elapsed,
+        details: 'passed=$passed',
       );
     } catch (err, st) {
       // ignore: avoid_print -- coverage failure must not fail the test.
       print('BrowserStackCoverage: failed to record $testName: $err\n$st');
     }
+  }
+
+  /// Returns this process's cumulative Dart coverage as LCOV, or `null` when
+  /// coverage is off or nothing was collected. Errors are swallowed and logged.
+  ///
+  /// The self-instrumenting Android runner calls this through the app service
+  /// before it kills the app, so it never throws.
+  static Future<String?> collectLcov() async {
+    if (!enabled || !Platform.isAndroid) {
+      return null;
+    }
+
+    final stopwatch = Stopwatch()..start();
+    try {
+      final snapshot = await _snapshot(testName: 'patrol');
+      if (snapshot == null) {
+        return null;
+      }
+      _logCollected(
+        'collected ${snapshot.lcov.length} chars for the runner',
+        files: snapshot.files,
+        elapsed: stopwatch.elapsed,
+      );
+      return snapshot.lcov;
+    } catch (err, st) {
+      // ignore: avoid_print -- coverage failure must not fail the test.
+      print('BrowserStackCoverage: failed to collect coverage: $err\n$st');
+      return null;
+    }
+  }
+
+  /// Returns the JaCoCo execution data of this app process, or `null` when the
+  /// app isn't instrumented or the Patrol plugin isn't registered in it.
+  static Future<Uint8List?> jacocoExecutionData() async {
+    if (!Platform.isAndroid) {
+      return null;
+    }
+    try {
+      return await _channel.invokeMethod<Uint8List>('getJacocoExecutionData');
+    } on MissingPluginException {
+      // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
+      print(
+        'BrowserStackCoverage: PatrolPlugin is not registered in the app, so '
+        'JaCoCo coverage cannot be read. Build the app with a patrol_cli that '
+        'matches this patrol version.',
+      );
+      return null;
+    } catch (err) {
+      // ignore: avoid_print -- coverage failure must not fail the test.
+      print('BrowserStackCoverage: reading JaCoCo coverage failed: $err');
+      return null;
+    }
+  }
+
+  static void _logCollected(
+    String what, {
+    required int files,
+    required Duration elapsed,
+    String? details,
+  }) {
+    // The timing and the filter state are the two things worth having in a
+    // device-farm log: they say whether force-compile is being scoped to the
+    // app's own libraries or is walking the whole program.
+    final scope = _libraryFilters.isEmpty
+        ? 'none (whole program)'
+        : _libraryFilters.join(' ');
+    // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
+    print(
+      'BrowserStackCoverage: $what '
+      '($files files, ${elapsed.inMilliseconds}ms, '
+      'forceCompile=$_forceCompile, libraryFilters=$scope'
+      '${details == null ? '' : ', $details'})',
+    );
+  }
+
+  /// Captures a coverage snapshot from every running isolate. Returns `null`
+  /// when no line was reported.
+  static Future<({String lcov, int files})?> _snapshot({
+    required String testName,
+  }) async {
+    _logForceCompileModeOnce();
+
+    final service = await _connect();
+    final vm = await service.getVM();
+    final hitMap = <String, Map<int, int>>{};
+
+    for (final isolateRef in vm.isolates ?? const <vms.IsolateRef>[]) {
+      final id = isolateRef.id;
+      if (id == null) {
+        continue;
+      }
+      try {
+        final alreadyCompiled = _compiledLibraries[id];
+        final report = await service.getSourceReport(
+          id,
+          const ['Coverage'],
+          forceCompile: _forceCompile,
+          reportLines: true,
+          libraryFilters: _libraryFilters.isEmpty ? null : _libraryFilters,
+          librariesAlreadyCompiled:
+              _forceCompile &&
+                  alreadyCompiled != null &&
+                  alreadyCompiled.isNotEmpty
+              ? alreadyCompiled.toList()
+              : null,
+        );
+        _mergeReport(report, hitMap);
+        if (_forceCompile) {
+          // Recomputed every time rather than cached once, so libraries
+          // loaded later (deferred imports) still get compiled once.
+          _compiledLibraries[id] = await _collectedLibrariesOf(service, id);
+        }
+      } catch (_) {
+        // Isolate may have gone away mid-collection; ignore.
+      }
+    }
+
+    if (hitMap.isEmpty) {
+      return null;
+    }
+
+    return (
+      lcov: _formatLcov(testName: testName, hitMap: hitMap),
+      files: hitMap.length,
+    );
   }
 
   /// Explains, once per process, a force-compile mode that is slow or that
@@ -347,8 +439,10 @@ class BrowserStackCoverage {
     _missingDirLogged = true;
     // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
     print(
-      'BrowserStackCoverage: PATROL_COVERAGE_DIR is not set, so the native '
-      'runner is not collecting coverage. Pass coverage=true to the '
+      'BrowserStackCoverage: PATROL_COVERAGE_DIR is not set, so nothing is '
+      'written after each test. That is expected with the :patrolTest layout, '
+      'where the runner asks for coverage itself. With the in-app layout it '
+      'means the runner is not collecting: pass coverage=true to the '
       'instrumentation (BrowserStack "coverage": true, emulator.wtf '
       '--with-coverage, Firebase Test Lab --environment-variables '
       'coverage=true).',

@@ -31,6 +31,10 @@ class PatrolAppServiceClient {
     }
   }
 
+  func collectCoverage(completion: @escaping (Result<CollectCoverageResponse, Error>) -> Void) {
+    performRequestWithResult(requestName: "collectCoverage", completion: completion)
+  }
+
   private func performRequestWithResult<TResult: Decodable>(
     requestName: String, body: Data? = nil, completion: @escaping (Result<TResult, Error>) -> Void
   ) {
