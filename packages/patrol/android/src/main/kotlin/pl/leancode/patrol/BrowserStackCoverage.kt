@@ -212,7 +212,6 @@ internal object BrowserStackCoverage {
     private fun runShell(automation: android.app.UiAutomation, command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
             .use { it.readBytes().toString(Charsets.UTF_8) }
-
 }
 
 internal const val DART_COVERAGE_ID_PREFIX = "PATROL_DART_COV:"
