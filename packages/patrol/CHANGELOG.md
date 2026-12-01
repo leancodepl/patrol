@@ -3,7 +3,7 @@
 - Device-farm coverage (`coverage=true`, `PATROL_BS_COVERAGE`) now works with the self-instrumenting
   Android `:patrolTest` layout, phased tests included: the runner asks the app for its JaCoCo and
   Dart coverage after every test and before every app kill. Needs a `patrol_cli` release that
-  registers `PatrolPlugin` in the app under test.
+  registers `PatrolPlugin` in the app under test. (#3476)
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
   `UnsupportedError`. Adds `PatrolTargetPlatform.linux`. Needs a `patrol_cli` release that includes
   Linux support (#3310). (#3308)

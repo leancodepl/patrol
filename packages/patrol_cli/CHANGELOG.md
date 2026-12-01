@@ -2,7 +2,7 @@
 
 - Android: `flutter build apk --config-only` now gets the build mode. Without it Flutter assumed
   release and left dev-dependency plugins, `patrol` included, out of the app's
-  `GeneratedPluginRegistrant`, so `PatrolPlugin` was never registered in debug test builds.
+  `GeneratedPluginRegistrant`, so `PatrolPlugin` was never registered in debug test builds. (#3476)
 - Add Linux desktop support to `patrol build`, `patrol test` and `patrol develop` (Dart-only).
   `--flavor` on Linux needs Flutter 3.47.0 or newer. See the
   [docs](https://patrol.leancode.co/cli-commands/test#linux-desktop). (#3310)
