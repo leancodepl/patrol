@@ -377,3 +377,5 @@ the Inbox before 5.0.0 is released.
   packages (for example `patrol_axe`) have to use the same switch, or they fail to build without
   the CLI with `cannot find type 'PatrolServerExtension' in scope`. See "Keep the extension out of
   release builds" in `docs/documentation/native/extension-packages.mdx`. Apps need no change.
+- #3471, `patrol`: `MobileAutomator` has a new `grantPermissionAlways()` method. Classes that
+  `implements IOSAutomator` or `AndroidAutomator` (for example hand-written fakes) need to add it.

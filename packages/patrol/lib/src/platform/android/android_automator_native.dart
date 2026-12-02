@@ -74,6 +74,14 @@ class AndroidAutomator extends NativeMobileAutomator
   }
 
   @override
+  Future<void> grantPermissionAlways() {
+    throw UnsupportedError(
+      'grantPermissionAlways is not supported on Android. '
+      '"Allow all the time" is set in the app settings, not in a dialog.',
+    );
+  }
+
+  @override
   ConfigureRequest buildConfigureRequest() => ConfigureRequest(
     findTimeoutMillis: _config.findTimeout.inMilliseconds,
     androidDontSuppressAccessibilityServices:

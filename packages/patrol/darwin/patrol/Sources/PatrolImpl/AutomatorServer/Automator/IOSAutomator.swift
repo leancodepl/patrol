@@ -755,13 +755,10 @@
       return try runAction("checking if permission dialog is visible") {
         let systemAlerts = self.springboard.alerts
 
-        let ok = try Localization.getLocalizedString(key: "ok")
-        let allow = try Localization.getLocalizedString(key: "allow")
-        let allowOnce = try Localization.getLocalizedString(key: "allow_once")
-        let allowWhileUsingApp = try Localization.getLocalizedString(key: "allow_while_using_app")
-        let dontAllow = try Localization.getLocalizedString(key: "dont_allow")
-
-        let labels = [ok, allow, allowOnce, allowWhileUsingApp, dontAllow]
+        let labels = try self.localizedLabels([
+          "ok", "allow", "allow_once", "allow_while_using_app", "dont_allow",
+          "change_to_always_allow",
+        ])
 
         let button = self.waitForAnyElement(
           elements: labels.map { systemAlerts.buttons[$0] },
@@ -774,66 +771,37 @@
 
     func allowPermissionWhileUsingApp() throws {
       try runAction("allowing while using app") {
-        let systemAlerts = self.springboard.alerts
-
-        let ok = try Localization.getLocalizedString(key: "ok")
-        let allow = try Localization.getLocalizedString(key: "allow")
-        let allowWhileUsingApp = try Localization.getLocalizedString(key: "allow_while_using_app")
-        let limitAccess = try Localization.getLocalizedString(key: "limit_access")
-
-        let labels = [ok, allow, allowWhileUsingApp, limitAccess]
-
-        guard
-          let button = self.waitForAnyElement(
-            elements: labels.map { systemAlerts.buttons[$0] },
-            timeout: self.timeout
-          )
-        else {
-          throw PatrolError.viewNotExists("button to allow permission while using app")
-        }
-
-        button.tap()
+        try self.tapPermissionButton(
+          keys: ["ok", "allow", "allow_while_using_app", "limit_access"],
+          description: "button to allow permission while using app"
+        )
       }
     }
 
     func allowPermissionOnce() throws {
       try runAction("allowing once") {
-        let systemAlerts = self.springboard.alerts
-
-        let ok = try Localization.getLocalizedString(key: "ok")
-        let allow = try Localization.getLocalizedString(key: "allow")
-        let allowOnce = try Localization.getLocalizedString(key: "allow_once")
-        let allowFullAccess = try Localization.getLocalizedString(
-          key: "allow_full_access"
+        try self.tapPermissionButton(
+          keys: ["ok", "allow", "allow_once", "allow_full_access"],
+          description: "button to allow permission only once"
         )
+      }
+    }
 
-        let labels = [ok, allow, allowOnce, allowFullAccess]
-
-        guard
-          let button = self.waitForAnyElement(
-            elements: labels.map { systemAlerts.buttons[$0] },
-            timeout: self.timeout
-          )
-        else {
-          throw PatrolError.viewNotExists("button to allow permission only once")
-        }
-
-        button.tap()
+    func allowPermissionAlways() throws {
+      try runAction("allowing always") {
+        try self.tapPermissionButton(
+          keys: ["change_to_always_allow"],
+          description: "button to change permission to always allow"
+        )
       }
     }
 
     func denyPermission() throws {
       try runAction("denying permission") {
-        let dontAllow = try Localization.getLocalizedString(key: "dont_allow")
-        let systemAlerts = self.springboard.alerts
-        let button = systemAlerts.buttons[dontAllow]
-
-        let exists = button.waitForExistence(timeout: self.timeout)
-        guard exists else {
-          throw PatrolError.viewNotExists("button to deny permission")
-        }
-
-        button.tap()
+        try self.tapPermissionButton(
+          keys: ["dont_allow"],
+          description: "button to deny permission"
+        )
       }
     }
 
@@ -849,17 +817,10 @@
       }
 
       try runAction("selecting fine location") {
-        let alerts = self.springboard.alerts
-
-        let preciseOff = try Localization.getLocalizedString(key: "precise_off")
-        let button = alerts.buttons[preciseOff]
-
-        let exists = button.waitForExistence(timeout: self.timeout)
-        guard exists else {
-          throw PatrolError.viewNotExists("button to select fine location")
-        }
-
-        button.tap()
+        try self.tapPermissionButton(
+          keys: ["precise_off"],
+          description: "button to select fine location"
+        )
       }
     }
 
@@ -870,10 +831,12 @@
       }
 
       let alerts = self.springboard.alerts
-      let preciseOn = try Localization.getLocalizedString(key: "precise_on")
-      let button = alerts.buttons[preciseOn]
-      let exists = button.waitForExistence(timeout: self.timeout)
-      return exists
+      let labels = try localizedLabels(["precise_on"])
+      let button = waitForAnyElement(
+        elements: labels.map { alerts.buttons[$0] },
+        timeout: self.timeout
+      )
+      return button != nil
     }
 
     func selectCoarseLocation() throws {
@@ -888,18 +851,33 @@
       }
 
       try runAction("selecting coarse location") {
-        let alerts = self.springboard.alerts
-
-        let preciseOn = try Localization.getLocalizedString(key: "precise_on")
-        let button = alerts.buttons[preciseOn]
-
-        let exists = button.waitForExistence(timeout: self.timeout)
-        guard exists else {
-          throw PatrolError.viewNotExists("button to select coarse location")
-        }
-
-        button.tap()
+        try self.tapPermissionButton(
+          keys: ["precise_on"],
+          description: "button to select coarse location"
+        )
       }
+    }
+
+    /// Localized labels (including `_alt` variants) for all `keys`.
+    private func localizedLabels(_ keys: [String]) throws -> [String] {
+      return try keys.flatMap { try Localization.getLocalizedStrings(key: $0) }
+    }
+
+    /// Taps the first springboard alert button matching any label of `keys`.
+    private func tapPermissionButton(keys: [String], description: String) throws {
+      let systemAlerts = springboard.alerts
+      let labels = try localizedLabels(keys)
+
+      guard
+        let button = waitForAnyElement(
+          elements: labels.map { systemAlerts.buttons[$0] },
+          timeout: timeout
+        )
+      else {
+        throw PatrolError.viewNotExists(description)
+      }
+
+      button.tap()
     }
 
     // MARK: Other
