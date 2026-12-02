@@ -2,7 +2,7 @@
 
 - Add `isLinux` getter to `PatrolTester`. (#3308)
 - Fix `scrollTo()` and `scrollUntilVisible()` timing out on screens without a `Scrollable` when
-  the widget is already visible. They now return it right away. (#PR)
+  the widget is already visible. They now return it right away. (#3481)
 
 ## 4.0.0-dev.1
 
