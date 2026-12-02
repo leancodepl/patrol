@@ -184,10 +184,16 @@ runs first (XCTest runs tests in name order):
   also after a denial. On physical devices with older iOS versions, camera
   permission has been seen to stay as it was.
 - App-side state is kept. Some permission plugins remember in `NSUserDefaults`
-  that they already asked, so they may not ask again after the reset. For
-  example, `permission_handler` requests location "Always" only once per
-  install. See [Tips and tricks](/documentation/other/tips-and-tricks#requesting-location-always-in-every-test-on-ios)
-  for a workaround.
+  that they already asked. For example, `permission_handler` requests location
+  "Always" only once per install ([issue #1602][permission_handler_1602]), so
+  the "Change to Always Allow" dialog shows only in the first test. As a
+  workaround, remove its flag once at the start of each test:
+
+  ```dart
+  await SharedPreferencesAsync().remove(
+    'org.baseflow.permission_handler_apple.permission_requested',
+  );
+  ```
 
 The first test runs with whatever state the device already has, so start from a
 fresh install to get a clean first test.
@@ -195,6 +201,8 @@ fresh install to get a clean first test.
 ```bash
 patrol test --clear-permissions
 ```
+
+[permission_handler_1602]: https://github.com/Baseflow/flutter-permission-handler/issues/1602
 
 ### iOS Simulator version
 
