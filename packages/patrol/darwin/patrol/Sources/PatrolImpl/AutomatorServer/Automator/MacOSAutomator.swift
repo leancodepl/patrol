@@ -343,6 +343,12 @@
       }
     }
 
+    func allowPermissionAlways() throws {
+      try runAction("allowPermissionAlways") {
+        throw PatrolError.methodNotImplemented("allowPermissionAlways")
+      }
+    }
+
     func denyPermission() throws {
       try runAction("denyPermission") {
         throw PatrolError.methodNotImplemented("denyPermission")

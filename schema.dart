@@ -296,7 +296,7 @@ class PermissionDialogVisibleRequest {
   late int timeoutMillis;
 }
 
-enum HandlePermissionRequestCode { whileUsing, onlyThisTime, denied }
+enum HandlePermissionRequestCode { whileUsing, onlyThisTime, always, denied }
 
 class HandlePermissionRequest {
   late HandlePermissionRequestCode code;

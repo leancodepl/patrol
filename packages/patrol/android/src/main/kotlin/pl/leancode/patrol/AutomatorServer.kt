@@ -253,6 +253,7 @@ class AutomatorServer(private val automation: Automator) : MobileAutomatorServer
         when (request.code) {
             HandlePermissionRequestCode.whileUsing -> automation.allowPermissionWhileUsingApp()
             HandlePermissionRequestCode.onlyThisTime -> automation.allowPermissionOnce()
+            HandlePermissionRequestCode.always -> throw PatrolException("grantPermissionAlways is not supported on Android")
             HandlePermissionRequestCode.denied -> automation.denyPermission()
         }
     }

@@ -783,6 +783,7 @@ Map<String, dynamic> _$HandlePermissionRequestToJson(
 const _$HandlePermissionRequestCodeEnumMap = {
   HandlePermissionRequestCode.whileUsing: 'whileUsing',
   HandlePermissionRequestCode.onlyThisTime: 'onlyThisTime',
+  HandlePermissionRequestCode.always: 'always',
   HandlePermissionRequestCode.denied: 'denied',
 };
 

@@ -65,6 +65,18 @@ class Localization {
       key: key, language: targetLanguage, bundle: bundle, path: path)
   }
 
+  /**
+   * Gets the label for `key` plus `<key>_alt` if the language defines one
+   * (the same button can be worded differently across iOS versions and dialogs).
+   */
+  static func getLocalizedStrings(key: String) throws -> [String] {
+    let primary = try getLocalizedString(key: key)
+    guard let alt = try? getLocalizedString(key: "\(key)_alt") else {
+      return [primary]
+    }
+    return [primary, alt]
+  }
+
   // This function remains 'throws' because it's a lower-level utility
   private static func getLocalizedStringForLanguage(
     key: String, language: String, bundle: Bundle, path: String? = nil

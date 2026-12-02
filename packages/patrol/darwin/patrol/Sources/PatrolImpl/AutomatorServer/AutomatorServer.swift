@@ -319,6 +319,8 @@ final class AutomatorServer: MobileAutomatorServer, IosAutomatorServer {
         try automator.allowPermissionWhileUsingApp()
       case .onlyThisTime:
         try automator.allowPermissionOnce()
+      case .always:
+        try automator.allowPermissionAlways()
       case .denied:
         try automator.denyPermission()
       }
