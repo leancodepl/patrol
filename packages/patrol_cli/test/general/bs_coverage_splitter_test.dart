@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 import 'package:patrol_cli/src/coverage/bs_coverage_splitter.dart';
@@ -89,6 +91,85 @@ void main() {
       expect(result.dartRuns, 2);
       expect(result.taggedDartRuns, 1);
       expect(result.dartLcov, 'SF:a\nend_of_record\nSF:b\nend_of_record\n');
+    });
+
+    test('reads a gzipped run split across chunks', () {
+      final lcov = [
+        for (var i = 0; i < 400; i++)
+          'SF:package:app/file_$i.dart\nDA:$i,${i % 3}\nend_of_record\n',
+      ].join();
+      final w = JacocoExecWriter()
+        ..header()
+        ..sessionInfo('session-1')
+        // A small chunk size cuts the gzip stream in the middle several times.
+        ..gzippedDartRun(lcov, runId: 'run-1', chunkSize: 500);
+
+      final result = splitJacocoExec(w.toBytes());
+
+      expect(result.dartChunks, greaterThan(2));
+      expect(result.dartRuns, 1);
+      expect(result.taggedDartRuns, 1);
+      expect(result.dartLcov, lcov);
+    });
+
+    test('reads gzipped and plain runs from one file', () {
+      final w = JacocoExecWriter()
+        ..header()
+        ..dartChunk(1, 1, 'SF:package:app/a.dart\nDA:1,1\n', runId: 'plain')
+        ..header()
+        ..gzippedDartRun('SF:package:app/b.dart\nDA:2,1\n', runId: 'gzipped')
+        ..header()
+        ..gzippedDartRun('SF:package:app/c.dart\nDA:3,0\n');
+
+      final result = splitJacocoExec(w.toBytes());
+
+      expect(result.dartRuns, 3);
+      expect(result.taggedDartRuns, 2);
+      expect(
+        result.dartLcov,
+        'SF:package:app/a.dart\nDA:1,1\n'
+        'SF:package:app/b.dart\nDA:2,1\n'
+        'SF:package:app/c.dart\nDA:3,0\n',
+      );
+    });
+
+    test('rejects a gzipped run with corrupt data', () {
+      // Gzip magic bytes followed by garbage.
+      final corrupt = base64.encode([0x1f, 0x8b, 0x08, 0x00, 1, 2, 3, 4, 5]);
+      final w = JacocoExecWriter()
+        ..header()
+        ..sessionInfo('PATROL_DART_COV:run-1:1:1:$corrupt');
+
+      expect(
+        () => splitJacocoExec(w.toBytes()),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('corrupt gzipped'), contains('run-1')),
+          ),
+        ),
+      );
+    });
+
+    test('rejects a gzipped run that was cut off', () {
+      final gzipped = gzip.encode(utf8.encode('SF:a\nDA:1,1\n' * 1000));
+      // dart:io inflates a cut-off stream without complaining.
+      final cutOff = base64.encode(gzipped.sublist(0, gzipped.length - 8));
+      final w = JacocoExecWriter()
+        ..header()
+        ..sessionInfo('PATROL_DART_COV:run-1:1:1:$cutOff');
+
+      expect(
+        () => splitJacocoExec(w.toBytes()),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('corrupt gzipped'),
+          ),
+        ),
+      );
     });
 
     test('rejects a run missing a chunk even when others are complete', () {

@@ -381,3 +381,6 @@ the Inbox before 5.0.0 is released.
   test builds keep dev-dependency plugins (`patrol` included) in `GeneratedPluginRegistrant`, as
   `flutter run` does. Device-farm coverage with the `:patrolTest` layout needs it. Apps need no
   change.
+- #3476, `patrol` / `patrol_cli` (Android): the Dart coverage that `patrol` 5.0 embeds in a
+  device farm's `.ec` file is gzipped. Run `patrol coverage pull` from `patrol_cli` 5.0 or newer; an
+  older CLI fails to parse such a file.

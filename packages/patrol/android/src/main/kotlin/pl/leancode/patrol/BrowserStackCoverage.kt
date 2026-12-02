@@ -14,6 +14,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.zip.GZIPOutputStream
 
 /**
  * Bridges Dart coverage (gathered on-device by patrol's Dart side) into the
@@ -23,7 +24,7 @@ import java.io.RandomAccessFile
  * `<filesDir>/patrol_coverage/` (cumulative within a process; a new file when
  * the orchestrator or the app itself restarts the process). After the JaCoCo
  * agent finishes its own dump, we read every file there, merge them into one
- * cumulative LCOV (see [mergeLcov]), base64-chunk the bytes to fit the
+ * cumulative LCOV (see [mergeLcov]), gzip it, base64-chunk the bytes to fit the
  * 65535-byte cap on JaCoCo UTF strings, and append a series of `SessionInfo`
  * blocks to the existing `coverage.ec`. The header is left
  * untouched (JaCoCo wrote it). `<filesDir>` outlives a process restart only
@@ -274,10 +275,10 @@ private const val BLOCK_SESSIONINFO = 0x10
 private const val MAX_CHUNK_BYTES = 48_000
 
 /**
- * Writes [lcov] to [out] as JaCoCo session blocks the host reassembles (see
- * [BrowserStackCoverage]). Returns the number of blocks written. [runId] tags
- * the chunks when one file holds several runs; no ':' allowed, the host splits
- * the id on it.
+ * Writes [lcov], gzipped, to [out] as JaCoCo session blocks the host
+ * reassembles (see [BrowserStackCoverage]). Returns the number of blocks
+ * written. [runId] tags the chunks when one file holds several runs; no ':'
+ * allowed, the host splits the id on it.
  */
 internal fun writeDartCoverageChunks(
     out: DataOutputStream,
@@ -286,7 +287,11 @@ internal fun writeDartCoverageChunks(
     encodeBase64: (ByteArray) -> String
 ): Int {
     require(runId?.contains(':') != true) { "runId must not contain ':': $runId" }
-    val payload = lcov.toByteArray(Charsets.UTF_8)
+    if (lcov.isEmpty()) return 0
+    // LCOV is repetitive text: gzip cuts it about 5x, and a farm caps the file size.
+    val payload = ByteArrayOutputStream().also { bytes ->
+        GZIPOutputStream(bytes).use { it.write(lcov.toByteArray(Charsets.UTF_8)) }
+    }.toByteArray()
     val total = (payload.size + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES
     val now = System.currentTimeMillis()
     val runPrefix = if (runId == null) "" else "$runId:"

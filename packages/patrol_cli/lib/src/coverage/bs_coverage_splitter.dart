@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 /// Result of splitting a BrowserStack Espresso JaCoCo `.ec` file into its
@@ -97,7 +98,7 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
           final runId = parts.length == 4 ? parts.removeAt(0) : '';
           final seq = int.parse(parts[0]);
           final total = int.parse(parts[1]);
-          final decoded = utf8.decode(base64.decode(parts[2]));
+          final decoded = base64.decode(parts[2]);
           final run = runs.putIfAbsent(runId, _DartRun.new);
           if (run.chunks.containsKey(seq)) {
             throw FormatException(
@@ -151,9 +152,11 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
       );
     }
     final orderedSeqs = run.chunks.keys.toList()..sort();
+    final payload = BytesBuilder(copy: false);
     for (final s in orderedSeqs) {
-      lcov.write(run.chunks[s]);
+      payload.add(run.chunks[s]!);
     }
+    lcov.write(_decodeLcov(payload.takeBytes(), runId));
   }
 
   return BsCoverageSplitResult(
@@ -168,8 +171,42 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
 }
 
 class _DartRun {
-  final chunks = <int, String>{};
+  final chunks = <int, Uint8List>{};
   final totals = <int>{};
+}
+
+/// Decodes one run's reassembled payload. Patrol 5 gzips the LCOV on the
+/// device; older builds wrote it as plain text, which never starts with the
+/// gzip magic bytes.
+String _decodeLcov(Uint8List payload, String runId) {
+  final gzipped =
+      payload.length >= 2 && payload[0] == 0x1f && payload[1] == 0x8b;
+  if (!gzipped) {
+    return utf8.decode(payload);
+  }
+  final List<int> inflated;
+  try {
+    inflated = gzip.decode(payload);
+  } on FormatException catch (e) {
+    throw FormatException(
+      'corrupt gzipped Dart coverage${_runLabel(runId)}: ${e.message}',
+    );
+  }
+  // dart:io returns whatever it could inflate from a cut-off stream, so check
+  // the size recorded in the last 4 bytes of the gzip trailer.
+  final recorded = payload.length < 18
+      ? -1
+      : ByteData.sublistView(
+          payload,
+          payload.length - 4,
+        ).getUint32(0, Endian.little);
+  if (inflated.length & 0xFFFFFFFF != recorded) {
+    throw FormatException(
+      'corrupt gzipped Dart coverage${_runLabel(runId)}: inflated to '
+      '${inflated.length} byte(s), the stream records $recorded',
+    );
+  }
+  return utf8.decode(inflated);
 }
 
 String _runLabel(String runId) => runId.isEmpty ? '' : ' in run $runId';

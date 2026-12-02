@@ -103,8 +103,12 @@ class WriteDartCoverageChunksTest {
         return ids
     }
 
-    private fun decoded(ids: List<String>) = ids.joinToString("") {
-        String(java.util.Base64.getDecoder().decode(it.substringAfterLast(':')))
+    /** What the host does: joins the chunks' bytes, then gunzips them. */
+    private fun decoded(ids: List<String>): String {
+        val gzipped = java.io.ByteArrayOutputStream()
+        ids.forEach { gzipped.write(java.util.Base64.getDecoder().decode(it.substringAfterLast(':'))) }
+        return java.util.zip.GZIPInputStream(gzipped.toByteArray().inputStream())
+            .use { String(it.readBytes()) }
     }
 
     @Test
@@ -127,15 +131,27 @@ class WriteDartCoverageChunksTest {
 
     @Test
     fun `splits a payload too big for one JaCoCo string`() {
-        val lcov = "DA:1,1\n".repeat(20_000) // 140 000 bytes
+        // Random hit counts, so that gzip can't shrink it into one chunk.
+        val random = java.util.Random(42)
+        val lcov = (1..60_000).joinToString("") { "DA:$it,${random.nextInt(1_000_000)}\n" }
 
         val ids = writtenIds(lcov, "run")
 
-        assertEquals(3, ids.size)
+        assertEquals(true, ids.size > 1)
         assertEquals(
-            listOf("PATROL_DART_COV:run:1:3", "PATROL_DART_COV:run:2:3", "PATROL_DART_COV:run:3:3"),
+            ids.indices.map { "PATROL_DART_COV:run:${it + 1}:${ids.size}" },
             ids.map { it.substringBeforeLast(':') }
         )
+        assertEquals(lcov, decoded(ids))
+    }
+
+    @Test
+    fun `gzips the coverage`() {
+        val lcov = "SF:package:app/a.dart\nDA:1,1\nend_of_record\n".repeat(5_000) // 220 000 bytes
+
+        val ids = writtenIds(lcov, "run")
+
+        assertEquals(1, ids.size)
         assertEquals(lcov, decoded(ids))
     }
 

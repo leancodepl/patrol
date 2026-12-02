@@ -278,6 +278,8 @@ Nothing on the device side is BrowserStack-specific: the same setup works on oth
     ```
 
     Credentials come from `--browserstack-creds USERNAME:ACCESS_KEY` or the `BROWSERSTACK_CREDS` env var. This writes `coverage/jacoco.exec` (Java) and `coverage/patrol_lcov.info` (Dart, merged across all shards).
+
+    `patrol` 5.0 gzips the Dart coverage inside the `.ec` file to keep it small, so pull it with `patrol_cli` 5.0 or newer.
   </Step>
 </Steps>
 
