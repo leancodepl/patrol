@@ -198,6 +198,95 @@ jobs:
             echo "[⬇️ Download recorded videos](${{ steps.upload_videos.outputs.artifact-url }})";
           } >> "$GITHUB_STEP_SUMMARY"
 
+  permission_tests:
+    if: github.event.pull_request.draft != true
+    name: --clear-permissions tests on ${{ matrix.device_model }} (${{ matrix.os_version }}) simulator
+    runs-on: macos-latest
+    timeout-minutes: 40
+
+    strategy:
+      fail-fast: false
+      matrix:
+        flutter-version: ["3.44.x"]
+        flutter-channel: ["stable"]
+        device_model: [iPhone 17]
+        os_version: ["26.2"]
+        os: [iOS]
+
+    defaults:
+      run:
+        working-directory: dev/e2e_app
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: '26.2'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: ${{ matrix.flutter-channel }}
+
+      - name: Preload Flutter artifacts
+        run: flutter precache --ios
+
+      - name: Set up Melos and activate workspace
+        working-directory: .
+        run: |
+          dart pub global activate melos
+          melos bootstrap
+
+      - name: Set up Patrol CLI
+        working-directory: packages/patrol_cli
+        run: dart pub global activate --source path . && patrol
+
+      - name: Start iOS simulator
+        uses: futureware-tech/simulator-action@v2
+        with:
+          model: ${{ matrix.device_model }}
+          os: ${{ matrix.os }}
+          os_version: ${{ matrix.os_version }}
+          erase_before_boot: true
+          shutdown_after_job: true
+
+      # Each test needs the permission dialogs again, so these only pass if
+      # --clear-permissions resets before every test but the one that runs first.
+      - name: Run permission tests (build-time discovery)
+        run: |
+          sleep 10 # See https://github.com/leancodepl/patrol/issues/1282
+          patrol test \
+          --target patrol_test/permissions/clear_permissions_denied_location_test.dart \
+          --target patrol_test/permissions/clear_permissions_location_always_test.dart \
+          --ios 26.2 \
+          --clear-permissions \
+          --verbose
+
+      # The denied-location test declares its cases in reverse, so with runtime
+      # discovery it fails if the runner skips the reset for the wrong test.
+      - name: Run permission tests (runtime discovery)
+        if: success() || failure()
+        run: |
+          xcrun simctl uninstall booted pl.leancode.patrol.e2eApp || true
+          patrol test \
+          --target patrol_test/permissions/clear_permissions_denied_location_test.dart \
+          --target patrol_test/permissions/clear_permissions_location_always_test.dart \
+          --ios 26.2 \
+          --clear-permissions \
+          --no-emit-test-manifest \
+          --verbose
+
+      - name: Upload XCRESULT test results to artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Permission test results from ${{ matrix.device_model }}
+          path: ${{ github.workspace }}/dev/e2e_app/build/ios_results_*.xcresult
+
   call_send_slack_message:
     name: Notify on Slack
     uses: ./.github/workflows/send-slack-message.yaml
