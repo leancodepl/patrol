@@ -906,6 +906,29 @@ void main() {
       });
 
       patrolWidgetTest(
+        'returns visible widget when there is no Scrollable (#3480)',
+        ($) async {
+          var tapped = false;
+          await $.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: GestureDetector(
+                    onTap: () => tapped = true,
+                    child: const Text('Hello'),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          await $('Hello').scrollTo().tap();
+
+          expect(tapped, true);
+        },
+      );
+
+      patrolWidgetTest(
         'scrolls to existing and visible widget in the first Scrollable',
         ($) async {
           await $.pumpWidget(
