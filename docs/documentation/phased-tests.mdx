@@ -149,6 +149,8 @@ Dart runs.
   survive killing the app. Phased tests throw in develop mode.
 - **`--coverage` (VM) with more than one phase is not supported.** Each phase
   is a new process; coverage collection stops after the suite test count.
+  [Device-farm coverage](/documentation/integrations/browserstack#dart-code-coverage-android)
+  on Android does work: the runner collects it before every app kill.
 - A phased list must contain **at least one** phase. One phase is valid; it
   behaves like a normal test (no kill).
 

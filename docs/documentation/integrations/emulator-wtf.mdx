@@ -37,10 +37,11 @@ Patrol can collect Dart line coverage on emulator.wtf the same way it does on
 emulator.wtf already collects, and `patrol coverage pull` turns them into a
 `patrol_lcov.info`.
 
-<Warning>
-  Dart coverage needs the **in-app** `androidTest` layout. The self-instrumenting
-  [`:patrolTest`](/documentation#android-setup) runner rejects `coverage=true`.
-</Warning>
+<Info>
+  Coverage works with both Android layouts. With the self-instrumenting
+  [`:patrolTest`](/documentation#android-setup) layout it needs `patrol` 5.0 and
+  `patrol_cli` 5.0 or newer; pass the `patrolTest` APK as `--test`.
+</Info>
 
 <Steps>
   <Step>
@@ -87,9 +88,6 @@ emulator.wtf already collects, and `patrol coverage pull` turns them into a
       --outputs coverage \
       --outputs-dir ew-out
     ```
-
-    Coverage runs must use the in-app `androidTest` APK path above, not
-    `:patrolTest`.
 
     With the orchestrator, emulator.wtf downloads one `.ec` file per test into
     `ew-out`; without it, one per shard.

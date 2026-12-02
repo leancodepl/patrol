@@ -81,3 +81,150 @@ class MergeLcovTest {
         assertEquals("", mergeLcov(emptyList()))
     }
 }
+
+class WriteDartCoverageChunksTest {
+    private fun encode(bytes: ByteArray) = java.util.Base64.getEncoder().encodeToString(bytes)
+
+    /** Reads back the session-info ids written by [writeDartCoverageChunks]. */
+    private fun writtenIds(lcov: String, runId: String?): List<String> {
+        val bytes = java.io.ByteArrayOutputStream()
+        val count = java.io.DataOutputStream(bytes).use {
+            writeDartCoverageChunks(it, lcov, runId, ::encode)
+        }
+        val input = java.io.DataInputStream(bytes.toByteArray().inputStream())
+        val ids = ArrayList<String>()
+        while (input.available() > 0) {
+            assertEquals(0x10, input.readByte().toInt())
+            ids += input.readUTF()
+            input.readLong()
+            input.readLong()
+        }
+        assertEquals(count, ids.size)
+        return ids
+    }
+
+    /** What the host does: joins the chunks' bytes, then gunzips them. */
+    private fun decoded(ids: List<String>): String {
+        val gzipped = java.io.ByteArrayOutputStream()
+        ids.forEach { gzipped.write(java.util.Base64.getDecoder().decode(it.substringAfterLast(':'))) }
+        return java.util.zip.GZIPInputStream(gzipped.toByteArray().inputStream())
+            .use { String(it.readBytes()) }
+    }
+
+    @Test
+    fun `tags every chunk with the run id, sequence and total`() {
+        val lcov = "SF:package:app/a.dart\nDA:1,1\nend_of_record\n"
+
+        val ids = writtenIds(lcov, "run-1")
+
+        assertEquals(1, ids.size)
+        assertEquals("PATROL_DART_COV:run-1:1:1:", ids.single().substringBeforeLast(':') + ":")
+        assertEquals(lcov, decoded(ids))
+    }
+
+    @Test
+    fun `omits the run id when there is none`() {
+        val ids = writtenIds("SF:a\nend_of_record\n", null)
+
+        assertEquals("PATROL_DART_COV:1:1:", ids.single().substringBeforeLast(':') + ":")
+    }
+
+    @Test
+    fun `splits a payload too big for one JaCoCo string`() {
+        // Random hit counts, so that gzip can't shrink it into one chunk.
+        val random = java.util.Random(42)
+        val lcov = (1..60_000).joinToString("") { "DA:$it,${random.nextInt(1_000_000)}\n" }
+
+        val ids = writtenIds(lcov, "run")
+
+        assertEquals(true, ids.size > 1)
+        assertEquals(
+            ids.indices.map { "PATROL_DART_COV:run:${it + 1}:${ids.size}" },
+            ids.map { it.substringBeforeLast(':') }
+        )
+        assertEquals(lcov, decoded(ids))
+    }
+
+    @Test
+    fun `gzips the coverage`() {
+        val lcov = "SF:package:app/a.dart\nDA:1,1\nend_of_record\n".repeat(5_000) // 220 000 bytes
+
+        val ids = writtenIds(lcov, "run")
+
+        assertEquals(1, ids.size)
+        assertEquals(lcov, decoded(ids))
+    }
+
+    @Test
+    fun `writes nothing for empty coverage`() {
+        assertEquals(emptyList(), writtenIds("", "run"))
+    }
+
+    @Test
+    fun `rejects a run id the host could not split`() {
+        kotlin.test.assertFailsWith<IllegalArgumentException> { writtenIds("SF:a\n", "a:b") }
+    }
+}
+
+class AppendCoverageRunTest {
+    private fun tempFile(): java.io.File {
+        val dir = java.nio.file.Files.createTempDirectory("patrol-coverage").toFile()
+        dir.deleteOnExit()
+        return java.io.File(dir, "reports/coverage.ec")
+    }
+
+    @Test
+    fun `creates the file and its directory on the first run`() {
+        val file = tempFile()
+
+        val start = appendCoverageRun(file, "one".toByteArray(), null)
+
+        assertEquals(0L, start)
+        assertEquals("one", file.readText())
+    }
+
+    @Test
+    fun `appends a run of another app process`() {
+        val file = tempFile()
+        appendCoverageRun(file, "one".toByteArray(), null)
+
+        val start = appendCoverageRun(file, "two".toByteArray(), null)
+
+        assertEquals(3L, start)
+        assertEquals("onetwo", file.readText())
+    }
+
+    @Test
+    fun `replaces the earlier run of the same app process`() {
+        val file = tempFile()
+        appendCoverageRun(file, "one".toByteArray(), null)
+        val start = appendCoverageRun(file, "two".toByteArray(), null)
+
+        val replaced = appendCoverageRun(file, "two-bigger".toByteArray(), start)
+
+        assertEquals(3L, replaced)
+        assertEquals("onetwo-bigger", file.readText())
+        assertEquals(false, java.io.File(file.path + ".patrol-staging").exists())
+    }
+
+    @Test
+    fun `replaces a run that starts the file`() {
+        val file = tempFile()
+        val start = appendCoverageRun(file, "one".toByteArray(), null)
+
+        appendCoverageRun(file, "one-bigger".toByteArray(), start)
+
+        assertEquals("one-bigger", file.readText())
+    }
+
+    @Test
+    fun `appends when the offset to replace from is not in the file`() {
+        val file = tempFile()
+        appendCoverageRun(file, "one".toByteArray(), null)
+
+        val start = appendCoverageRun(file, "two".toByteArray(), 99)
+
+        assertEquals(3L, start)
+        assertEquals("onetwo", file.readText())
+    }
+}

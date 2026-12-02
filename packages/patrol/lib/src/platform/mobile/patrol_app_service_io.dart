@@ -2,9 +2,11 @@
 // ignore_for_file: avoid_print
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:http_multi_server/http_multi_server.dart';
 import 'package:patrol/patrol.dart';
+import 'package:patrol/src/bs_coverage.dart';
 import 'package:patrol/src/common.dart';
 import 'package:patrol/src/phases.dart';
 import 'package:patrol/src/platform/contracts/contracts.dart';
@@ -264,6 +266,20 @@ class PatrolAppService extends PatrolAppServiceServer {
     }
 
     return ListDartTestsResponse(group: topLevelDartTestGroup);
+  }
+
+  /// Hands this app process's coverage to a runner that lives outside it (the
+  /// Android `:patrolTest` layout), which asks before it kills the app.
+  @override
+  Future<CollectCoverageResponse> collectCoverage() async {
+    print('PatrolAppService.collectCoverage() called');
+
+    final jacoco = await BrowserStackCoverage.jacocoExecutionData();
+    return CollectCoverageResponse(
+      processId: BrowserStackCoverage.processId,
+      dartLcov: await BrowserStackCoverage.collectLcov(),
+      jacocoExecutionData: jacoco == null ? null : base64Encode(jacoco),
+    );
   }
 
   @override

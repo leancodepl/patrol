@@ -377,3 +377,10 @@ the Inbox before 5.0.0 is released.
   packages (for example `patrol_axe`) have to use the same switch, or they fail to build without
   the CLI with `cannot find type 'PatrolServerExtension' in scope`. See "Keep the extension out of
   release builds" in `docs/documentation/native/extension-packages.mdx`. Apps need no change.
+- #3476, `patrol_cli` (Android): `flutter build apk --config-only` now gets the build mode, so debug
+  test builds keep dev-dependency plugins (`patrol` included) in `GeneratedPluginRegistrant`, as
+  `flutter run` does. Device-farm coverage with the `:patrolTest` layout needs it. Apps need no
+  change.
+- #3476, `patrol` / `patrol_cli` (Android): the Dart coverage that `patrol` 5.0 embeds in a
+  device farm's `.ec` file is gzipped. Run `patrol coverage pull` from `patrol_cli` 5.0 or newer; an
+  older CLI fails to parse such a file.

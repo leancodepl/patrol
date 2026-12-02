@@ -41,6 +41,21 @@ Future<RunDartTestResponse> _runCycle(
 }
 
 void main() {
+  group('PatrolAppService.collectCoverage()', () {
+    test('answers without coverage off Android instead of failing', () async {
+      final service = PatrolAppService(topLevelDartTestGroup: _group('', []));
+
+      final first = await service.collectCoverage();
+      final second = await service.collectCoverage();
+
+      expect(first.dartLcov, isNull);
+      expect(first.jacocoExecutionData, isNull);
+      expect(first.processId, isNotEmpty);
+      // The runner tells app processes apart by it.
+      expect(second.processId, first.processId);
+    });
+  });
+
   group('PatrolAppService.runDartTest()', () {
     late PatrolAppService service;
 
