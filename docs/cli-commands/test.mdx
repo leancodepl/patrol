@@ -183,14 +183,14 @@ runs first (XCTest runs tests in name order):
   26.3, location, camera, microphone and photos go back to "not determined",
   also after a denial. On physical devices with older iOS versions, camera
   permission has been seen to stay as it was.
-- App-side permission caches are cleared too. Some permission plugins remember
-  in `NSUserDefaults` that they already asked. For example, `permission_handler`
-  doesn't request location Always a second time, so without this the "Change to
-  Always Allow" dialog would show only in the first test. Patrol removes these
-  keys on the launch right after the reset, before your app's `main` runs.
+- App-side state is kept. Some permission plugins remember in `NSUserDefaults`
+  that they already asked, so they may not ask again after the reset. For
+  example, `permission_handler` requests location "Always" only once per
+  install. See [Tips and tricks](/documentation/other/tips-and-tricks#requesting-location-always-in-every-test-on-ios)
+  for a workaround.
 
-Other app data is kept. The first test runs with whatever state the device
-already has, so start from a fresh install to get a clean first test.
+The first test runs with whatever state the device already has, so start from a
+fresh install to get a clean first test.
 
 ```bash
 patrol test --clear-permissions

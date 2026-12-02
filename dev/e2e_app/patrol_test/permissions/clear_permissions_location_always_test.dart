@@ -1,5 +1,6 @@
 import 'package:e2e_app/keys.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../common.dart';
 
@@ -12,6 +13,7 @@ void main() {
     patrol(
       'grants location when in use, then always ($i of $_iterations)',
       ($) async {
+        await _forgetAlwaysRequest();
         expect(await Permission.locationWhenInUse.isGranted, isFalse);
         expect(await Permission.locationAlways.isGranted, isFalse);
 
@@ -41,6 +43,14 @@ void main() {
     );
   }
 }
+
+// Workaround for https://github.com/Baseflow/flutter-permission-handler/issues/1602:
+// permission_handler remembers in NSUserDefaults that it asked for Always and
+// never asks again, even after --clear-permissions resets the permission.
+// Remove the flag once per launch, before the first Always request.
+Future<void> _forgetAlwaysRequest() => SharedPreferencesAsync().remove(
+  'org.baseflow.permission_handler_apple.permission_requested',
+);
 
 // Patrol has no API for the Always upgrade dialog; tap its button by label.
 const _changeToAlwaysAllowLabels = [

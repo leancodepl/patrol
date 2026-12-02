@@ -280,8 +280,6 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
   static ObjCPatrolAppServiceClient *_patrolAppServiceClient = nil;                                                 \
   static int _patrolGeneratedTestIndex = 0;                                                                         \
   static NSError *_patrolServerStartError = nil;                                                                    \
-  /* Set by +resetPermissions; tells the next launch to clear app-side caches. */                                   \
-  static BOOL _patrolClearPermissionCachesOnLaunch = NO;                                                            \
   /* Tests that have started, in run order: XCTest sorts them by name, not by Dart order. */                        \
   static NSUInteger _patrolStartedTestCount = 0;                                                                    \
                                                                                                                     \
@@ -364,12 +362,6 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     environment[@"PATROL_TEST_SERVER_PORT"] = [NSString stringWithFormat:@"%ld", (long)server.boundTestPort];       \
     environment[@"PATROL_APP_SERVER_PORT"] = [NSString stringWithFormat:@"%ld", (long)server.boundAppPort];         \
     environment[@"PATROL_HOST_SERVER_PORT"] = NSProcessInfo.processInfo.environment[@"PATROL_HOST_PORT"];           \
-    if (_patrolClearPermissionCachesOnLaunch) {                                                                     \
-      environment[@"PATROL_CLEAR_PERMISSIONS"] = @"1";                                                              \
-      _patrolClearPermissionCachesOnLaunch = NO;                                                                    \
-    } else {                                                                                                        \
-      [environment removeObjectForKey:@"PATROL_CLEAR_PERMISSIONS"];                                                 \
-    }                                                                                                               \
     app.launchEnvironment = environment;                                                                            \
     if (url == nil) {                                                                                               \
       [app launch];                                                                                                 \
@@ -484,7 +476,6 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
                                                                                                                     \
   +(void)resetPermissions {                                                                                         \
     NSLog(@"Clearing permissions");                                                                                 \
-    _patrolClearPermissionCachesOnLaunch = YES;                                                                     \
     XCUIApplication *app = [[XCUIApplication alloc] init];                                                          \
     if (@available(iOS 13.4, *)) {                                                                                  \
       [app resetAuthorizationStatusForResource:XCUIProtectedResourceLocation];                                      \

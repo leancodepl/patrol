@@ -1,9 +1,5 @@
 ## Unreleased
 
-- Fix the location "Change to Always Allow" dialog showing only in the first test with
-  `--clear-permissions` on iOS. The reset now also clears app-side permission caches, such as
-  the "already asked" flag that `permission_handler` keeps in `NSUserDefaults`. See the
-  [docs](https://patrol.leancode.co/cli-commands/test#clearing-permissions-on-ios). (#3431)
 - Fix `--clear-permissions` and `--full-isolation` on iOS with runtime test discovery
   (`--no-emit-test-manifest`) skipping the reset for the first test declared in Dart instead of
   the first test that runs, when the two differ. (#3431)

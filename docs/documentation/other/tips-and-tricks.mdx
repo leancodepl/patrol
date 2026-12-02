@@ -201,7 +201,34 @@ See also:
 
 - [Patrol issue #628]
 
+### Requesting location "Always" in every test on iOS
+
+With `--clear-permissions`, Patrol resets iOS permissions before every test
+except the first one (see [`patrol test`][clear_permissions_ios]). Some
+permission plugins also remember in `NSUserDefaults` that they already asked,
+and that survives the reset. For example, `permission_handler` requests location
+"Always" only once per install, so the "Change to Always Allow" dialog shows
+only in the first test, and `Permission.locationAlways.request()` returns
+`permanentlyDenied` in the next ones ([permission_handler issue #1602]).
+
+Until that is fixed in `permission_handler`, remove its flag at the start of
+each test, before the first "Always" request, for example with
+[`shared_preferences`][shared_preferences]:
+
+```dart
+await SharedPreferencesAsync().remove(
+  'org.baseflow.permission_handler_apple.permission_requested',
+);
+```
+
+Remove it only once per app launch. The flag is what stops a second "Always"
+request in the same launch, which iOS doesn't show a dialog for, so without it
+that request never completes.
+
 [patrol issue #628]: https://github.com/leancodepl/patrol/issues/628
+[clear_permissions_ios]: /cli-commands/test#clearing-permissions-on-ios
+[permission_handler issue #1602]: https://github.com/Baseflow/flutter-permission-handler/issues/1602
+[shared_preferences]: https://pub.dev/packages/shared_preferences
 [geolocator]: https://pub.dev/packages/geolocator
 [idb]: https://github.com/facebook/idb
 [take_exception]: https://api.flutter.dev/flutter/flutter_test/WidgetTester/takeException.html
