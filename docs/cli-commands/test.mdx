@@ -172,6 +172,38 @@ To achieve full isolation between test runs:
 patrol test --full-isolation
 ```
 
+### Clearing permissions on iOS
+
+`--clear-permissions` resets permissions before every test except the one that
+runs first (XCTest runs tests in name order):
+
+- Patrol asks iOS to reset the authorization status of the resources in
+  `XCUIProtectedResource` (location, camera, microphone, photos, contacts and
+  others). iOS decides what actually resets. On a physical iPhone with iOS
+  26.3, location, camera, microphone and photos go back to "not determined",
+  also after a denial. On physical devices with older iOS versions, camera
+  permission has been seen to stay as it was.
+- App-side state is kept. Some permission plugins remember in `NSUserDefaults`
+  that they already asked. For example, `permission_handler` requests location
+  "Always" only once per install ([issue #1602][permission_handler_1602]), so
+  the "Change to Always Allow" dialog shows only in the first test. As a
+  workaround, remove its flag once at the start of each test:
+
+  ```dart
+  await SharedPreferencesAsync().remove(
+    'org.baseflow.permission_handler_apple.permission_requested',
+  );
+  ```
+
+The first test runs with whatever state the device already has, so start from a
+fresh install to get a clean first test.
+
+```bash
+patrol test --clear-permissions
+```
+
+[permission_handler_1602]: https://github.com/Baseflow/flutter-permission-handler/issues/1602
+
 ### iOS Simulator version
 
 On iOS Simulator, Patrol asks `xcodebuild` for the `latest` iOS version, which

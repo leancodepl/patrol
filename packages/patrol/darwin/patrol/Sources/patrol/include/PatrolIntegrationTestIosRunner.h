@@ -280,6 +280,8 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
   static ObjCPatrolAppServiceClient *_patrolAppServiceClient = nil;                                                 \
   static int _patrolGeneratedTestIndex = 0;                                                                         \
   static NSError *_patrolServerStartError = nil;                                                                    \
+  /* Tests that have started, in run order: XCTest sorts them by name, not by Dart order. */                        \
+  static NSUInteger _patrolStartedTestCount = 0;                                                                    \
                                                                                                                     \
   +(NSArray<NSString *> *)selectedTestNames {                                                                       \
     return _selectedTestNames.array;                                                                                \
@@ -623,13 +625,14 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
         }                                                                                                           \
         /* A capture that landed after the previous test's drain isn't ours. */                                     \
         [[PatrolScreenshotBuffer sharedBuffer] discardPending];                                                     \
+        BOOL isFirstTest = _patrolStartedTestCount++ == 0;                                                          \
                                                                                                                     \
-        if (CLEAR_PERMISSIONS && i > 0) {                                                                           \
+        if (CLEAR_PERMISSIONS && !isFirstTest) {                                                                    \
           [self resetPermissions];                                                                                  \
           NSLog(@"App permissions cleared");                                                                        \
         }                                                                                                           \
                                                                                                                     \
-        if (FULL_ISOLATION && i > 0) {                                                                              \
+        if (FULL_ISOLATION && !isFirstTest) {                                                                       \
           NSLog(@"Uninstalling app");                                                                               \
           if (![self uninstallAppReportingFailureTo:_self]) {                                                       \
             XCTFail(@"Could not delete the app for --full-isolation. The runner log says which step failed. "       \

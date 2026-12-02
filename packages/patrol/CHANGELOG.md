@@ -1,3 +1,9 @@
+## Unreleased
+
+- Fix `--clear-permissions` and `--full-isolation` on iOS with runtime test discovery
+  (`--no-emit-test-manifest`) skipping the reset for the first test declared in Dart instead of
+  the first test that runs, when the two differ. (#3431)
+
 ## 5.0.0-dev.2
 
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
