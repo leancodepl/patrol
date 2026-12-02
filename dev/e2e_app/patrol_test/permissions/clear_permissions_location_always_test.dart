@@ -34,7 +34,14 @@ void main() {
         ).$(K.statusText).$('Granted').waitUntilVisible();
 
         await $(K.requestLocationAlwaysPermissionButton).scrollTo().tap();
-        await _tapChangeToAlwaysAllow($);
+        expect(
+          await $.platform.mobile.isPermissionDialogVisible(
+            timeout: _dialogTimeout,
+          ),
+          isTrue,
+          reason: 'Always dialog not shown',
+        );
+        await $.platform.mobile.grantPermissionAlways();
         // permission_handler completes the Always request before the user
         // answers, so read the status again instead of trusting the tile.
         expect(await _waitForLocationAlways(), isTrue);
@@ -51,31 +58,6 @@ void main() {
 Future<void> _forgetAlwaysRequest() => SharedPreferencesAsync().remove(
   'org.baseflow.permission_handler_apple.permission_requested',
 );
-
-// Patrol has no API for the Always upgrade dialog; tap its button by label.
-const _changeToAlwaysAllowLabels = [
-  'Change to Always Allow',
-  'Zmień na Zawsze pozwalaj',
-];
-
-Future<void> _tapChangeToAlwaysAllow(PatrolIntegrationTester $) async {
-  final deadline = DateTime.now().add(_dialogTimeout);
-  while (DateTime.now().isBefore(deadline)) {
-    for (final label in _changeToAlwaysAllowLabels) {
-      try {
-        await $.platform.ios.tap(
-          IOSSelector(label: label),
-          appId: 'com.apple.springboard',
-          timeout: const Duration(seconds: 1),
-        );
-        return;
-      } on Exception {
-        // Not this language, or the dialog isn't up yet.
-      }
-    }
-  }
-  fail('"Change to Always Allow" dialog not shown');
-}
 
 Future<bool> _waitForLocationAlways() async {
   final deadline = DateTime.now().add(_dialogTimeout);
