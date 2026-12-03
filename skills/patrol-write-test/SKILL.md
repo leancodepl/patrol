@@ -24,6 +24,7 @@ When working with Patrol tests:
 - If no session running: starts new session with specified test file
 - If session already running: automatically restarts current tests
 - A restart is a hot restart: app data and the answers given to permission dialogs stay from the previous run, so a test must not assume a fresh install. Reset the state the app persists (secure storage, local databases, shared preferences) in the helper that starts the app, before the app starts
+- `patrol-quit` followed by `patrol-run` starts a new session. By default a new session uninstalls the app first, resetting app-sandbox data, but iOS Keychain entries can survive uninstall and still need an explicit reset in the app-start helper. If a failure disappears in a new session, investigate state left by the previous run
 - A run also leaves what it changed outside the app, such as a record it created on the test backend, and a hot restart keeps a native screen the run left open. A run that failed halfway skipped any cleanup at its end, so the next run starts from that state
 - When a rerun opens on a screen the test does not expect, or fails at a step that passed in the run before, the state the previous run left is a likely cause: a user still logged in, a permission dialog that no longer appears, a record that already exists, a native screen still open. Check where that run stopped
 - Use `patrol-screenshot({ "platform": "android" })` or `patrol-screenshot({ "platform": "ios" })` to capture screenshots for debugging test failures
