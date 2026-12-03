@@ -6,6 +6,7 @@ import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/commands/dart_define_utils.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
@@ -53,6 +54,7 @@ class BuildIOSCommand extends PatrolCommand {
       help: 'Build for simulator instead of real device.',
     );
     usesEmitTestManifestOption();
+    usesKernelOnlyOption();
   }
 
   final TestFinderFactory _testFinderFactory;
@@ -118,6 +120,10 @@ class BuildIOSCommand extends PatrolCommand {
     }
     if (excludeTags != null) {
       _logger.detail('Received exclude tag(s): $excludeTags');
+    }
+    final kernelOnly = boolArg('kernel-only');
+    if (kernelOnly && buildMode != BuildMode.debug) {
+      throwToolExit('--kernel-only works only in debug mode');
     }
     if (boolArg('generate-bundle')) {
       _testBundler.createTestBundle(testDirectory, targets, tags, excludeTags);
@@ -210,15 +216,28 @@ class BuildIOSCommand extends PatrolCommand {
     }
 
     try {
-      await _iosTestBackend.build(iosOpts);
-      printBinaryPaths(
-        simulator: iosOpts.simulator,
-        buildMode: flutterOpts.buildMode.xcodeName,
-      );
-      await _printXcTestRunPath(
-        simulator: iosOpts.simulator,
-        scheme: iosOpts.scheme,
-      );
+      if (kernelOnly) {
+        final kernel = await _iosTestBackend.buildKernel(
+          iosOpts,
+          dartDefines: mergeDartDefines(
+            dartDefineFromFilePaths,
+            dartDefines,
+            _dartDefinesReader,
+          ),
+          appVersion: _pubspecReader.getAppVersion(),
+        );
+        _logger.info('${kernel.path} (app.dill)');
+      } else {
+        await _iosTestBackend.build(iosOpts);
+        printBinaryPaths(
+          simulator: iosOpts.simulator,
+          buildMode: flutterOpts.buildMode.xcodeName,
+        );
+        await _printXcTestRunPath(
+          simulator: iosOpts.simulator,
+          scheme: iosOpts.scheme,
+        );
+      }
     } catch (err, st) {
       _logger
         ..err('$err')

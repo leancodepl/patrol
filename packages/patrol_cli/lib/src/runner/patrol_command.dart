@@ -227,6 +227,19 @@ abstract class PatrolCommand extends Command<int> {
     );
   }
 
+  void usesKernelOnlyOption() {
+    argParser.addFlag(
+      'kernel-only',
+      negatable: false,
+      help:
+          'Compile only the Dart kernel of the test bundle (app.dill) to '
+          'build/patrol/kernel/, without the native build. It is the file a '
+          'debug build of the same targets, flavor and defines holds as '
+          'kernel_blob.bin, so it can be swapped into one. Works on Linux. Run '
+          '`flutter pub get` first.',
+    );
+  }
+
   /// Registers `--only`, which selects already-built tests by their Dart name or
   /// by test file. Selection happens natively (the entry is mapped to the
   /// generated test method or class through the build-time manifest), so it needs

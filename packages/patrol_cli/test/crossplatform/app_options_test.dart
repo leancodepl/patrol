@@ -1081,4 +1081,117 @@ void main() {
       });
     });
   });
+
+  group('toKernelAssembleInvocation', () {
+    const outputDir = '/app/build/patrol/kernel';
+    const dartDefines = {'EMAIL': 'user@example.com', 'foo': 'bar'};
+
+    FlutterAppOptions flutterOpts({String? flavor}) => FlutterAppOptions(
+      command: flutterCommand,
+      target: '/app/patrol_test/test_bundle.dart',
+      buildMode: BuildMode.debug,
+      flavor: flavor,
+      buildName: null,
+      buildNumber: null,
+      dartDefines: dartDefines,
+      dartDefineFromFilePaths: [],
+    );
+
+    const commonArgs = [
+      'flutter',
+      'assemble',
+      '--no-version-check',
+      '--suppress-analytics',
+      '--output=$outputDir',
+      '-dTargetFile=/app/patrol_test/test_bundle.dart',
+      '-dBuildMode=debug',
+    ];
+
+    test('on Android passes the same defines as Gradle', () {
+      final options = AndroidAppOptions(
+        flutter: flutterOpts(flavor: 'dev'),
+        appServerPort: 1,
+        testServerPort: 2,
+        uninstall: false,
+      );
+
+      final gradleDefines = options
+          .toGradleAssembleInvocation(isWindows: false)
+          .singleWhere((arg) => arg.startsWith('-Pdart-defines='))
+          .substring('-Pdart-defines='.length);
+
+      expect(
+        options.toKernelAssembleInvocation(outputDir: outputDir),
+        equals([
+          ...commonArgs,
+          '-dTargetPlatform=android',
+          '-dTrackWidgetCreation=true',
+          '-dFlavor=dev',
+          '--DartDefines=$gradleDefines',
+          'kernel_snapshot_program',
+        ]),
+      );
+    });
+
+    test('on Android passes an empty flavor without one, as Gradle does', () {
+      final options = AndroidAppOptions(
+        flutter: flutterOpts(),
+        appServerPort: 1,
+        testServerPort: 2,
+        uninstall: false,
+      );
+
+      expect(
+        options.toKernelAssembleInvocation(outputDir: outputDir),
+        contains('-dFlavor='),
+      );
+    });
+
+    test('on iOS passes the given defines and the flavor', () {
+      final options = IOSAppOptions(
+        flutter: flutterOpts(flavor: 'dev'),
+        scheme: 'dev',
+        configuration: 'Debug-dev',
+        simulator: true,
+        osVersion: 'latest',
+        appServerPort: 1,
+        testServerPort: 2,
+      );
+
+      expect(
+        options.toKernelAssembleInvocation(
+          outputDir: outputDir,
+          dartDefines: {'FLUTTER_VERSION': '3.47.8'},
+        ),
+        equals([
+          ...commonArgs,
+          '-dTargetPlatform=ios',
+          '-dTrackWidgetCreation=false',
+          '-dFlavor=dev',
+          '--DartDefines=RkxVVFRFUl9WRVJTSU9OPTMuNDcuOA==',
+          'kernel_snapshot_program',
+        ]),
+      );
+    });
+
+    test('on iOS passes no flavor without one', () {
+      final options = IOSAppOptions(
+        flutter: flutterOpts(),
+        scheme: 'Runner',
+        configuration: 'Debug',
+        simulator: true,
+        osVersion: 'latest',
+        appServerPort: 1,
+        testServerPort: 2,
+      );
+
+      expect(
+        options.toKernelAssembleInvocation(
+          outputDir: outputDir,
+          dartDefines: dartDefines,
+        ),
+        isNot(contains(startsWith('-dFlavor'))),
+      );
+    });
+  });
 }
