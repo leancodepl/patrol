@@ -1,7 +1,7 @@
 ## Unreleased
 
 - Fix `patrolTearDown()` not running after the last test passes in `patrol develop`. It
-  now runs before Patrol waits for the next hot restart.
+  now runs before Patrol waits for the next hot restart. (#3483)
 - Fix web test discovery failing with `page.goto: Timeout 30000ms exceeded` when a debug web build
   takes longer than 30 s to load, for example on a small CI runner. The setup navigation now waits
   up to 300 s, like the runner's other waits for the app. (#3389)
