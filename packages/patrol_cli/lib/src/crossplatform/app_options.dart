@@ -646,6 +646,7 @@ class WebAppOptions {
       'PATROL_WEB_STORAGE_STATE': storageState,
       'PATROL_WEB_ACCEPT_DOWNLOADS': acceptDownloads,
       'PATROL_WEB_COVERAGE_DIR': coverageDir,
+      if (coverageDir != null) 'PATROL_WEB_COVERAGE_SHARED_ASSETS': 'true',
     };
 
     return {
