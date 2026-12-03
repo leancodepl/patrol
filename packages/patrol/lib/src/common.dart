@@ -72,7 +72,7 @@ void patrolTearDown(dynamic Function() body) {
 }
 
 /// The [patrolTearDown] bodies that apply to the current test in develop mode,
-/// in declaration order.
+/// outermost group first.
 ///
 /// The last test in develop mode never returns from its body, so `tearDown`
 /// never starts for it, and [patrolTest] runs these itself before it waits.
@@ -268,9 +268,23 @@ void patrolTest(
 
       if (constants.hotRestartEnabled &&
           global_state.isCurrentTestLastInGroup) {
-        for (final runTearDown in _pendingDevelopTearDowns.reversed.toList()) {
-          await runTearDown();
+        try {
+          for (final runTearDown
+              in _pendingDevelopTearDowns.reversed.toList()) {
+            await runTearDown();
+          }
+        } catch (err) {
+          patrolLog.log(
+            TestEntry(
+              name: global_state.currentTestFullName,
+              status: TestEntryStatus.failure,
+              error: err.toString(),
+            ),
+          );
+          rethrow;
         }
+        await widgetTester.pump();
+        reportDevelopException();
 
         // Patrol log that test is finished
         // If test fails this code will not be executed
