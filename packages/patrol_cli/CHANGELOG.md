@@ -14,6 +14,15 @@
   restart, when the app printed its Dart VM service URL before `flutter logs` started. `q` also
   quits a session that has not attached yet. (#3451)
 
+## 5.0.0-dev.2
+
+- Add Linux desktop support to `patrol build`, `patrol test` and `patrol develop` (Dart-only).
+  `--flavor` on Linux needs Flutter 3.47.0 or newer. See the
+  [docs](https://patrol.leancode.co/cli-commands/test#linux-desktop). (#3310)
+- iOS and macOS: `xcodebuild build-for-testing` no longer passes
+  `OTHER_SWIFT_FLAGS=-D PATROL_ENABLED`. `patrol` 5.0 builds its native code based on the
+  `PATROL_ENABLED=1` environment variable, which the CLI keeps setting. (#3475)
+
 ## 5.0.0-dev.1
 
 - **BREAKING CHANGE**

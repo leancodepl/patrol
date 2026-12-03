@@ -163,7 +163,94 @@ dispatch that work to the main thread first — core Patrol's `IOSAutomator` doe
 via `DispatchQueue.main.sync`. Calling XCTest from a background thread crashes with
 `Must be called on the main thread`.
 
-### 7) Consumer app wiring
+### 7) Keep the extension out of release builds
+
+Flutter puts dev dependencies, including your extension, into iOS and macOS
+release builds too ([flutter/flutter#163874](https://github.com/flutter/flutter/issues/163874)).
+Patrol builds its native code only when the Patrol CLI builds the app for tests,
+which it marks with the `PATROL_ENABLED=1` environment variable. In other builds
+Patrol's Swift types don't exist, so an extension that always compiles all of its
+sources fails with `cannot find type 'PatrolServerExtension' in scope`.
+
+Without `PATROL_ENABLED`, build only the Flutter plugin class, which Flutter's
+plugin registrant needs. It must not use anything from `patrol`:
+
+```swift title="darwin/patrol_my_sdk/Sources/PatrolMySdk/PatrolMySdkPlugin.swift"
+import Flutter
+
+@objc(PatrolMySdkPlugin)
+public class PatrolMySdkPlugin: NSObject, FlutterPlugin {
+  public static func register(with registrar: FlutterPluginRegistrar) {}
+}
+```
+
+<Tabs
+  defaultIndex={0}
+  items={['CocoaPods', 'Swift Package Manager']}
+>
+  <Tab value="CocoaPods">
+    Exclude the other sources with `EXCLUDED_SOURCE_FILE_NAMES`. Xcode sees
+    `PATROL_ENABLED` as a build setting, so the setting whose name ends with `_`
+    is used when it isn't set:
+
+    ```ruby title="darwin/patrol_my_sdk.podspec"
+    s.pod_target_xcconfig = {
+      'DEFINES_MODULE' => 'YES',
+      'EXCLUDED_SOURCE_FILE_NAMES' => '$(PATROL_MY_SDK_EXCLUDED_SOURCES_$(PATROL_ENABLED))',
+      'PATROL_MY_SDK_EXCLUDED_SOURCES_' => 'MySdkServerExtension.swift MySdkServerExtensionRegistration.m',
+    }
+    ```
+
+  </Tab>
+  <Tab value="Swift Package Manager">
+    Choose the sources and dependencies based on the environment variable. SPM
+    doesn't mix Swift and Objective-C in one target, so put the `+load`
+    registration in its own target and link it only with `PATROL_ENABLED`:
+
+    ```swift title="darwin/patrol_my_sdk/Package.swift"
+    import Foundation
+    import PackageDescription
+
+    let patrolEnabled = ProcessInfo.processInfo.environment["PATROL_ENABLED"] == "1"
+
+    let package = Package(
+      // ...
+      targets: [
+        .target(
+          name: "PatrolMySdkObjC",
+          dependencies: [.product(name: "patrol", package: "patrol")],
+          path: "patrol_my_sdk/Sources/PatrolMySdk",
+          sources: ["MySdkServerExtensionRegistration.m"],
+          publicHeadersPath: "."
+        ),
+        .target(
+          name: "patrol_my_sdk",
+          dependencies: [.product(name: "patrol", package: "patrol")]
+            + (patrolEnabled ? ["PatrolMySdkObjC"] : []),
+          path: "patrol_my_sdk/Sources/PatrolMySdk",
+          sources: ["PatrolMySdkPlugin.swift"]
+            + (patrolEnabled ? ["MySdkServerExtension.swift"] : [])
+        ),
+      ]
+    )
+    ```
+
+  </Tab>
+</Tabs>
+
+<Warning>
+  Native dependencies of the extension (third-party SDKs) end up in every app
+  build. Avoid them if you can. Otherwise:
+
+  - **Swift Package Manager:** depend on them only when `patrolEnabled` is true.
+  - **CocoaPods:** a podspec can't make dependencies conditional, so they are
+    always linked and embedded in the app. If that's a problem (for example, the
+    SDK links XCTest), remove them from the app target in a `post_install` hook
+    that users add to their Podfile, as
+    [patrol_axe](https://github.com/leancodepl/patrol_axe) does.
+</Warning>
+
+### 8) Consumer app wiring
 
 #### Android
 

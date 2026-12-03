@@ -1188,6 +1188,7 @@ class PlatformAction {
     T Function()? web,
     T Function()? macos,
     T Function()? windows,
+    T Function()? linux,
     T Function()? mobile,
   }) {
     final value = maybe(
@@ -1196,11 +1197,12 @@ class PlatformAction {
       web: web,
       macos: macos,
       windows: windows,
+      linux: linux,
       mobile: mobile,
     );
 
     if (value == null) {
-      throw UnsupportedError('Unsupported platform');
+      throw _unsupported('This action is not supported on $_platformName.');
     }
 
     return value;
@@ -1213,6 +1215,7 @@ class PlatformAction {
     T Function()? web,
     T Function()? macos,
     T Function()? windows,
+    T Function()? linux,
     T Function()? mobile,
   }) {
     T? empty() => null;
@@ -1223,6 +1226,7 @@ class PlatformAction {
       web: web ?? empty,
       macos: macos ?? empty,
       windows: windows ?? empty,
+      linux: linux ?? empty,
     );
   }
 
@@ -1233,6 +1237,7 @@ class PlatformAction {
     T Function()? web,
     T Function()? macos,
     T Function()? windows,
+    T Function()? linux,
     T Function()? mobile,
     required T Function() fallback,
   }) {
@@ -1242,18 +1247,24 @@ class PlatformAction {
           web: web,
           macos: macos,
           windows: windows,
+          linux: linux,
           mobile: mobile,
         ) ??
         fallback();
   }
 
   /// Safely calls the platform-specific action for current platform.
+  ///
+  /// [linux] is optional because Linux supports only Dart-side (Flutter)
+  /// interactions. If [linux] is null on Linux, an [UnsupportedError] is
+  /// thrown.
   T safe<T>({
     required T Function() android,
     required T Function() ios,
     required T Function() web,
     required T Function() macos,
     required T Function() windows,
+    T Function()? linux,
   }) {
     if (current_platform.isAndroid) {
       return android();
@@ -1265,6 +1276,11 @@ class PlatformAction {
       return web();
     } else if (current_platform.isWindows) {
       return windows();
+    } else if (current_platform.isLinux) {
+      if (linux == null) {
+        throw _unsupported('This action is not supported on Linux.');
+      }
+      return linux();
     }
 
     throw UnsupportedError('Unknown platform');
@@ -1272,7 +1288,10 @@ class PlatformAction {
 
   /// Calls the action for mobile platforms (Android or iOS).
   T mobile<T>({required T Function() android, required T Function() ios}) {
-    T error() => throw UnsupportedError('Unsupported platform');
+    T error() => throw _unsupported(
+      'This action is supported only on Android and iOS, not on '
+      '$_platformName.',
+    );
 
     return safe(
       android: android,
@@ -1280,6 +1299,30 @@ class PlatformAction {
       web: error,
       macos: error,
       windows: error,
+      linux: error,
     );
+  }
+
+  String get _platformName => safe(
+    android: () => 'Android',
+    ios: () => 'iOS',
+    web: () => 'web',
+    macos: () => 'macOS',
+    windows: () => 'Windows',
+    linux: () => 'Linux',
+  );
+
+  /// Builds the error for an action the current platform doesn't support.
+  ///
+  /// On Linux it adds that only Dart-side (Flutter) interactions work there,
+  /// so every unsupported action on Linux explains why in the same words.
+  static UnsupportedError _unsupported(String message) {
+    if (current_platform.isLinux) {
+      return UnsupportedError(
+        '$message Patrol supports only Dart-side (Flutter) interactions on '
+        'Linux.',
+      );
+    }
+    return UnsupportedError(message);
   }
 }

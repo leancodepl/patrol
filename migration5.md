@@ -368,3 +368,12 @@ the Inbox before 5.0.0 is released.
   counts every matching element (a web heading and its text are 2 matches), so n can differ from
   Android. Tests that passed `instance` for Android only: use `PlatformSelector` or drop `instance`
   on iOS.
+- #3308, `patrol`: `PatrolTargetPlatform` has a new `linux` value. Exhaustive `switch`es on it
+  need a `linux` (or `_`) case.
+- `patrol` (iOS/macOS): the pod no longer depends on `CocoaAsyncSocket`; add it to your own
+  dependencies if your app imports it.
+- #3475, `patrol` (iOS/macOS): Patrol's native code is built only when the patrol CLI builds the
+  app (`PATROL_ENABLED=1`), so release builds contain only an empty `PatrolPlugin`. Extension
+  packages (for example `patrol_axe`) have to use the same switch, or they fail to build without
+  the CLI with `cannot find type 'PatrolServerExtension' in scope`. See "Keep the extension out of
+  release builds" in `docs/documentation/native/extension-packages.mdx`. Apps need no change.
