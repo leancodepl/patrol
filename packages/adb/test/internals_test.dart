@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:adb/adb.dart';
 import 'package:adb/src/internals.dart';
@@ -46,6 +47,75 @@ void main() {
         ),
         throwsA(isA<AdbTimeout>()),
       );
+    });
+  });
+
+  group('runProcessToCompletion', () {
+    Future<String> writeScript(String source) async {
+      final dir = await Directory.systemTemp.createTemp('adb_test_');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/script.dart');
+      await file.writeAsString(source);
+      return file.path;
+    }
+
+    test('returns output and exit code of a process that exits', () async {
+      final script = await writeScript('''
+import 'dart:io';
+
+void main() {
+  stdout.writeln('hello');
+  stderr.writeln('oops');
+  exitCode = 3;
+}
+''');
+
+      final result = await runProcessToCompletion(Platform.resolvedExecutable, [
+        script,
+      ]);
+
+      expect(result.exitCode, 3);
+      expect(result.stdout, contains('hello'));
+      expect(result.stderr, contains('oops'));
+    });
+
+    test('returns result when a timeout is set but not reached', () async {
+      final script = await writeScript('''
+import 'dart:io';
+
+void main() {
+  stdout.writeln('done');
+}
+''');
+
+      final result = await runProcessToCompletion(Platform.resolvedExecutable, [
+        script,
+      ], timeout: const Duration(minutes: 1));
+
+      expect(result.exitCode, 0);
+      expect(result.stdout, contains('done'));
+    });
+
+    test('kills the process and throws TimeoutException on timeout', () async {
+      final script = await writeScript('''
+import 'dart:io';
+
+void main() {
+  sleep(const Duration(minutes: 5));
+}
+''');
+
+      final stopwatch = Stopwatch()..start();
+      await expectLater(
+        runProcessToCompletion(Platform.resolvedExecutable, [
+          script,
+        ], timeout: const Duration(milliseconds: 200)),
+        throwsA(isA<TimeoutException>()),
+      );
+
+      // The process sleeps for 5 minutes; finishing quickly proves it was
+      // killed rather than waited out.
+      expect(stopwatch.elapsed, lessThan(const Duration(seconds: 30)));
     });
   });
 }

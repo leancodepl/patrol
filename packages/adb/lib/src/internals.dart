@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
 
 import 'exceptions.dart';
@@ -30,6 +32,45 @@ Future<void> waitUntilReady(
     }
     await Future<void>.delayed(interval);
   }
+}
+
+/// Starts [executable] with [arguments] and waits for it to exit, returning
+/// its [io.ProcessResult] with stdout and stderr decoded as UTF-8, like
+/// [io.Process.run] does.
+///
+/// If [timeout] is given and the process does not exit in time, the process
+/// is killed and a [TimeoutException] is thrown.
+Future<io.ProcessResult> runProcessToCompletion(
+  String executable,
+  List<String> arguments, {
+  bool runInShell = false,
+  Duration? timeout,
+}) async {
+  final process = await io.Process.start(
+    executable,
+    arguments,
+    runInShell: runInShell,
+  );
+
+  final stdOut = process.stdout.transform(utf8.decoder).join();
+  final stdErr = process.stderr.transform(utf8.decoder).join();
+
+  final exitCodeFuture = process.exitCode;
+  final int exitCode;
+  if (timeout == null) {
+    exitCode = await exitCodeFuture;
+  } else {
+    try {
+      exitCode = await exitCodeFuture.timeout(timeout);
+    } on TimeoutException {
+      process.kill(io.ProcessSignal.sigkill);
+      // Wait for the killed process to exit, so that it does not linger.
+      await exitCodeFuture;
+      rethrow;
+    }
+  }
+
+  return io.ProcessResult(process.pid, exitCode, await stdOut, await stdErr);
 }
 
 /// This class makes it easy to swap out the implementation of the some ADB

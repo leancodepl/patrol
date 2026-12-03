@@ -65,20 +65,40 @@ class Adb {
   /// If there is more than 1 device attached, decide which one to use by
   /// passing [device].
   ///
+  /// If [timeout] is given and the uninstall does not finish in time, the
+  /// `adb` process is killed and [AdbTimeout] is thrown. If [timeout] is not
+  /// given, this waits for the uninstall to finish, however long it takes.
+  ///
   /// Thorws if there are no devices attached.
   Future<io.ProcessResult> uninstall(
     String packageName, {
     String? device,
+    Duration? timeout,
   }) async {
     await _adbInternals.ensureServerRunning();
     await _adbInternals.ensurePackageServiceRunning(device: device);
     await _adbInternals.ensureActivityServiceRunning(device: device);
 
-    final result = await io.Process.run('adb', [
-      if (device != null) ...['-s', device],
-      'uninstall',
-      packageName,
-    ], runInShell: true);
+    final io.ProcessResult result;
+    try {
+      result = await runProcessToCompletion(
+        'adb',
+        [
+          if (device != null) ...['-s', device],
+          'uninstall',
+          packageName,
+        ],
+        runInShell: true,
+        timeout: timeout,
+      );
+    } on TimeoutException {
+      // A timeout can only occur when [timeout] is not null.
+      throw AdbTimeout(
+        message:
+            '`adb uninstall $packageName` did not finish after '
+            '${timeout!.inSeconds} s and was killed',
+      );
+    }
 
     if (result.stdErr.isNotEmpty) {
       _handleAdbExceptions(result.stdErr);
