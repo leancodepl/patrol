@@ -85,6 +85,15 @@ void markDevelopRunOutcomeReported() => _developRunOutcomeReported = true;
 /// Whether the develop log has the end of the run or a failure entry.
 bool get isDevelopRunOutcomeReported => _developRunOutcomeReported;
 
+var _developTestRan = false;
+
+/// Records that a test of this develop run reached its tearDown, which a test
+/// skipped by a failed `setUpAll` never does.
+void markDevelopTestRan() => _developTestRan = true;
+
+/// Whether any test of this develop run reached its tearDown.
+bool get didDevelopTestRun => _developTestRan;
+
 /// Whether the current test failed without a failure entry in the develop log,
 /// which happens when a `setUp` throws and the test body never runs.
 bool get isCurrentTestFailureUnreported =>

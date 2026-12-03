@@ -116,6 +116,14 @@ ${_passingTest()}
 '''),
       ),
       (
+        name: 'a plain testWidgets last',
+        done: _endsRun,
+        contents: _testFile('''
+${_passingTest()}
+  testWidgets('This plain test is the last one', (tester) async {});
+'''),
+      ),
+      (
         name: 'a last test whose setUp throws',
         done: (output) =>
             output.contains('❌') && output.contains(setUpThrowsTestName),

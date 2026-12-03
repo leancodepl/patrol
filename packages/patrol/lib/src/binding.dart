@@ -75,14 +75,15 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
     });
 
     if (_isDevelopMode) {
-      // The last test that runs reports the end of a develop run and keeps the
-      // app alive for Hot Restart. With every test skipped, this does both.
-      // A failed setUpAll skips the tests of its group but still runs this.
+      // The last patrolTest that runs reports the end of a develop run and
+      // keeps the app alive for Hot Restart. This does both when no test did:
+      // every test was skipped, or the last one is not a patrolTest. A failed
+      // setUpAll skips the tests of its group but still runs this.
       tearDownAll(() async {
         if (global_state.isDevelopRunOutcomeReported) {
           return;
         }
-        if (global_state.anyTestRuns) {
+        if (global_state.anyTestRuns && !global_state.didDevelopTestRun) {
           PatrolLogWriter().log(
             TestEntry(
               name: '(setUpAll)',
@@ -116,6 +117,11 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       // we're done reading _testResults, right before returning.
       try {
         if (_isDevelopMode) {
+          if (!global_state.isInternalTestExplorer(
+            global_state.currentTestIndividualName,
+          )) {
+            global_state.markDevelopTestRan();
+          }
           _reportUnreportedDevelopFailure();
           // Sending results ends the test, which we don't want for Hot Restart
           return;
