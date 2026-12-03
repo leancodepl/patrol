@@ -4,7 +4,7 @@
   takes longer than 30 s to load, for example on a small CI runner. The setup navigation now waits
   up to 300 s, like the runner's other waits for the app. (#3389)
 - Agent skills: `patrol-write-test` now covers the state a restart of a running session keeps,
-  what a failed run leaves behind, assertions that cannot fail, steps a test does not need, and
+  what a failed run leaves behind, what a new session resets, assertions that cannot fail, steps a test does not need, and
   `settlePolicy` on screens with never-ending animations.
 - Fix web tests failing on Ubuntu 26.04 (now `ubuntu-latest` on GitHub Actions) with "Playwright does
   not support chromium on ubuntu26.04-x64", by updating Playwright to 1.61.1, which also moves web
