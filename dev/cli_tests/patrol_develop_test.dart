@@ -69,12 +69,18 @@ $body}
 /// The name of the test whose `setUp` throws.
 const setUpThrowsTestName = 'This test has a setUp that throws';
 
+/// Printed by a `patrolTearDown`, which must run before the end of the run.
+const tearDownMarker = 'PATROL_TEARDOWN_RAN';
+
+/// The name of the last test, whose `patrolTearDown` throws.
+const tearDownThrowsTestName = 'This test has a patrolTearDown that throws';
+
 /// The name of the failure entry logged for a `setUpAll` that throws.
 const setUpAllFailureName = '(setUpAll)';
 
 /// Files the test hot restarts into, in order. Each stage ends when `done`
-/// holds for its output: the end of the run, or for a throwing `setUp` or
-/// `setUpAll`, the failure entry.
+/// holds for its output: the end of the run, or for a throwing `setUp`,
+/// `setUpAll` or `patrolTearDown`, the failure entry.
 final skipStages =
     <({String name, String contents, bool Function(String) done})>[
       (
@@ -121,6 +127,26 @@ ${_passingTest()}
         contents: _testFile('''
 ${_passingTest()}
   testWidgets('This plain test is the last one', (tester) async {});
+'''),
+      ),
+      (
+        name: 'a patrolTearDown after the last test',
+        done: (output) {
+          final tearDownAt = output.indexOf(tearDownMarker);
+          return tearDownAt >= 0 &&
+              output.indexOf(allTestsExecuted, tearDownAt) >= 0;
+        },
+        contents: _testFile('''
+  patrolTearDown(() => print('$tearDownMarker'));
+${_passingTest()}'''),
+      ),
+      (
+        name: 'a patrolTearDown that throws after the last test',
+        done: (output) =>
+            output.contains('❌') && output.contains(tearDownThrowsTestName),
+        contents: _testFile('''
+  patrolTearDown(() => throw StateError('patrolTearDown failed'));
+  patrol('$tearDownThrowsTestName', (\$) async {});
 '''),
       ),
       (
