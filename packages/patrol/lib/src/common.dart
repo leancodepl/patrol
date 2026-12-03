@@ -55,18 +55,43 @@ void patrolTearDown(dynamic Function() body) {
   if (constants.testDiscoveryEnabled) {
     return;
   }
+  if (constants.hotRestartEnabled) {
+    _developTearDown(body);
+    return;
+  }
   tearDown(() async {
-    if (constants.hotRestartEnabled) {
-      await body();
-      return;
-    }
-
     final currentTest = global_state.currentTestFullName;
 
     final requestedToExecute = await PatrolBinding.instance.patrolAppService
         .waitForExecutionRequest(currentTest);
 
     if (requestedToExecute) {
+      await body();
+    }
+  });
+}
+
+/// The [patrolTearDown] bodies that apply to the current test in develop mode,
+/// in declaration order.
+///
+/// The last test in develop mode never returns from its body, so `tearDown`
+/// never starts for it, and [patrolTest] runs these itself before it waits.
+final _pendingDevelopTearDowns = <Future<void> Function()>[];
+
+void _developTearDown(dynamic Function() body) {
+  var ran = false;
+  Future<void> run() async {
+    ran = true;
+    await body();
+  }
+
+  setUp(() {
+    ran = false;
+    _pendingDevelopTearDowns.add(run);
+  });
+  tearDown(() async {
+    _pendingDevelopTearDowns.remove(run);
+    if (!ran) {
       await body();
     }
   });
@@ -243,6 +268,10 @@ void patrolTest(
 
       if (constants.hotRestartEnabled &&
           global_state.isCurrentTestLastInGroup) {
+        for (final runTearDown in _pendingDevelopTearDowns.reversed.toList()) {
+          await runTearDown();
+        }
+
         // Patrol log that test is finished
         // If test fails this code will not be executed
         patrolLog
