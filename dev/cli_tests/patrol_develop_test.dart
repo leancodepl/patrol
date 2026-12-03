@@ -69,8 +69,10 @@ $body}
 /// The name of the test whose `setUp` throws.
 const setUpThrowsTestName = 'This test has a setUp that throws';
 
-/// Printed by a `patrolTearDown`, which must run before the end of the run.
-const tearDownMarker = 'PATROL_TEARDOWN_RAN';
+/// Printed by the `patrolTearDown`s of an outer and an inner group, which must
+/// each run once, inner first, before the end of the run.
+const outerTearDownMarker = 'PATROL_OUTER_TEARDOWN_RAN';
+const innerTearDownMarker = 'PATROL_INNER_TEARDOWN_RAN';
 
 /// The name of the last test, whose `patrolTearDown` throws.
 const tearDownThrowsTestName = 'This test has a patrolTearDown that throws';
@@ -130,15 +132,25 @@ ${_passingTest()}
 '''),
       ),
       (
-        name: 'a patrolTearDown after the last test',
+        name: 'nested patrolTearDowns after the last test',
         done: (output) {
-          final tearDownAt = output.indexOf(tearDownMarker);
-          return tearDownAt >= 0 &&
-              output.indexOf(allTestsExecuted, tearDownAt) >= 0;
+          final end = output.indexOf(allTestsExecuted);
+          if (end < 0) {
+            return false;
+          }
+          final beforeEnd = output.substring(0, end);
+          final inner = innerTearDownMarker.allMatches(beforeEnd).toList();
+          final outer = outerTearDownMarker.allMatches(beforeEnd).toList();
+          return inner.length == 1 &&
+              outer.length == 1 &&
+              inner.single.start < outer.single.start;
         },
         contents: _testFile('''
-  patrolTearDown(() => print('$tearDownMarker'));
-${_passingTest()}'''),
+  patrolTearDown(() => print('$outerTearDownMarker'));
+  group('teardown group', () {
+    patrolTearDown(() => print('$innerTearDownMarker'));
+${_passingTest()}  });
+'''),
       ),
       (
         name: 'a patrolTearDown that throws after the last test',
