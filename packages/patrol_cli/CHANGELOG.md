@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Add `--kernel-only` to `patrol build android` and `patrol build ios`, which compiles only the
+  test bundle's Dart kernel (`app.dill`) without Gradle or Xcode, also on Linux. It is the
+  `kernel_blob.bin` a debug `patrol build` with the same options holds, so it can be swapped into
+  one.
+  See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel).
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it
