@@ -1,7 +1,7 @@
 ## Unreleased
 
 - List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
-  web. (#TBD)
+  web. (#3500)
 
 ## 5.0.0-dev.2
 
