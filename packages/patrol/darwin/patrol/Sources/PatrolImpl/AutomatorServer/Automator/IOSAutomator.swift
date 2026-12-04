@@ -337,8 +337,8 @@
           let displayBrightness = try Localization.getLocalizedString(key: "display_brightness")
           let dark = try Localization.getLocalizedString(key: "dark")
 
-          self.preferences.descendants(matching: .any)[displayBrightness].firstMatch.tap()
-          self.preferences.descendants(matching: .any)[dark].firstMatch.tap()
+          try self.scrollToSettingsRow(displayBrightness).tap()
+          try self.tapSettingsOption(dark)
         #endif
 
       }
@@ -373,8 +373,8 @@
           let displayBrightness = try Localization.getLocalizedString(key: "display_brightness")
           let light = try Localization.getLocalizedString(key: "light")
 
-          self.preferences.descendants(matching: .any)[displayBrightness].firstMatch.tap()
-          self.preferences.descendants(matching: .any)[light].firstMatch.tap()
+          try self.scrollToSettingsRow(displayBrightness).tap()
+          try self.tapSettingsOption(light)
         #endif
       }
     }
@@ -1158,15 +1158,47 @@
         self.preferences.activate()  // Needed to make sure that settings will be opened with a clean state
         self.preferences.launch()
 
+        // Go back to the app under test also when the block throws.
+        defer {
+          self.springboard.activate()
+          self.preferences.terminate()
+          try? self.getApp(withBundleId: bundleId).activate()
+        }
+
         try block()
-
-        self.springboard.activate()
-        self.preferences.terminate()
-
-        // go back to the app under test
-        let app = try self.getApp(withBundleId: bundleId)
-        app.activate()
       }
+    }
+
+    // iOS 26 Settings doesn't load rows below the fold, so scroll until the row is tappable.
+    private func scrollToSettingsRow(_ label: String) throws -> XCUIElement {
+      let element = self.preferences.descendants(matching: .any)[label].firstMatch
+      // Drag over the list's cells: full width on iPhone, the sidebar on iPad.
+      let firstCell = self.preferences.cells.firstMatch
+      let window = self.preferences.frame
+      let dx =
+        firstCell.waitForExistence(timeout: 2) && window.width > 0
+        ? (firstCell.frame.midX - window.minX) / window.width : 0.5
+      let maxSwipes = 6
+      for attempt in 0...maxSwipes {
+        if element.waitForExistence(timeout: attempt == 0 ? 2 : 1) && element.isHittable {
+          return element
+        }
+        if attempt < maxSwipes {
+          let start = self.preferences.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.8))
+          let end = self.preferences.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.4))
+          start.press(forDuration: 0.1, thenDragTo: end)
+        }
+      }
+      throw PatrolError.viewNotExists("\(format: label) in Settings (scrolled \(maxSwipes) times)")
+    }
+
+    // Throw instead of a failed XCTest tap, which gets reported on the next test case.
+    private func tapSettingsOption(_ label: String) throws {
+      let option = self.preferences.descendants(matching: .any)[label].firstMatch
+      guard option.waitForExistence(timeout: self.timeout) else {
+        throw PatrolError.viewNotExists("\(format: label) in Settings")
+      }
+      option.tap()
     }
 
     private func runAction<T>(_ log: String, block: @escaping () throws -> T) rethrows -> T {
