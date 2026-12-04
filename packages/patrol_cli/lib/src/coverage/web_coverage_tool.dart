@@ -61,37 +61,35 @@ class WebCoverageTool {
       return;
     }
 
-    // Recover each future to null so one bad file doesn't reject the batch.
-    // Package resolution runs alongside and is awaited directly, so its
-    // `ToolExit` propagates unwrapped.
-    final testHitMapsFuture = Future.wait(
-      files.map(
-        (file) => _parseTestCoverage(file, flutterPackageName).catchError((
-          Object err,
-        ) {
-          _logger.warn('Skipping unreadable coverage file ${file.path}: $err');
-          return null;
-        }),
-      ),
-    );
-
     final packages = await getCoveragePackages(
       rootDirectory: _rootDirectory,
       packagesRegExps: packagesRegExps,
       includeWorkspacePackages: includeWorkspacePackages,
       logger: _logger,
     );
-    final testHitMaps = await testHitMapsFuture;
 
-    // Merge sequentially since `HitMap.merge` mutates the accumulator.
-    final parsed = testHitMaps
-        .whereType<Map<String, coverage.HitMap>>()
-        .toList();
+    // Read and merge one capture at a time. Raw V8 coverage can be large even
+    // after the source assets have been moved out of the per-test file.
+    final excludedMaps = <(String, String?)>{};
     final hitMap = <String, coverage.HitMap>{};
-    for (final testHitMap in parsed) {
-      hitMap.merge(_scopedTo(testHitMap, packages));
+    var converted = 0;
+    for (final file in files) {
+      try {
+        final testHitMap = await _parseTestCoverage(
+          file,
+          flutterPackageName,
+          packages,
+          excludedMaps,
+        );
+        if (testHitMap != null) {
+          hitMap.merge(testHitMap);
+          converted++;
+        }
+      } on Object catch (err) {
+        _logger.warn('Skipping unreadable coverage file ${file.path}: $err');
+      }
     }
-    _logger.info('Converted ${parsed.length} / ${files.length} web coverages');
+    _logger.info('Converted $converted / ${files.length} web coverages');
 
     if (hitMap.isEmpty) {
       _logger.warn(
@@ -113,6 +111,8 @@ class WebCoverageTool {
   Future<Map<String, coverage.HitMap>?> _parseTestCoverage(
     File file,
     String flutterPackageName,
+    Set<String> packages,
+    Set<(String, String?)> excludedMaps,
   ) async {
     final entries = await _readCoverageEntries(file);
     if (entries == null) {
@@ -120,15 +120,46 @@ class WebCoverageTool {
     }
     final byId = {for (final e in entries) e['scriptId'] as String: e};
 
+    Uri? resolveSource(String sourceUrl, String? scriptUrl) {
+      final uri = resolveDartSourceUri(
+        sourceUrl: sourceUrl,
+        scriptUrl: scriptUrl,
+        appPackageName: flutterPackageName,
+      );
+      if (packages.isEmpty || packages.contains(_packageNameOf(uri))) {
+        return uri;
+      }
+      return null;
+    }
+
     final parsed = await coverage.parseChromeCoverage(
       entries,
-      (id) async => byId[id]?['source'] as String?,
-      (id) async => byId[id]?['sourceMap'] as String?,
-      (sourceUrl, id) async => resolveDartSourceUri(
-        sourceUrl: sourceUrl,
-        scriptUrl: byId[id]?['url'] as String?,
-        appPackageName: flutterPackageName,
-      ),
+      (id) => _readAsset(byId[id]!, 'source', 'js'),
+      (id) async {
+        final entry = byId[id]!;
+        final scriptUrl = entry['url'] as String?;
+        final mapHash = entry['sourceMapHash'];
+        // Relative source paths can resolve differently for the same map.
+        final key = mapHash is String ? (mapHash, scriptUrl) : null;
+        if (key != null && excludedMaps.contains(key)) {
+          return null;
+        }
+        final sourceMap = await _readAsset(entry, 'sourceMap', 'map');
+        if (sourceMap != null &&
+            packages.isNotEmpty &&
+            !_hasSelectedSource(
+              sourceMap,
+              (url) => resolveSource(url, scriptUrl),
+            )) {
+          if (key != null) {
+            excludedMaps.add(key);
+          }
+          return null;
+        }
+        return sourceMap;
+      },
+      (sourceUrl, id) async =>
+          resolveSource(sourceUrl, byId[id]?['url'] as String?),
     );
 
     return coverage.HitMap.parseJson(
@@ -156,24 +187,49 @@ class WebCoverageTool {
         .toList();
   }
 
-  /// Mirrors the VM collector: an empty [packages] set means no filtering.
-  Map<String, coverage.HitMap> _scopedTo(
-    Map<String, coverage.HitMap> hitMap,
-    Set<String> packages,
-  ) {
-    if (packages.isEmpty) {
-      return hitMap;
+  Future<String?> _readAsset(
+    Map<String, dynamic> entry,
+    String field,
+    String extension,
+  ) async {
+    // Older Patrol packages still include assets in each capture.
+    final content = entry[field];
+    if (content is String) {
+      return content;
     }
-    return {
-      for (final entry in hitMap.entries)
-        if (packages.contains(_packageNameOf(entry.key)))
-          entry.key: entry.value,
-    };
+    final hash = entry['${field}Hash'];
+    if (hash is! String || !_assetHash.hasMatch(hash)) {
+      return null;
+    }
+    return dataDirectory
+        .childDirectory('assets')
+        .childFile('$hash.$extension')
+        .readAsString();
   }
 }
 
-String? _packageNameOf(String source) {
-  final uri = Uri.tryParse(source);
+final _assetHash = RegExp(r'^[a-f0-9]{64}$');
+
+// Inspect the source list before package:coverage loads the script and maps
+// its execution ranges. Let the parser handle unrecognized or malformed maps.
+bool _hasSelectedSource(String sourceMap, Uri? Function(String) resolve) {
+  try {
+    final decoded = jsonDecode(sourceMap);
+    if (decoded is Map<String, dynamic> && !decoded.containsKey('sections')) {
+      final sources = decoded['sources'];
+      if (sources is List<Object?>) {
+        return sources.any(
+          (source) => source is! String || resolve(source) != null,
+        );
+      }
+    }
+  } on FormatException {
+    return true;
+  }
+  return true;
+}
+
+String? _packageNameOf(Uri? uri) {
   if (uri == null || uri.scheme != 'package' || uri.pathSegments.isEmpty) {
     return null;
   }

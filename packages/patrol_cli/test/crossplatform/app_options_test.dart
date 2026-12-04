@@ -1076,6 +1076,7 @@ void main() {
             'PATROL_WEB_STORAGE_STATE': '/tmp/state.json',
             'PATROL_WEB_ACCEPT_DOWNLOADS': 'true',
             'PATROL_WEB_COVERAGE_DIR': '/tmp/coverage',
+            'PATROL_WEB_COVERAGE_SHARED_ASSETS': 'true',
           }),
         );
       });
