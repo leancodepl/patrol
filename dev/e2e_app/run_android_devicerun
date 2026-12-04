@@ -7,6 +7,7 @@ set -euo pipefail
 # This script requires following environment variables to be set:
 # * ANDROID_DEVICE_ID (for example: "mediumphone-arm-34",
 #   see `gcloud beta device-run devices list`)
+# * ANDROID_DEVICE_LOCALE (optional, for example: "pl-PL")
 #
 # Extra arguments are passed to gcloud (for example: --project, --labels).
 # Exits with 1 unless the session passes (gcloud itself exits with 0 on failed tests).
@@ -21,6 +22,11 @@ for apk in "$APP_APK" "$TEST_APK"; do
     fi
 done
 
+locale_args=()
+if [ -n "${ANDROID_DEVICE_LOCALE:-}" ]; then
+    locale_args=(--locale="$ANDROID_DEVICE_LOCALE")
+fi
+
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
@@ -33,6 +39,7 @@ gcloud beta device-run sessions submit instrumentation \
 	--orientation=portrait \
 	--video=on-failure \
 	--paths-to-pull=/sdcard/Download/screenshots \
+	${locale_args[@]+"${locale_args[@]}"} \
 	"$@" 2>&1 | tee "$log"
 
 if ! grep -q 'finished with result \[PASSED\]' "$log"; then

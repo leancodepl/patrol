@@ -8,11 +8,11 @@ This document describes all GitHub Actions workflows used in the Patrol project.
 
 | Workflow name | Triggered | Device name | API level | Flutter version | Tags | Description |
 |--------------|-----------|-------------|-----------|----------------|------|-------------|
-| [test android device][test-android-device] | Weekly Mon 06:00 UTC | Pixel 8 Pro (shiba) | 35 | Flutter 3.44.x (stable) | `android && physical_device` | Runs E2E tests on Firebase Test Lab physical devices. |
+| [test android device][test-android-device] | Weekly Mon 06:00 UTC | Pixel 8 (shiba) | 35 | Flutter 3.44.x (stable) | `android && physical_device` | Runs E2E tests on a Developer Device Platform physical device. |
 | [test android emulator][test-android-emulator] | PR, every 12h | Pixel7 | 36, 35, 34, 33, 32 | Flutter 3.44.x (stable) | `android && emulator` | Runs E2E tests on emulator.wtf emulators across multiple API levels. Excludes `volume_test.dart` due to emulator instability issues. |
 | [test android emulator webview][test-android-emulator-webview] | PR, daily at 23:00 | Pixel7 | 31 | Flutter 3.44.x (stable) | `webview && android` | Runs webview-specific E2E tests on emulator.wtf. |
 | [test flutter beta channel][test-flutter-beta] | Daily at 8:00, manual | Pixel7 | 35 | Flutter beta | — | Runs smoke test on Flutter beta channel using `example_test.dart` to verify Patrol compatibility with beta Flutter releases. |
-| [test locales on android device][test-android-locales] | Every 12h | MediumPhone.arm | 36 | Flutter 3.44.x (stable) | `locale_testing_android` | Tests locale support on Firebase Test Lab for English, French, German, Polish, and Japanese locales. Excludes `web/` and `volume_test.dart`. |
+| [test locales on android device][test-android-locales] | Every 12h | MediumPhone.arm | 36 | Flutter 3.44.x (stable) | `locale_testing_android` | Tests locale support on Developer Device Platform for English, French, German, Polish, and Japanese locales. Excludes `web/` and `volume_test.dart`. |
 
 ### iOS Testing
 

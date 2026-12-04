@@ -24,7 +24,7 @@ jobs:
         locale: ['en', 'fr', 'de', 'pl', 'ja']
         os: ['Android API']
         include:
-          - device_model: 'MediumPhone.arm'
+          - device_id: 'mediumphone-arm-36'
             os_version: '36'
 
     defaults:
@@ -48,6 +48,8 @@ jobs:
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v1
+        with:
+          install_components: beta
 
       - name: Gradle cache
         uses: gradle/gradle-build-action@v2
@@ -80,23 +82,22 @@ jobs:
         run: |
           patrol build android --tags locale_testing_android --exclude patrol_test/web/,patrol_test/volume_test.dart --verbose
 
-      - name: Upload APKs to Firebase Test Lab and wait for tests to finish
+      - name: Run tests on Developer Device Platform
         id: tests_step
         env:
-          ANDROID_DEVICE_MODEL: ${{ matrix.device_model }}
-          ANDROID_DEVICE_VERSION: ${{ matrix.os_version }}
+          ANDROID_DEVICE_ID: ${{ matrix.device_id }}
           ANDROID_DEVICE_LOCALE: ${{ matrix.locale }}
         run: |
           set +e
-          output="$(./run_android_testlab 2>&1)"
+          output="$(./run_android_devicerun 2>&1)"
           TESTS_EXIT_CODE=$?
           set -e
 
           echo "$output"
 
-          # Extract the last link using grep, tail, and sed, and write it to Github Summmary
-          link="$(echo "$output" | grep -o 'https://[^ ]*' | tail -1 | sed 's/\[//;s/\]//')"
-          echo "[Test details on Firebase Test Lab]($link) (LeanCode members only)" >> "$GITHUB_STEP_SUMMARY"
+          # DDP has no results page yet; link the session folder in the bucket
+          link="$(echo "$output" | grep -o 'https://console.cloud.google.com/storage/browser/[^] ]*' | head -1)"
+          echo "[Test results on Developer Device Platform]($link) (LeanCode members only)" >> "$GITHUB_STEP_SUMMARY"
 
           echo "URL_TO_DETAILS=$link" >> "$GITHUB_OUTPUT"
           echo "TESTS_EXIT_CODE=$TESTS_EXIT_CODE" >> "$GITHUB_OUTPUT"
