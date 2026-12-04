@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dispose_scope/dispose_scope.dart';
+import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
@@ -330,6 +331,7 @@ void main() {
       backend = WebTestBackend(
         processManager: MockProcessManager(),
         parentDisposeScope: DisposeScope(),
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
         logger: logger,
       );
     });

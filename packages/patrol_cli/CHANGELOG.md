@@ -14,6 +14,14 @@
   which the run hung. It now stops the Flutter web server and exits at any phase of the run. (#3339)
 - Report a dead `flutter attach` or `flutter logs` in `patrol develop`. (#3234)
 
+- Add `--html-report` to `patrol test`, which writes a self-contained HTML dashboard of the run:
+  per-test status and duration, expandable Patrol steps with their own durations and logs, the
+  exception of each failure folded into the step that broke, and the videos recorded with
+  `--record-video`. Set the location with `--html-report-path`. Built from Patrol's log stream,
+  so it is identical on Android and iOS.
+- Support `--html-report` in `patrol test-without-building` and on the web, so every platform that
+  produces a Patrol log stream can produce a report. (#3265)
+
 ## 4.10.0
 
 - Read coverage from runs with the test orchestrator's `clearPackageData:true` in
