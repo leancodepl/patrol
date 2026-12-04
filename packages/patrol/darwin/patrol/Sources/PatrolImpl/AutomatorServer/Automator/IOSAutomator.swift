@@ -338,7 +338,7 @@
           let dark = try Localization.getLocalizedString(key: "dark")
 
           try self.scrollToSettingsRow(displayBrightness).tap()
-          self.preferences.descendants(matching: .any)[dark].firstMatch.tap()
+          try self.tapSettingsOption(dark)
         #endif
 
       }
@@ -374,7 +374,7 @@
           let light = try Localization.getLocalizedString(key: "light")
 
           try self.scrollToSettingsRow(displayBrightness).tap()
-          self.preferences.descendants(matching: .any)[light].firstMatch.tap()
+          try self.tapSettingsOption(light)
         #endif
       }
     }
@@ -1189,7 +1189,16 @@
           start.press(forDuration: 0.1, thenDragTo: end)
         }
       }
-      throw PatrolError.viewNotExists("\"\(label)\" in Settings after \(maxSwipes) swipes")
+      throw PatrolError.viewNotExists("\(format: label) in Settings (scrolled \(maxSwipes) times)")
+    }
+
+    // Throw instead of a failed XCTest tap, which gets reported on the next test case.
+    private func tapSettingsOption(_ label: String) throws {
+      let option = self.preferences.descendants(matching: .any)[label].firstMatch
+      guard option.waitForExistence(timeout: self.timeout) else {
+        throw PatrolError.viewNotExists("\(format: label) in Settings")
+      }
+      option.tap()
     }
 
     private func runAction<T>(_ log: String, block: @escaping () throws -> T) rethrows -> T {
