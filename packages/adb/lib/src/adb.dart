@@ -81,16 +81,11 @@ class Adb {
 
     final io.ProcessResult result;
     try {
-      result = await runProcessToCompletion(
-        'adb',
-        [
-          if (device != null) ...['-s', device],
-          'uninstall',
-          packageName,
-        ],
-        runInShell: true,
-        timeout: timeout,
-      );
+      result = await runProcessToCompletion('adb', [
+        if (device != null) ...['-s', device],
+        'uninstall',
+        packageName,
+      ], timeout: timeout);
     } on TimeoutException {
       // A timeout can only occur when [timeout] is not null.
       throw AdbTimeout(
