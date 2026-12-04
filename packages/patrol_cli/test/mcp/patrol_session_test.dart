@@ -1213,6 +1213,61 @@ packages:
     await session.quit();
   });
 
+  test(
+    'status keeps a rejected restart until a restart takes effect',
+    () async {
+      RestartFailure? failure = const RestartFailure(
+        "app_test.dart:3:1: Error: Expected ';' after this.",
+        kind: RestartFailureKind.rejected,
+      );
+      final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+        ..restartCurrent = () async => failure;
+      final session = sessionWith(fake);
+      await startSession(session, 'app_test.dart');
+
+      final refused = await session.startAndWait(
+        'app_test.dart',
+        timeout: const Duration(minutes: 1),
+      );
+      expect(refused.status.summary, contains('did not take effect'));
+
+      // The previous program's test finishes after the refused run.
+      fake.reportTestsPassed();
+      await pumpEventQueue();
+      final status = session.getStatus();
+      expect(status.warning, contains("Expected ';' after this."));
+      expect(status.summary, contains('did not take effect'));
+
+      failure = null;
+      final fixed = await session.startAndWait(
+        'app_test.dart',
+        timeout: const Duration(milliseconds: 50),
+      );
+      expect(fixed.started, isTrue);
+      expect(session.getStatus().warning, isNull);
+      expect(
+        session.getStatus().summary,
+        isNot(contains('did not take effect')),
+      );
+    },
+  );
+
+  test('status keeps a failed switch to another file', () async {
+    final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+      ..restartInto = (_) async => "b_test.dart:3:1: Error: Expected ';'.";
+    final session = sessionWith(fake);
+    await startSession(session, 'app_test.dart');
+
+    await session.startAndWait(
+      'b_test.dart',
+      timeout: const Duration(minutes: 1),
+    );
+
+    final status = session.getStatus();
+    expect(status.warning, contains("Expected ';'."));
+    expect(status.summary, contains('did not take effect'));
+  });
+
   test('says a timed out restart of the running test may still run', () async {
     final fake = FakeDevelop(hotRestartReady: Future<void>.value())
       ..restartCurrent = () async => const RestartFailure(

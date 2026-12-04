@@ -185,6 +185,7 @@ class PatrolStatus {
     this.cliPinWarning,
     this.logFile,
     this.terminalWarning,
+    this.previousProgram = false,
   });
 
   final bool isDevelopRunning;
@@ -231,7 +232,14 @@ class PatrolStatus {
   /// Why the Terminal window following [logFile] did not open.
   final String? terminalWarning;
 
-  String get summary => testState.summary;
+  /// Whether [testState] belongs to the program a failed hot restart did not
+  /// replace.
+  final bool previousProgram;
+
+  String get summary => previousProgram
+      ? 'The last hot restart did not take effect; this is the previous '
+            'program: ${testState.summary}'
+      : testState.summary;
 
   Map<String, Object> toMap() => {
     'isDevelopRunning': isDevelopRunning,
@@ -861,6 +869,10 @@ final class PatrolSession {
   /// The test file a hot restart is switching the running session to.
   String? _switchingTo;
 
+  /// Why the last hot restart did not take effect, until one does. The test
+  /// state then still belongs to the previous program.
+  String? _restartProblem;
+
   /// Hot-restarts the running session into the test it runs. A program that
   /// does not compile fails the run at once with the compiler output.
   Future<String?> _restartCurrent(
@@ -882,15 +894,19 @@ final class PatrolSession {
       _beginRun();
       return null;
     }
-    return switch (failure) {
+    final problem = switch (failure) {
       RestartFailure(kind: RestartFailureKind.rejected, :final message) =>
         'Hot restart of "$testFile" failed; the session still runs the '
             'previous program. Fix the file and call run again.\n$message',
       RestartFailure(kind: RestartFailureKind.timedOut, :final message) =>
         '$message The restart may still be running: check status, or quit '
             'and run again.',
-      RestartFailure(kind: RestartFailureKind.busy, :final message) => message,
+      RestartFailure(kind: RestartFailureKind.busy) => null,
     };
+    if (problem == null) {
+      return failure.message;
+    }
+    return _restartProblem = problem;
   }
 
   /// Hot-restarts the running session into another test file of its project,
@@ -934,7 +950,8 @@ final class PatrolSession {
       return 'The session ended while switching to "$testFile".';
     }
     if (failure != null) {
-      return 'Hot restart into "$testFile" failed; the session still runs '
+      return _restartProblem =
+          'Hot restart into "$testFile" failed; the session still runs '
           '"$previous".\n$failure';
     }
     _currentTestFile = testFile;
@@ -1102,6 +1119,7 @@ final class PatrolSession {
     _testState = TestState.running;
     _quitRequested = false;
     _finishWarning = null;
+    _restartProblem = null;
     _outputs.clear();
     _clearFailure();
     _lastHeardAt = _now();
@@ -1539,6 +1557,7 @@ final class PatrolSession {
     _lastTestEntryAt = null;
     _testState = TestState.running;
     _finishWarning = null;
+    _restartProblem = null;
     // Complete the old completer so any previous waiters are unblocked, then
     // immediately create a fresh one. This avoids a race where callbacks
     // could fire between null-ing and lazy re-creation in _waitForFinish.
@@ -1594,7 +1613,11 @@ final class PatrolSession {
       testState: _testState,
       output: _formatLogs(_outputs),
       currentTestFile: _currentTestFile,
-      warning: overrideWarning ?? _finishWarning ?? _projectProblem,
+      warning:
+          overrideWarning ??
+          _restartProblem ??
+          _finishWarning ??
+          _projectProblem,
       deviceSelectionNote: _deviceSelectionNote,
       deviceName: dev?.name,
       deviceId: dev?.id,
@@ -1607,6 +1630,7 @@ final class PatrolSession {
       cliPinWarning: _cliPinWarning,
       logFile: _logPath,
       terminalWarning: _terminalWarning,
+      previousProgram: _restartProblem != null,
     );
   }
 
@@ -1901,6 +1925,7 @@ final class PatrolSession {
     _testState = TestState.idle;
     _currentTestFile = null;
     _finishWarning = null;
+    _restartProblem = null;
     _outputs.clear();
     _clearFailure();
     _lastTestEntry = null;
