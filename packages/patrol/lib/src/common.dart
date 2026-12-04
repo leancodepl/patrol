@@ -212,6 +212,28 @@ void patrolTest(
         );
       }
 
+      var bodyFailed = false;
+      if (constants.hotRestartEnabled) {
+        final testName = global_state.currentTestFullName;
+        // flutter_test fails a test on an error nothing awaits while the body
+        // carries on, and the body's end would report the run as completed.
+        addTearDown(() {
+          if (bodyFailed || global_state.isCurrentTestPassing) {
+            return;
+          }
+          patrolLog.log(
+            TestEntry(
+              name: testName,
+              status: TestEntryStatus.failure,
+              error:
+                  'flutter_test failed this test on an error its body did not '
+                  'throw, for example one from a timer or an unawaited future. '
+                  'The error is logged above.',
+            ),
+          );
+        });
+      }
+
       try {
         var callbackToRun = callback;
         var phaseIndex = 0;
@@ -251,6 +273,7 @@ void patrolTest(
           await patrolTester.takeNativeScreenshot('failure');
         }
         if (constants.hotRestartEnabled) {
+          bodyFailed = true;
           final details = switch (err) {
             TestFailure(:final message?) => message,
             _ => '$err\n$st',
