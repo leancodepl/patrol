@@ -48,6 +48,8 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v1
         with:
+          # device-run --target-app needs gcloud 594+
+          version: '>= 594.0.0'
           install_components: beta
 
       - name: Gradle cache
