@@ -54,10 +54,6 @@ gcloud beta device-run sessions submit instrumentation \
   prints (`finished with result [PASSED]`) or
   `sessions describe <session-id> --full --format='value(sessionReport.result.resultType)'`.
 
-It's convenient to create a shell script to avoid typing that long command every
-time. You might want to take a look at Patrol example app's
-[run_android_devicerun script][example_android_script].
-
 ## Running tests on iOS
 
 iOS sessions use the `alpha` component of gcloud:
@@ -165,6 +161,5 @@ Test Lab doesn't carry over as is. Coverage on DDP hasn't been verified yet.
 [developer device platform]: https://docs.cloud.google.com/developer-device-platform/device-run
 [gcloud]: https://cloud.google.com/sdk/gcloud/reference/beta/device-run/sessions/submit/instrumentation
 [native setup]: /documentation
-[example_android_script]: https://github.com/leancodepl/patrol/blob/master/dev/e2e_app/run_android_devicerun
 [flag_translation]: https://docs.cloud.google.com/developer-device-platform/device-run/migrate/flag-command-translation
 [dart code coverage]: /documentation/integrations/firebase-test-lab#dart-code-coverage-android
