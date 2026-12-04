@@ -933,6 +933,32 @@ void main() {
         expect(bundle.readAsStringSync(), previous);
       });
 
+      test('restartCurrent returns the compiler output of a rejected restart '
+          'and keeps the bundle', () async {
+        final service = await startSession();
+        final previous = bundle.readAsStringSync();
+
+        final restarted = service.restartCurrent();
+        await _waitFor(() => restartFailed != null);
+        restartFailed!("a_test.dart:3:1: Error: Expected ';' after this.");
+
+        expect(
+          await restarted,
+          "a_test.dart:3:1: Error: Expected ';' after this.",
+        );
+        expect(bundle.readAsStringSync(), previous);
+      });
+
+      test('restartCurrent returns null once the restart completes', () async {
+        final service = await startSession();
+
+        final restarted = service.restartCurrent();
+        await _waitFor(() => restartCompleted != null);
+        restartCompleted!();
+
+        expect(await restarted, isNull);
+      });
+
       test('replaces flutter attach when the dart-defines change', () async {
         Map<String, String>? reattachedWith;
         void Function()? reattachCompleted;

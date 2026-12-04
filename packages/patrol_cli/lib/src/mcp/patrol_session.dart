@@ -842,12 +842,11 @@ final class PatrolSession {
     }
     final changesDefines =
         _developService?.changesDartDefines(dartDefines) ?? false;
-    if (_currentTestFile == testFile && !changesDefines) {
-      sendCommand(SessionCommand.hotRestart);
-      return null;
-    }
     _switchingTo = testFile;
     try {
+      if (_currentTestFile == testFile && !changesDefines) {
+        return await _restartCurrent(testFile, timeout: timeout);
+      }
       return await _switchTo(
         testFile,
         projectRoot: projectRoot,
@@ -861,6 +860,30 @@ final class PatrolSession {
 
   /// The test file a hot restart is switching the running session to.
   String? _switchingTo;
+
+  /// Hot-restarts the running session into the test it runs. A program that
+  /// does not compile fails the run at once with the compiler output.
+  Future<String?> _restartCurrent(
+    String testFile, {
+    required Duration? timeout,
+  }) async {
+    final live = _liveSession;
+    final service = _developService;
+    if (live == null || service == null) {
+      return 'No active patrol session';
+    }
+    final failure = await service.restartCurrent(
+      timeout: timeout ?? const Duration(minutes: 2),
+    );
+    if (!identical(_liveSession, live) || !_isRunning) {
+      return 'The session ended while restarting "$testFile".';
+    }
+    if (failure != null) {
+      return 'Hot restart of "$testFile" failed.\n$failure';
+    }
+    _beginRun();
+    return null;
+  }
 
   /// Hot-restarts the running session into another test file of its project,
   /// or with other dart-defines. The session keeps the test it ran when the

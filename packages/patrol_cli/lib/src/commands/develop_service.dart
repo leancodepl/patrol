@@ -262,6 +262,103 @@ class DevelopService {
         : null;
     _testBundler.createDevelopTestBundle(bundleTarget.testDirectory, testFile);
 
+    final previousDartDefines = _attachDartDefines;
+    // A replaced `flutter attach` compiles with the new defines whether or not
+    // the restart through it succeeds.
+    var attachHasNewDefines = reattach;
+    if (reattach) {
+      _attachDartDefines = newDartDefines;
+    }
+    final failure = await _restartWithOutcome(
+      target,
+      timeout: timeout,
+      start: (onCompleted, onFailed) {
+        if (reattach) {
+          unawaited(
+            _flutterTool
+                .reattach(
+                  dartDefines: newDartDefines,
+                  onCompleted: onCompleted,
+                  onFailed: onFailed,
+                )
+                .catchError((Object err) {
+                  if (err is StateError) {
+                    attachHasNewDefines = false;
+                  }
+                  onFailed('Could not attach with the new defines: $err');
+                }),
+          );
+        } else {
+          _hotRestart(onCompleted: onCompleted, onFailed: onFailed);
+        }
+      },
+    );
+
+    if (failure == null) {
+      _currentTestFile = testFile;
+    } else {
+      if (!attachHasNewDefines) {
+        _attachDartDefines = previousDartDefines;
+      }
+      if (previousBundle != null) {
+        bundle.writeAsStringSync(previousBundle);
+      }
+    }
+    return failure;
+  }
+
+  /// Hot-restarts the running session into the test it runs, as `r` does.
+  ///
+  /// Returns null once the app restarted. Otherwise returns why it did not,
+  /// with the compiler output when the program does not compile. A restart
+  /// that is still running refuses another one.
+  Future<String?> restartCurrent({
+    Duration timeout = const Duration(minutes: 2),
+  }) {
+    if (_switchingTo case final other?) {
+      return Future.value(
+        'The hot restart into $other is still running. Wait for it to end, '
+        'then run again.',
+      );
+    }
+    return _restartWithOutcome(
+      _currentTestFile ?? 'the running test',
+      timeout: timeout,
+      start: (onCompleted, onFailed) =>
+          _hotRestart(onCompleted: onCompleted, onFailed: onFailed),
+    );
+  }
+
+  void _hotRestart({
+    required void Function() onCompleted,
+    required void Function(String compilerOutput) onFailed,
+  }) {
+    if (_device?.targetPlatform == TargetPlatform.web) {
+      unawaited(
+        _webTestBackend.hotRestart(
+          _entrypointPath,
+          onCompleted: onCompleted,
+          onFailed: onFailed,
+        ),
+      );
+    } else {
+      _flutterTool.hotRestart(onCompleted: onCompleted, onFailed: onFailed);
+    }
+  }
+
+  /// Runs the hot restart [start] begins and waits for its outcome: null once
+  /// it completed, otherwise why it did not. Log entries are held back until
+  /// then, since they belong to the program being replaced.
+  Future<String?> _restartWithOutcome(
+    String target, {
+    required Duration timeout,
+    required void Function(
+      void Function() onCompleted,
+      void Function(String compilerOutput) onFailed,
+    )
+    start,
+  }) async {
+    final isWeb = _device?.targetPlatform == TargetPlatform.web;
     final outcome = Completer<String?>();
     void onCompleted() {
       if (!outcome.isCompleted) {
@@ -282,63 +379,16 @@ class DevelopService {
 
     _acceptLogEntries = false;
     _switchingTo = target;
-    final previousDartDefines = _attachDartDefines;
-    // A replaced `flutter attach` compiles with the new defines whether or not
-    // the restart through it succeeds.
-    var attachHasNewDefines = reattach;
-    if (reattach) {
-      _attachDartDefines = newDartDefines;
-      unawaited(
-        _flutterTool
-            .reattach(
-              dartDefines: newDartDefines,
-              onCompleted: onCompleted,
-              onFailed: onFailed,
-            )
-            .catchError((Object err) {
-              if (err is StateError) {
-                attachHasNewDefines = false;
-              }
-              if (!outcome.isCompleted) {
-                outcome.complete('Could not attach with the new defines: $err');
-              }
-            }),
-      );
-    } else if (isWeb) {
-      unawaited(
-        _webTestBackend.hotRestart(
-          _entrypointPath,
-          onCompleted: onCompleted,
-          onFailed: onFailed,
-        ),
-      );
-    } else {
-      _flutterTool.hotRestart(onCompleted: onCompleted, onFailed: onFailed);
-    }
-
-    String? failure;
     try {
-      failure = await outcome.future.timeout(timeout);
+      start(onCompleted, onFailed);
+      return await outcome.future.timeout(timeout);
     } on TimeoutException {
-      failure =
-          'The hot restart into $target did not finish within '
+      return 'The hot restart into $target did not finish within '
           '${timeout.inSeconds}s.';
     } finally {
       _acceptLogEntries = true;
       _switchingTo = null;
     }
-
-    if (failure == null) {
-      _currentTestFile = testFile;
-    } else {
-      if (!attachHasNewDefines) {
-        _attachDartDefines = previousDartDefines;
-      }
-      if (previousBundle != null) {
-        bundle.writeAsStringSync(previousBundle);
-      }
-    }
-    return failure;
   }
 
   /// Runs the full develop flow: discover device, read config, bundle test,

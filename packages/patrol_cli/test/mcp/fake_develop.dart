@@ -52,6 +52,12 @@ class FakeDevelop {
       );
       return restartInto(target);
     });
+    when(
+      () => service.restartCurrent(timeout: any(named: 'timeout')),
+    ).thenAnswer((_) {
+      restartCurrentCalls++;
+      return restartCurrent();
+    });
     when(() => service.changesDartDefines(any())).thenAnswer(
       (invocation) =>
           (invocation.positionalArguments.first as Map<String, String>)
@@ -65,6 +71,13 @@ class FakeDevelop {
   /// What a hot restart into another test file answers: null once the app
   /// runs it, otherwise why it does not.
   Future<String?> Function(String target) restartInto = (_) async => null;
+
+  /// What a hot restart of the running test answers: null once it restarted,
+  /// otherwise why it did not.
+  Future<String?> Function() restartCurrent = () async => null;
+
+  /// How many times the running test was hot restarted.
+  int restartCurrentCalls = 0;
 
   /// The test files each switch was asked to restart into.
   final restartTargets = <String>[];

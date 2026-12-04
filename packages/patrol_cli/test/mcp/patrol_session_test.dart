@@ -1212,7 +1212,7 @@ packages:
     await session.quit();
   });
 
-  test('sends the hot restart once attach is ready', () async {
+  test('hot restarts the running test once attach is ready', () async {
     final fake = FakeDevelop(hotRestartReady: Future<void>.value());
     final session = sessionWith(fake);
     await startSession(session, 'app_test.dart');
@@ -1223,9 +1223,31 @@ packages:
     );
 
     expect(result.started, isTrue);
-    expect(fake.stdinChars, contains('R'));
+    expect(fake.restartCurrentCalls, 1);
     expect(fake.events, ['create'], reason: 'a restart must reuse the session');
   });
+
+  test(
+    'fails a run of the running test at once when it does not compile',
+    () async {
+      final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+        ..restartCurrent = () async =>
+            "app_test.dart:3:1: Error: Expected ';' after this.";
+      final session = sessionWith(fake);
+      await startSession(session, 'app_test.dart');
+
+      final watch = Stopwatch()..start();
+      final result = await session.startAndWait(
+        'app_test.dart',
+        timeout: const Duration(minutes: 1),
+      );
+
+      expect(result.started, isFalse);
+      expect(result.status.warning, contains("Expected ';' after this."));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(result.status.isDevelopRunning, isTrue);
+    },
+  );
 
   test(
     'reports an unusable develop flag instead of throwing at the caller',
