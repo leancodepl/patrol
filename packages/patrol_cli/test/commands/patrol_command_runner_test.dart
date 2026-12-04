@@ -281,6 +281,97 @@ packages:
       });
     });
 
+    group('log file', () {
+      setUpAll(() {
+        registerFallbackValue(MemoryFileSystem.test().file('/fallback'));
+      });
+
+      setUp(() {
+        fs.directory('/project/patrol_test').createSync(recursive: true);
+        fs.file('/project/pubspec.yaml').writeAsStringSync('name: app\n');
+      });
+
+      for (final command in ['test', 'develop']) {
+        test('is started in the build directory for patrol $command', () {
+          fs.currentDirectory = fs.directory('/project/patrol_test');
+
+          commandRunner.testStartLogFile(command);
+
+          final captured = verify(
+            () => logger.startLogFile(
+              captureAny(),
+              header: captureAny(named: 'header'),
+            ),
+          ).captured;
+          expect((captured[0] as File).path, '/project/build/patrol.log');
+          expect(
+            captured[1],
+            startsWith('patrol $command (patrol_cli v${constants.version})'),
+          );
+        });
+      }
+
+      test('is not started for other commands', () {
+        fs.currentDirectory = fs.directory('/project');
+
+        [
+          'build',
+          'devices',
+          'doctor',
+          null,
+        ].forEach(commandRunner.testStartLogFile);
+
+        verifyNever(
+          () => logger.startLogFile(any(), header: any(named: 'header')),
+        );
+      });
+
+      test('is not started outside of a project', () {
+        fs.directory('/elsewhere').createSync();
+        fs.currentDirectory = fs.directory('/elsewhere');
+
+        commandRunner.testStartLogFile('test');
+
+        verifyNever(
+          () => logger.startLogFile(any(), header: any(named: 'header')),
+        );
+      });
+
+      test('is pointed to when the run fails', () {
+        when(
+          () => logger.logFile,
+        ).thenReturn(fs.file('/project/build/patrol.log'));
+
+        commandRunner.testFinishLogFile(1);
+
+        verifyInOrder([
+          () => logger.info(
+            'The full log of this run is in /project/build/patrol.log',
+          ),
+          () => logger.stopLogFile(),
+        ]);
+      });
+
+      test('is not pointed to when the run succeeds', () {
+        when(
+          () => logger.logFile,
+        ).thenReturn(fs.file('/project/build/patrol.log'));
+
+        commandRunner.testFinishLogFile(0);
+
+        verifyNever(() => logger.info(any()));
+        verify(() => logger.stopLogFile()).called(1);
+      });
+
+      test('is not mentioned when no log file was started', () async {
+        final result = await commandRunner.run(['foo']);
+
+        expect(result, equals(1));
+        verifyNever(() => logger.info(any(that: startsWith('The full log'))));
+        verify(() => logger.stopLogFile()).called(1);
+      });
+    });
+
     group('_normalizeArgs', () {
       test('leaves args without --web-headless untouched', () {
         final result = commandRunner.testNormalizeArgs([
