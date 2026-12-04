@@ -92,8 +92,6 @@ jobs:
           ANDROID_DEVICE_ID: ${{ matrix.device_id }}
           ANDROID_DEVICE_LOCALE: ${{ matrix.locale }}
         run: |
-          which -a gcloud
-          gcloud version
           set +e
           output="$(./run_android_devicerun 2>&1)"
           TESTS_EXIT_CODE=$?

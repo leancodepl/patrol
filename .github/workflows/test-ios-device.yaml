@@ -8,7 +8,7 @@ on:
 
 jobs:
   run_tests:
-    name: Flutter ${{ matrix.flutter-version }} on ${{ matrix.device_model }} ${{ matrix.os }} ${{ matrix.os_version }} on FTL
+    name: Flutter ${{ matrix.flutter-version }} on ${{ matrix.device_id }}
     runs-on: macos-latest
     timeout-minutes: 40
     outputs:
@@ -21,11 +21,10 @@ jobs:
       matrix:
         flutter-version: ['3.44.x']
         flutter-channel: ['stable']
-        # iphone14pro/16.6 was retired on Firebase Test Lab ("Test failed to run"),
-        # so we run on a currently supported device/OS instead.
-        device_model: ['iphone16pro']
-        os_version: ['18.3']
         os: [iOS]
+        include:
+          - device_id: 'iphone16pro-18-3'
+            os_version: '18.3'
 
     defaults:
       run:
@@ -63,12 +62,18 @@ jobs:
         run: bundle exec fastlane ios certificates
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v1
+        uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY_JSON }}
 
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v1
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: alpha
+
+      # setup-gcloud's version list stops at 591; device-run needs 594+
+      - name: Update Cloud SDK
+        run: gcloud components update --quiet
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -98,64 +103,47 @@ jobs:
         run: |
           patrol build ios --tags='ios && physical_device' --exclude=patrol_test/web/,patrol_test/volume_test.dart,patrol_test/overflow_test.dart,patrol_test/permissions/clear_permissions_test.dart,patrol_test/permissions/deny_many_permissions_test.dart,patrol_test/permissions/deny_many_permissions_twice_test.dart --dart-define-from-file=defines_1.json --dart-define-from-file=defines_2.json --dart-define-from-file=defines_3.env --release --verbose --clear-permissions
 
-      - name: Upload APKs to Firebase Test Lab and wait for tests to finish
+      - name: Run tests on Developer Device Platform
         id: tests_step
         env:
-          IOS_DEVICE_MODEL: ${{ matrix.device_model }}
-          IOS_DEVICE_VERSION: ${{ matrix.os_version }}
-          PULL_IOS_ARTIFACTS: 1
+          IOS_DEVICE_ID: ${{ matrix.device_id }}
         run: |
           set +e
-          output="$(./run_ios_testlab 2>&1)"
+          output="$(./run_ios_devicerun 2>&1)"
           TESTS_EXIT_CODE=$?
           set -e
 
           echo "$output"
 
-          # Extract the last link using grep, tail, and sed, and write it to Github Summmary
-          link="$(echo "$output" | grep -o 'https://[^ ]*' | tail -1 | sed 's/\[//;s/\]//')"
-          echo "[Test details on Firebase Test Lab]($link) (LeanCode members only)" >> "$GITHUB_STEP_SUMMARY"
+          # DDP has no results page yet; link the session folder in the bucket
+          link="$(echo "$output" | grep -o 'https://console.cloud.google.com/storage/browser/[^] ]*' | head -1)"
+          echo "[Test results on Developer Device Platform]($link) (LeanCode members only)" >> "$GITHUB_STEP_SUMMARY"
 
           echo "URL_TO_DETAILS=$link" >> "$GITHUB_OUTPUT"
           echo "TESTS_EXIT_CODE=$TESTS_EXIT_CODE" >> "$GITHUB_OUTPUT"
           exit $TESTS_EXIT_CODE
 
-      # Patrol screenshots (failure + on-demand) that run_ios_testlab pulled
-      # from the .xcresult in the FTL result bundle. Run even when tests fail,
-      # so failure screenshots are always collected.
-      - name: Upload Patrol screenshots to artifacts
-        id: upload_screenshots
-        if: ${{ (failure() || success()) && contains(fromJson('["success", "failure"]'), steps.tests_step.conclusion) }}
+      # DDP returns no .xcresult (so no Patrol screenshots), but records a video
+      # of each failed test; run_ios_devicerun downloads them to ios_videos/.
+      - name: Upload videos of failed tests to artifacts
+        id: upload_videos
+        if: ${{ failure() && steps.tests_step.conclusion == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: iOS Patrol screenshots from ${{ matrix.device_model }}
-          path: dev/e2e_app/ios_screenshots/
-          if-no-files-found: warn
+          name: iOS failure videos from ${{ matrix.device_id }}
+          path: dev/e2e_app/ios_videos/
+          if-no-files-found: ignore
 
-      # GitHub can't preview artifact zips, and its Summary won't render our
-      # screenshots inline (they aren't public and data: URIs / signed <img> URLs
-      # are stripped by the sanitizer), so list them and link the downloadable
-      # artifact.
-      - name: List screenshots in job summary
-        if: ${{ (failure() || success()) && contains(fromJson('["success", "failure"]'), steps.tests_step.conclusion) }}
-        working-directory: dev/e2e_app
+      - name: List videos in job summary
+        if: ${{ failure() && steps.upload_videos.outputs.artifact-url != '' }}
         run: |
-          shots_dir="ios_screenshots"
-          echo "### 📸 Patrol screenshots (${{ matrix.device_model }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 🎥 Videos of failed tests (${{ matrix.device_id }})" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          if [ -d "$shots_dir" ] && [ -n "$(ls -A "$shots_dir" 2>/dev/null)" ]; then
-            for png in "$shots_dir"/*.png; do
-              [ -e "$png" ] || continue
-              echo "- \`$(basename "$png")\`" >> "$GITHUB_STEP_SUMMARY"
-            done
-            if [ -n "${{ steps.upload_screenshots.outputs.artifact-url }}" ]; then
-              echo "" >> "$GITHUB_STEP_SUMMARY"
-              echo "[⬇️ Download screenshots](${{ steps.upload_screenshots.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          else
-            echo "_No Patrol screenshots were captured._" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          for video in ios_videos/*.mp4; do
+            echo "- \`$(basename "$video")\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "[⬇️ Download videos](${{ steps.upload_videos.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
 
   call_send_slack_message:
     name: Notify on Slack

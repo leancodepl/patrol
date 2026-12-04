@@ -94,8 +94,6 @@ jobs:
         env:
           ANDROID_DEVICE_ID: ${{ matrix.device_id }}
         run: |
-          which -a gcloud
-          gcloud version
           set +e
           output="$(./run_android_devicerun 2>&1)"
           TESTS_EXIT_CODE=$?
