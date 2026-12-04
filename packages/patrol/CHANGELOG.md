@@ -1,3 +1,8 @@
+## Unreleased
+
+- List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
+  web. (#TBD)
+
 ## 5.0.0-dev.2
 
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
