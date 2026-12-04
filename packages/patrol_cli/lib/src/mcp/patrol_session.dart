@@ -879,7 +879,8 @@ final class PatrolSession {
       return 'The session ended while restarting "$testFile".';
     }
     if (failure != null) {
-      return 'Hot restart of "$testFile" failed.\n$failure';
+      return 'Hot restart of "$testFile" failed; the session still runs the '
+          'previous program. Fix the file and call run again.\n$failure';
     }
     _beginRun();
     return null;

@@ -1166,7 +1166,8 @@ packages:
   });
 
   test('refuses a hot restart while attach cannot act on it', () async {
-    // hotRestartReady never completes: `flutter attach` would discard the 'R'.
+    // hotRestartReady never completes: `flutter attach` would discard the
+    // restart.
     final fake = FakeDevelop();
     final session = sessionWith(fake);
     await startSession(session, 'app_test.dart');
@@ -1183,7 +1184,7 @@ packages:
       result.status.warning,
       contains('did not become ready for hot restart'),
     );
-    expect(fake.stdinChars, isNot(contains('R')));
+    expect(fake.restartCurrentCalls, 0);
   });
 
   test('refuses a hot restart at once, with why attach died', () async {
@@ -1208,7 +1209,7 @@ packages:
     expect(result.status.warning, contains('exited with code 64'));
     expect(result.status.warning, contains('--flavor'));
     expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
-    expect(fake.stdinChars, isNot(contains('R')));
+    expect(fake.restartCurrentCalls, 0);
     await session.quit();
   });
 
@@ -1244,6 +1245,7 @@ packages:
 
       expect(result.started, isFalse);
       expect(result.status.warning, contains("Expected ';' after this."));
+      expect(result.status.warning, contains('call run again'));
       expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
       expect(result.status.isDevelopRunning, isTrue);
     },
