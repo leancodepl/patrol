@@ -13,6 +13,8 @@
 - Fix Ctrl+C during a web `patrol test` being ignored until the web app finished building, after
   which the run hung. It now stops the Flutter web server and exits at any phase of the run. (#3339)
 - Report a dead `flutter attach` or `flutter logs` in `patrol develop`. (#3234)
+- `patrol test` and `patrol develop` now keep the log of their last run in `build/patrol.log`,
+  including the details that only `--verbose` prints, and a failed run points to it. (#2309)
 
 ## 4.10.0
 
