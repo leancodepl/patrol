@@ -99,6 +99,9 @@ gcloud alpha device-run sessions submit xctest \
 - Results land in the same bucket layout as on Android (see below), with
   `system.log` instead of `logcat.txt`.
 
+Patrol example app's [run_ios_devicerun script][example_ios_script] zips the
+build, submits it, and downloads the videos of failed tests.
+
 ## Results
 
 DDP has no results view in the Google Cloud console yet. Results are files in a
@@ -166,5 +169,6 @@ Test Lab doesn't carry over as is. Coverage on DDP hasn't been verified yet.
 [gcloud]: https://cloud.google.com/sdk/gcloud/reference/beta/device-run/sessions/submit/instrumentation
 [native setup]: /documentation
 [example_android_script]: https://github.com/leancodepl/patrol/blob/master/dev/e2e_app/run_android_devicerun
+[example_ios_script]: https://github.com/leancodepl/patrol/blob/master/dev/e2e_app/run_ios_devicerun
 [flag_translation]: https://docs.cloud.google.com/developer-device-platform/device-run/migrate/flag-command-translation
 [dart code coverage]: /documentation/integrations/firebase-test-lab#dart-code-coverage-android
