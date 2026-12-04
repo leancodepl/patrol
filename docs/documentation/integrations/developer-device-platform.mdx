@@ -83,10 +83,17 @@ Submit the archive:
 gcloud alpha device-run sessions submit xctest \
   --device=iphone16pro-18-3 \
   --test=build/ios_integ/Build/Products/ios_tests.zip \
-  --xctest-timeout=30m
+  --xctest-timeout=30m \
+  --video=on-failure
 ```
 
 - `--xctest-timeout` defaults to 5 minutes, at most 1 hour.
+- `--video=on-failure` keeps a video of each failed test at
+  `job-000/execution-000/testcases/<class>/<method>/video.mp4`. It needs iOS 17
+  or later.
+- DDP doesn't upload the `.xcresult` bundle, so Patrol's failure screenshots
+  aren't available on iOS. The video and the Dart error in `junit.xml` show what
+  failed.
 - Unlike on Firebase Test Lab, you don't have to rename the `.xctestrun` file to
   match the iOS version of the device.
 - Results land in the same bucket layout as on Android (see below), with
