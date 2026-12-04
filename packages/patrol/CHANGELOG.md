@@ -4,7 +4,7 @@
   test file. (#3451)
 - `patrol develop` reports a test as failed when flutter_test fails it on an error the test body
   did not throw, such as one from a timer or an unawaited future. The body carries on after such
-  an error, and its end used to report the run as completed.
+  an error, and its end used to report the run as completed. (#3493)
 
 ## 5.0.0-dev.2
 
