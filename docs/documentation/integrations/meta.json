@@ -2,6 +2,7 @@
   "title": "Integrations",
   "pages": [
     "firebase-test-lab",
+    "developer-device-platform",
     "emulator-wtf",
     "marathon",
     "allure",
