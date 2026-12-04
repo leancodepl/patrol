@@ -55,18 +55,43 @@ void patrolTearDown(dynamic Function() body) {
   if (constants.testDiscoveryEnabled) {
     return;
   }
+  if (constants.hotRestartEnabled) {
+    _developTearDown(body);
+    return;
+  }
   tearDown(() async {
-    if (constants.hotRestartEnabled) {
-      await body();
-      return;
-    }
-
     final currentTest = global_state.currentTestFullName;
 
     final requestedToExecute = await PatrolBinding.instance.patrolAppService
         .waitForExecutionRequest(currentTest);
 
     if (requestedToExecute) {
+      await body();
+    }
+  });
+}
+
+/// The [patrolTearDown] bodies that apply to the current test in develop mode,
+/// outermost group first.
+///
+/// The last test in develop mode never returns from its body, so `tearDown`
+/// never starts for it, and [patrolTest] runs these itself before it waits.
+final _pendingDevelopTearDowns = <Future<void> Function()>[];
+
+void _developTearDown(dynamic Function() body) {
+  var ran = false;
+  Future<void> run() async {
+    ran = true;
+    await body();
+  }
+
+  setUp(() {
+    ran = false;
+    _pendingDevelopTearDowns.add(run);
+  });
+  tearDown(() async {
+    _pendingDevelopTearDowns.remove(run);
+    if (!ran) {
       await body();
     }
   });
@@ -245,6 +270,25 @@ void patrolTest(
 
       if (constants.hotRestartEnabled &&
           global_state.isCurrentTestLastInGroup) {
+        try {
+          for (final runTearDown
+              in _pendingDevelopTearDowns.reversed.toList()) {
+            await runTearDown();
+          }
+        } catch (err) {
+          patrolLog.log(
+            TestEntry(
+              name: global_state.currentTestFullName,
+              status: TestEntryStatus.failure,
+              error: err.toString(),
+            ),
+          );
+          global_state.markCurrentTestFailureReported();
+          rethrow;
+        }
+        await widgetTester.pump();
+        reportDevelopException();
+
         // A failing test does not get here.
         logDevelopRunEnd(patrolLog);
         // Wait indefinitely in develop mode after the last test. The app stays
