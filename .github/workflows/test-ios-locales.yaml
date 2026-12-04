@@ -2,7 +2,7 @@ name: test locales on ios device
 
 on:
   workflow_dispatch:
-  # TODO: Locales does not work on FTL physical devices, so we need to disable this for now
+  # TODO: Locales did not work on FTL physical devices; not verified on DDP yet
   # pull_request:
   #   paths:
   #     - 'packages/patrol/**'
@@ -21,7 +21,7 @@ on:
 
 jobs:
   run_tests:
-    name: Flutter ${{ matrix.flutter-version }} on ${{ matrix.device_model }} ${{ matrix.os }} ${{ matrix.os_version }} on FTL
+    name: Flutter ${{ matrix.flutter-version }} on ${{ matrix.device_id }} (${{ matrix.locale }})
     runs-on: macos-latest
     timeout-minutes: 40
     outputs:
@@ -34,10 +34,12 @@ jobs:
       matrix:
         flutter-version: ['3.44.x']
         flutter-channel: ['stable']
-        device_model: ['iphone16pro']
-        locale: ['en', 'fr', 'de_DE', 'pl', 'ja']
-        os_version: ['18.3']
+        # DDP takes language-region locales
+        locale: ['en-US', 'fr-FR', 'de-DE', 'pl-PL', 'ja-JP']
         os: [iOS]
+        include:
+          - device_id: 'iphone16pro-18-3'
+            os_version: '18.3'
 
 
     defaults:
@@ -76,12 +78,18 @@ jobs:
         run: bundle exec fastlane ios certificates
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v1
+        uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY_JSON }}
 
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v1
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: alpha
+
+      # setup-gcloud's version list stops at 591; device-run needs 594+
+      - name: Update Cloud SDK
+        run: gcloud components update --quiet
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -105,23 +113,22 @@ jobs:
       - name: Build tests
         run: patrol build ios --tags locale_testing_ios --exclude patrol_test/web_example_test.dart --release --verbose
 
-      - name: Upload APKs to Firebase Test Lab and wait for tests to finish
+      - name: Run tests on Developer Device Platform
         id: tests_step
         env:
-          IOS_DEVICE_MODEL: ${{ matrix.device_model }}
-          IOS_DEVICE_VERSION: ${{ matrix.os_version }}
+          IOS_DEVICE_ID: ${{ matrix.device_id }}
           IOS_DEVICE_LOCALE: ${{ matrix.locale }}
         run: |
           set +e
-          output="$(./run_ios_testlab 2>&1)"
+          output="$(./run_ios_devicerun 2>&1)"
           TESTS_EXIT_CODE=$?
           set -e
 
           echo "$output"
 
-          # Extract the last link using grep, tail, and sed, and write it to Github Summmary
-          link="$(echo "$output" | grep -o 'https://[^ ]*' | tail -1 | sed 's/\[//;s/\]//')"
-          echo "[Test details on Firebase Test Lab]($link) (LeanCode members only)" >> "$GITHUB_STEP_SUMMARY"
+          # DDP has no results page yet; link the session folder in the bucket
+          link="$(echo "$output" | grep -o 'https://console.cloud.google.com/storage/browser/[^] ]*' | head -1)"
+          echo "[Test results on Developer Device Platform]($link) (LeanCode members only)" >> "$GITHUB_STEP_SUMMARY"
 
           echo "URL_TO_DETAILS=$link" >> "$GITHUB_OUTPUT"
           echo "TESTS_EXIT_CODE=$TESTS_EXIT_CODE" >> "$GITHUB_OUTPUT"
