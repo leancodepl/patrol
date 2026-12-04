@@ -9,6 +9,7 @@ set -euo pipefail
 #   see `gcloud beta device-run devices list`)
 #
 # Extra arguments are passed to gcloud (for example: --project, --labels).
+# Exits with 1 unless the session passes (gcloud itself exits with 0 on failed tests).
 
 APP_APK="build/app/outputs/apk/debug/app-debug.apk"
 TEST_APK="build/patrolTest/outputs/apk/debug/patrolTest-debug.apk"
@@ -20,6 +21,9 @@ for apk in "$APP_APK" "$TEST_APK"; do
     fi
 done
 
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
 gcloud beta device-run sessions submit instrumentation \
 	--device="$ANDROID_DEVICE_ID" \
 	--target-app="$APP_APK" \
@@ -29,4 +33,9 @@ gcloud beta device-run sessions submit instrumentation \
 	--orientation=portrait \
 	--video=on-failure \
 	--paths-to-pull=/sdcard/Download/screenshots \
-	"$@"
+	"$@" 2>&1 | tee "$log"
+
+if ! grep -q 'finished with result \[PASSED\]' "$log"; then
+    echo "The session didn't pass." >&2
+    exit 1
+fi

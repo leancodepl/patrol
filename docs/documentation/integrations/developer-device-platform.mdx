@@ -49,6 +49,9 @@ gcloud beta device-run sessions submit instrumentation \
 - `--instrumentation-timeout` covers the whole run and defaults to 5 minutes.
 - The command waits until the session finishes. Add `--async` to return right
   away.
+- The command exits with 0 even when tests fail. In CI, check the result it
+  prints (`finished with result [PASSED]`) or
+  `sessions describe <session-id> --full --format='value(sessionReport.result.resultType)'`.
 
 It's convenient to create a shell script to avoid typing that long command every
 time. You might want to take a look at Patrol example app's
@@ -87,7 +90,9 @@ runs, add:
   --video=on-failure
 ```
 
-Both land in the session folder in the bucket.
+Both land in `job-000/execution-000/` of the session folder: the video as
+`video.mov` or `video-1.webm`, the screenshots under
+`artifacts/sdcard/Download/screenshots/<class>/<method>/<timestamp>_failure.png`.
 
 ## Location
 
