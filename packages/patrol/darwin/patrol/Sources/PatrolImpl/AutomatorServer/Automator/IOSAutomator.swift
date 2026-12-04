@@ -1172,14 +1172,20 @@
     // iOS 26 Settings doesn't load rows below the fold, so scroll until the row is tappable.
     private func scrollToSettingsRow(_ label: String) throws -> XCUIElement {
       let element = self.preferences.descendants(matching: .any)[label].firstMatch
+      // Drag over the list's cells: full width on iPhone, the sidebar on iPad.
+      let firstCell = self.preferences.cells.firstMatch
+      let window = self.preferences.frame
+      let dx =
+        firstCell.waitForExistence(timeout: 2) && window.width > 0
+        ? (firstCell.frame.midX - window.minX) / window.width : 0.5
       let maxSwipes = 6
       for attempt in 0...maxSwipes {
         if element.waitForExistence(timeout: attempt == 0 ? 2 : 1) && element.isHittable {
           return element
         }
         if attempt < maxSwipes {
-          let start = self.preferences.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-          let end = self.preferences.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+          let start = self.preferences.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.8))
+          let end = self.preferences.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.4))
           start.press(forDuration: 0.1, thenDragTo: end)
         }
       }
