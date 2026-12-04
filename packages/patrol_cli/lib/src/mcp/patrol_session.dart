@@ -878,12 +878,19 @@ final class PatrolSession {
     if (!identical(_liveSession, live) || !_isRunning) {
       return 'The session ended while restarting "$testFile".';
     }
-    if (failure != null) {
-      return 'Hot restart of "$testFile" failed; the session still runs the '
-          'previous program. Fix the file and call run again.\n$failure';
+    if (failure == null) {
+      _beginRun();
+      return null;
     }
-    _beginRun();
-    return null;
+    return switch (failure) {
+      RestartFailure(kind: RestartFailureKind.rejected, :final message) =>
+        'Hot restart of "$testFile" failed; the session still runs the '
+            'previous program. Fix the file and call run again.\n$message',
+      RestartFailure(kind: RestartFailureKind.timedOut, :final message) =>
+        '$message The restart may still be running: check status, or quit '
+            'and run again.',
+      RestartFailure(kind: RestartFailureKind.busy, :final message) => message,
+    };
   }
 
   /// Hot-restarts the running session into another test file of its project,

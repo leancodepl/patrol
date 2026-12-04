@@ -942,11 +942,24 @@ void main() {
         await _waitFor(() => restartFailed != null);
         restartFailed!("a_test.dart:3:1: Error: Expected ';' after this.");
 
+        final failure = await restarted;
         expect(
-          await restarted,
+          failure?.message,
           "a_test.dart:3:1: Error: Expected ';' after this.",
         );
+        expect(failure?.kind, RestartFailureKind.rejected);
         expect(bundle.readAsStringSync(), previous);
+      });
+
+      test('restartCurrent reports a restart that outlives its wait as timed '
+          'out', () async {
+        final service = await startSession();
+
+        final failure = await service.restartCurrent(
+          timeout: const Duration(milliseconds: 50),
+        );
+
+        expect(failure?.kind, RestartFailureKind.timedOut);
       });
 
       test('restartCurrent returns null once the restart completes', () async {

@@ -72,6 +72,27 @@ bool shouldAttachUsingUrl(Device device) => switch (device.targetPlatform) {
 ///
 /// This service contains the core logic previously in [DevelopCommand.run()],
 /// extracted so it can be called from both the CLI and the MCP server.
+
+/// How a hot restart that did not complete ended.
+enum RestartFailureKind {
+  /// The program did not compile, or the restart was refused.
+  rejected,
+
+  /// The wait ended while the restart was still running.
+  timedOut,
+
+  /// Another restart was still running, so this one was not started.
+  busy,
+}
+
+/// Why a hot restart did not complete.
+class RestartFailure {
+  const RestartFailure(this.message, {required this.kind});
+
+  final String message;
+  final RestartFailureKind kind;
+}
+
 class DevelopService {
   DevelopService({
     required this._deviceFinder,
@@ -269,7 +290,7 @@ class DevelopService {
     if (reattach) {
       _attachDartDefines = newDartDefines;
     }
-    final failure = await _restartWithOutcome(
+    final failure = (await _restartWithOutcome(
       target,
       timeout: timeout,
       start: (onCompleted, onFailed) {
@@ -292,7 +313,7 @@ class DevelopService {
           _hotRestart(onCompleted: onCompleted, onFailed: onFailed);
         }
       },
-    );
+    ))?.message;
 
     if (failure == null) {
       _currentTestFile = testFile;
@@ -312,13 +333,16 @@ class DevelopService {
   /// Returns null once the app restarted. Otherwise returns why it did not,
   /// with the compiler output when the program does not compile. A restart
   /// that is still running refuses another one.
-  Future<String?> restartCurrent({
+  Future<RestartFailure?> restartCurrent({
     Duration timeout = const Duration(minutes: 2),
   }) {
     if (_switchingTo case final other?) {
       return Future.value(
-        'The hot restart into $other is still running. Wait for it to end, '
-        'then run again.',
+        RestartFailure(
+          'The hot restart into $other is still running. Wait for it to end, '
+          'then run again.',
+          kind: RestartFailureKind.busy,
+        ),
       );
     }
     return _restartWithOutcome(
@@ -349,7 +373,7 @@ class DevelopService {
   /// Runs the hot restart [start] begins and waits for its outcome: null once
   /// it completed, otherwise why it did not. Log entries are held back until
   /// then, since they belong to the program being replaced.
-  Future<String?> _restartWithOutcome(
+  Future<RestartFailure?> _restartWithOutcome(
     String target, {
     required Duration timeout,
     required void Function(
@@ -359,7 +383,7 @@ class DevelopService {
     start,
   }) async {
     final isWeb = _device?.targetPlatform == TargetPlatform.web;
-    final outcome = Completer<String?>();
+    final outcome = Completer<RestartFailure?>();
     void onCompleted() {
       if (!outcome.isCompleted) {
         outcome.complete(null);
@@ -369,10 +393,13 @@ class DevelopService {
     void onFailed(String compilerOutput) {
       if (!outcome.isCompleted) {
         outcome.complete(
-          compilerOutput.isEmpty
-              ? '${isWeb ? 'flutter run' : 'flutter attach'} rejected the hot '
-                    'restart.'
-              : compilerOutput,
+          RestartFailure(
+            compilerOutput.isEmpty
+                ? '${isWeb ? 'flutter run' : 'flutter attach'} rejected the '
+                      'hot restart.'
+                : compilerOutput,
+            kind: RestartFailureKind.rejected,
+          ),
         );
       }
     }
@@ -383,8 +410,11 @@ class DevelopService {
       start(onCompleted, onFailed);
       return await outcome.future.timeout(timeout);
     } on TimeoutException {
-      return 'The hot restart into $target did not finish within '
-          '${timeout.inSeconds}s.';
+      return RestartFailure(
+        'The hot restart into $target did not finish within '
+        '${timeout.inSeconds}s.',
+        kind: RestartFailureKind.timedOut,
+      );
     } finally {
       _acceptLogEntries = true;
       _switchingTo = null;

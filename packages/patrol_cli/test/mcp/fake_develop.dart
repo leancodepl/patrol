@@ -74,7 +74,7 @@ class FakeDevelop {
 
   /// What a hot restart of the running test answers: null once it restarted,
   /// otherwise why it did not.
-  Future<String?> Function() restartCurrent = () async => null;
+  Future<RestartFailure?> Function() restartCurrent = () async => null;
 
   /// How many times the running test was hot restarted.
   int restartCurrentCalls = 0;

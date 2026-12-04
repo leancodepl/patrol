@@ -1213,6 +1213,25 @@ packages:
     await session.quit();
   });
 
+  test('says a timed out restart of the running test may still run', () async {
+    final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+      ..restartCurrent = () async => const RestartFailure(
+        'The hot restart into app_test.dart did not finish within 120s.',
+        kind: RestartFailureKind.timedOut,
+      );
+    final session = sessionWith(fake);
+    await startSession(session, 'app_test.dart');
+
+    final result = await session.startAndWait(
+      'app_test.dart',
+      timeout: const Duration(minutes: 1),
+    );
+
+    expect(result.started, isFalse);
+    expect(result.status.warning, contains('may still be running'));
+    expect(result.status.warning, isNot(contains('Fix the file')));
+  });
+
   test('hot restarts the running test once attach is ready', () async {
     final fake = FakeDevelop(hotRestartReady: Future<void>.value());
     final session = sessionWith(fake);
@@ -1232,8 +1251,10 @@ packages:
     'fails a run of the running test at once when it does not compile',
     () async {
       final fake = FakeDevelop(hotRestartReady: Future<void>.value())
-        ..restartCurrent = () async =>
-            "app_test.dart:3:1: Error: Expected ';' after this.";
+        ..restartCurrent = () async => const RestartFailure(
+          "app_test.dart:3:1: Error: Expected ';' after this.",
+          kind: RestartFailureKind.rejected,
+        );
       final session = sessionWith(fake);
       await startSession(session, 'app_test.dart');
 
