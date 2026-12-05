@@ -50,6 +50,14 @@ Or alternatively:
 patrol test --targets patrol_test/login_test.dart,patrol_test/app_test.dart
 ```
 
+In a terminal, `--target` without a value opens a tree of the test files to
+choose from: Space marks a file or every file in a directory, and Enter runs the
+marked files.
+
+```
+patrol test -t
+```
+
 Test files must end with `_test.dart`. Otherwise the file is not considered a
 test and is not run.
 
