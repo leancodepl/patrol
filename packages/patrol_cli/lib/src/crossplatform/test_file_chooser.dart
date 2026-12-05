@@ -29,16 +29,32 @@ class TestSwitcher {
 /// the arrow keys. Elsewhere it prints them numbered and switches to the one
 /// whose number the user types before Enter; any other key cancels.
 class TestFileChooser {
-  TestFileChooser(this._logger, {bool? interactive})
-    : _interactive = interactive ?? _hasInteractiveTerminal;
+  TestFileChooser(
+    this._logger, {
+    bool? interactive,
+    TerminalSize Function()? terminalSize,
+  }) : _interactive = interactive ?? _hasInteractiveTerminal,
+       _terminalSize = terminalSize ?? _stdoutSize;
 
   static bool get _hasInteractiveTerminal =>
       io.stdin.hasTerminal &&
       io.stdout.hasTerminal &&
       io.stdout.supportsAnsiEscapes;
 
+  static TerminalSize _stdoutSize() {
+    try {
+      return (
+        lines: io.stdout.terminalLines,
+        columns: io.stdout.terminalColumns,
+      );
+    } on io.StdoutException {
+      return (lines: 24, columns: 80);
+    }
+  }
+
   final Logger _logger;
   final bool _interactive;
+  final TerminalSize Function() _terminalSize;
 
   TestSwitcher? _switcher;
   TestTree? _tree;
@@ -141,7 +157,14 @@ class TestFileChooser {
   }
 
   void _draw() {
-    final lines = _tree!.render(height: _height);
+    final size = _terminalSize();
+    // The redraw reaches only lines still on screen, and the cursor waits on
+    // the line below the tree. Some terminals wrap a line that fills the last
+    // column.
+    final lines = _tree!.render(
+      height: size.lines - 1,
+      width: size.columns - 1,
+    );
     final out = StringBuffer();
     if (_drawnLines == 0) {
       out.write(_hideCursor);
@@ -170,19 +193,11 @@ class TestFileChooser {
     _switcher = null;
   }
 
-  /// The terminal's lines but the one the cursor stays on below the tree. A
-  /// tree taller than that scrolls its top out of reach of the redraw.
-  int get _height {
-    try {
-      return max(9, io.stdout.terminalLines - 1);
-    } on io.StdoutException {
-      return 24;
-    }
-  }
-
   static const _hideCursor = '\x1b[?25l';
   static const _showCursor = '\x1b[?25h';
 }
+
+typedef TerminalSize = ({int lines, int columns});
 
 /// A key the test tree reacts to.
 enum TreeKey {
@@ -387,15 +402,22 @@ class TestTree {
     return TreeOutcome.redraw;
   }
 
-  /// The tree as at most [height] terminal lines: a title, the rows around
-  /// the cursor, and the keys.
-  List<String> render({required int height}) {
+  /// The tree as at most [height] terminal lines of at most [width]
+  /// characters: a title, the rows around the cursor, and the keys. Lines
+  /// that do not fit go first, the cursor row last.
+  List<String> render({required int height, int? width}) {
     final rows = _rows;
-    // The title and the keys take two lines, and rows cut off above or below
-    // take one more each.
-    final maxRows = rows.length <= height - 2
+    final maxHeight = max(1, height);
+    final fits = rows.length + 2 <= maxHeight;
+    final showTitle = maxHeight >= 2;
+    final showKeys = maxHeight >= 3;
+    final showMore = !fits && maxHeight >= 5;
+    final maxRows = fits
         ? rows.length
-        : max(1, height - 4);
+        : maxHeight -
+              (showTitle ? 1 : 0) -
+              (showKeys ? 1 : 0) -
+              (showMore ? 2 : 0);
     if (_cursor < _scroll) {
       _scroll = _cursor;
     } else if (_cursor >= _scroll + maxRows) {
@@ -404,16 +426,51 @@ class TestTree {
     _scroll = max(0, min(_scroll, rows.length - maxRows));
     final visible = rows.skip(_scroll).take(maxRows);
 
-    return [
-      styleBold.wrap(
-        _root.path.isEmpty ? 'Switch test file' : '${_root.path}/',
-      )!,
-      if (_scroll > 0) darkGray.wrap('  ↑ $_scroll more')!,
+    final lines = [
+      if (showTitle)
+        styleBold.wrap(
+          _root.path.isEmpty ? 'Switch test file' : '${_root.path}/',
+        )!,
+      if (showMore && _scroll > 0) darkGray.wrap('  ↑ $_scroll more')!,
       for (final (i, row) in visible.indexed) _renderRow(row, _scroll + i),
-      if (_scroll + maxRows < rows.length)
+      if (showMore && _scroll + maxRows < rows.length)
         darkGray.wrap('  ↓ ${rows.length - _scroll - maxRows} more')!,
-      darkGray.wrap('↑↓ move  ←→ fold  Enter run  Esc cancel')!,
+      if (showKeys) darkGray.wrap('↑↓ move  ←→ fold  Enter run  Esc cancel')!,
     ];
+    if (width == null) {
+      return lines;
+    }
+    return [for (final line in lines) _truncate(line, max(1, width))];
+  }
+
+  static final _escape = RegExp('\x1b\\[[0-9;?]*[A-Za-z]');
+
+  /// [line] cut to [width] characters, not counting ANSI escapes. A cut line
+  /// ends with `…` and resets the style it may have cut off.
+  static String _truncate(String line, int width) {
+    final visible = line.replaceAll(_escape, '').runes.length;
+    if (visible <= width) {
+      return line;
+    }
+    final out = StringBuffer();
+    var styled = false;
+    var kept = 0;
+    var i = 0;
+    while (i < line.length && kept < width - 1) {
+      if (_escape.matchAsPrefix(line, i) case final escape?) {
+        out.write(escape[0]);
+        styled = true;
+        i = escape.end;
+        continue;
+      }
+      final unit = line.codeUnitAt(i);
+      final length = unit >= 0xd800 && unit < 0xdc00 ? 2 : 1;
+      out.write(line.substring(i, min(line.length, i + length)));
+      i += length;
+      kept++;
+    }
+    out.write(styled ? '…\x1b[0m' : '…');
+    return out.toString();
   }
 
   String _renderRow(_Row row, int index) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:mason_logger/mason_logger.dart' show overrideAnsiOutput;
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/crossplatform/test_file_chooser.dart';
 import 'package:test/test.dart';
@@ -145,6 +146,49 @@ void main() {
       expect(TestTree(_testFiles).render(height: 24), hasLength(5));
     });
 
+    test('keeps the cursor row in a terminal of any height', () {
+      final manyFiles = [
+        for (var i = 0; i < 30; i++) 'patrol_test/t${i}_test.dart',
+      ];
+      final trees = [
+        for (final current in ['t0', 't15', 't29'])
+          () =>
+              TestTree(manyFiles, current: 'patrol_test/${current}_test.dart'),
+        () => TestTree(_testFiles),
+      ];
+
+      for (final tree in trees) {
+        for (var height = 1; height <= 8; height++) {
+          final lines = _plain(tree().render(height: height));
+          expect(lines.length, lessThanOrEqualTo(height), reason: '$height');
+          expect(
+            lines.where((line) => line.startsWith('❯')),
+            hasLength(1),
+            reason: '$height',
+          );
+        }
+      }
+    });
+
+    test('cuts lines to the width and resets their style', () {
+      overrideAnsiOutput(true, () {
+        final longTest = 'patrol_test/${'very_' * 10}long_test.dart';
+        final tree = TestTree([
+          longTest,
+          'patrol_test/short_test.dart',
+        ], current: longTest);
+        final lines = tree.render(height: 20, width: 24);
+
+        expect(_plain(lines), [
+          'patrol_test/',
+          '    short_test.dart',
+          '❯   very_very_very_very…',
+          '↑↓ move  ←→ fold  Enter…',
+        ]);
+        expect(lines[2], endsWith('…\x1b[0m'));
+      });
+    });
+
     test('cancels with Esc', () {
       expect(TestTree(_testFiles).onKey(TreeKey.cancel), TreeOutcome.cancelled);
     });
@@ -218,6 +262,47 @@ void main() {
 
       expect(written.first, contains('\x1b[?25l'));
       expect(written.last, contains('\x1b[?25h'));
+    });
+
+    test('draws every frame within a short terminal', () async {
+      final logger = MockLogger();
+      final written = <String>[];
+      when(() => logger.write(any<String>())).thenAnswer((invocation) {
+        written.add(invocation.positionalArguments.first as String);
+      });
+      final manyFiles = [
+        for (var i = 0; i < 30; i++) 'patrol_test/t${i}_test.dart',
+      ];
+      final chooser =
+          TestFileChooser(
+            logger,
+            interactive: true,
+            terminalSize: () => (lines: 6, columns: 20),
+          )..offer(
+            TestSwitcher(
+              listTests: () => manyFiles,
+              switchTo: (_) async => null,
+            ),
+          );
+      for (var i = 0; i < 10; i++) {
+        await chooser.onKeys('\x1b[B'.codeUnits);
+      }
+
+      expect(written, hasLength(11));
+      final start = RegExp('^(?:\x1b\\[\\?25l|\x1b\\[(\\d+)A\r\x1b\\[J)');
+      var drawnLines = 0;
+      for (final frame in written) {
+        final match = start.matchAsPrefix(frame)!;
+        expect(int.tryParse(match[1] ?? '') ?? 0, drawnLines);
+        final lines = _plain(
+          frame.substring(match.end).split('\n')..removeLast(),
+        );
+        expect(lines.length, lessThanOrEqualTo(5));
+        for (final line in lines) {
+          expect(line.runes.length, lessThanOrEqualTo(19), reason: line);
+        }
+        drawnLines = lines.length;
+      }
     });
 
     test('switches to the test file picked with the arrows', () async {
