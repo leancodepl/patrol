@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' as io;
 
 import 'package:dispose_scope/dispose_scope.dart';
 import 'package:mocktail/mocktail.dart';
@@ -24,6 +25,8 @@ void main() {
   late DisposeScope disposeScope;
   late TestTargetPicker picker;
   final modes = StdinModes(echoMode: true, lineMode: true);
+
+  setUpAll(() => registerFallbackValue(modes));
 
   setUp(() {
     stdinCancelled = false;
@@ -68,6 +71,27 @@ void main() {
     );
     expect(stdin.hasListener, isFalse);
     verifyNever(terminal.enableRawMode);
+  });
+
+  test('fails like without a terminal when raw mode is refused', () async {
+    when(
+      terminal.enableRawMode,
+    ).thenThrow(const io.StdinException('Error setting terminal line mode'));
+
+    await expectLater(
+      picker.pick(_testFiles),
+      throwsA(
+        isA<ToolExit>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('--target'), contains('terminal')),
+        ),
+      ),
+    );
+    expect(stdin.hasListener, isFalse);
+    verifyNever(() => logger.write(any<String>()));
+    verifyNever(() => terminal.restoreModes(any()));
+    await disposeScope.dispose();
   });
 
   test('returns the marked test files on Enter', () async {

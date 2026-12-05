@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' as io;
 
 import 'package:dispose_scope/dispose_scope.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
@@ -38,12 +39,7 @@ class TestTargetPicker {
   /// cancels, and a [ToolInterrupted] on Ctrl+C.
   Future<List<String>> pick(List<String> testFiles) async {
     if (!_terminal.isInteractive) {
-      throwToolExit(
-        '--target without a value lets you choose the test files in a '
-        'terminal, and stdin or stdout is not one. Pass the test files to '
-        '--target (-t patrol_test/app_test.dart), or run patrol test in a '
-        'terminal.',
-      );
+      _failWithoutTerminal();
     }
     if (testFiles.isEmpty) {
       throwToolExit('No test files to choose from.');
@@ -82,7 +78,16 @@ class TestTargetPicker {
       }
     }
 
-    final modes = _terminal.enableRawMode();
+    final StdinModes modes;
+    try {
+      modes = _terminal.enableRawMode();
+    } on io.StdinException catch (err, st) {
+      _logger
+        ..detail('Raw mode unavailable: $err')
+        ..detail('$st');
+      _picked = null;
+      _failWithoutTerminal();
+    }
     StreamSubscription<List<int>>? subscription;
     final List<String> files;
     try {
@@ -100,4 +105,11 @@ class TestTargetPicker {
     _logger.info('Test files to run: ${files.join(', ')}');
     return files;
   }
+
+  Never _failWithoutTerminal() => throwToolExit(
+    '--target without a value lets you choose the test files in a '
+    'terminal, and stdin or stdout is not one. Pass the test files to '
+    '--target (-t patrol_test/app_test.dart), or run patrol test in a '
+    'terminal.',
+  );
 }
