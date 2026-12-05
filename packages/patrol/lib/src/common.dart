@@ -310,7 +310,7 @@ void patrolTest(
           ..log(
             LogEntry(
               message:
-                  'All tests were executed. Press "r" to start again or "q" to quit',
+                  'All tests done. "r" rerun, "t" switch test file, "q" quit',
             ),
           )
           ..log(

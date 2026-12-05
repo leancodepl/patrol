@@ -215,6 +215,190 @@ void main() {
       },
     );
 
+    test('reattach replaces flutter attach with one that has the new '
+        'dart-defines, then hot restarts through it', () async {
+      var exits = 0;
+      final keys = StreamController<List<int>>();
+      final tool = FlutterTool(
+        logger: MockLogger(),
+        parentDisposeScope: DisposeScope(),
+        processManager: processManager,
+        platform: platform,
+        stdin: keys.stream,
+        onExit: () async => exits++,
+      );
+
+      final events = <String>[];
+      final firstExit = Completer<int>();
+      final first = MockProcess();
+      final firstStdout = StreamController<List<int>>();
+      // No real process has this PID, so killing its tree reaches nothing else.
+      when(() => first.pid).thenReturn(999999999);
+      when(() => first.stdout).thenAnswer((_) => firstStdout.stream);
+      when(() => first.stderr).thenAnswer((_) => const Stream.empty());
+      when(() => first.exitCode).thenAnswer((_) => firstExit.future);
+      when(first.kill).thenAnswer((_) {
+        events.add('kill first');
+        firstExit.complete(-15);
+        return true;
+      });
+
+      final second = MockProcess();
+      final secondStdin = _MockIOSink();
+      final secondStdout = StreamController<List<int>>();
+      when(() => second.stdout).thenAnswer((_) => secondStdout.stream);
+      when(() => second.stderr).thenAnswer((_) => const Stream.empty());
+      when(() => second.stdin).thenReturn(secondStdin);
+      when(() => secondStdin.add(any())).thenReturn(null);
+      when(() => second.exitCode).thenAnswer((_) => Completer<int>().future);
+
+      final started = <List<String>>[];
+      when(
+        () => processManager.start(
+          any(),
+          workingDirectory: any(named: 'workingDirectory'),
+        ),
+      ).thenAnswer((invocation) async {
+        final command = [
+          for (final part
+              in invocation.positionalArguments.first as List<Object>)
+            '$part',
+        ];
+        started.add(command);
+        events.add('start ${started.length}');
+        return started.length == 1 ? first : second;
+      });
+
+      final attach = tool.attach(
+        flutterCommand: flutterCommand,
+        deviceId: 'testDeviceId',
+        target: 'target',
+        appId: 'appId',
+        dartDefines: {'API_URL': 'one'},
+        openBrowser: false,
+      );
+      firstStdout.add(utf8.encode('Flutter run key commands.\n'));
+      await attach;
+
+      var completed = false;
+      final reattached = tool.reattach(
+        dartDefines: {'API_URL': 'two'},
+        onCompleted: () => completed = true,
+      );
+      await pumpEventQueue();
+      secondStdout.add(utf8.encode('Flutter run key commands.\n'));
+      await reattached;
+      secondStdout.add(utf8.encode('Restarted application in 969ms.\n'));
+      await pumpEventQueue();
+
+      expect(events, ['start 1', 'kill first', 'start 2']);
+      expect(
+        started.last,
+        containsAllInOrder(['--dart-define', 'API_URL=two']),
+      );
+      verify(() => secondStdin.add('R'.codeUnits)).called(1);
+      expect(completed, isTrue);
+      expect(exits, 0, reason: 'replacing flutter attach is not a quit');
+
+      // The replaced process's exit is reported once its stderr drains.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(tool.attachFailure, isNull);
+      tool.hotRestart();
+      verify(() => secondStdin.add('R'.codeUnits)).called(1);
+      await firstStdout.close();
+      await secondStdout.close();
+      await keys.close();
+    });
+
+    group('t', () {
+      late StreamController<List<int>> keys;
+      late StreamController<List<int>> processStdout;
+      late FlutterTool tool;
+      late List<String> switchedTo;
+
+      setUp(() async {
+        keys = StreamController<List<int>>();
+        processStdout = StreamController<List<int>>();
+        switchedTo = [];
+        tool =
+            FlutterTool(
+                logger: MockLogger(),
+                parentDisposeScope: DisposeScope(),
+                processManager: processManager,
+                platform: platform,
+                stdin: keys.stream,
+                onExit: () async {},
+                interactiveTerminal: false,
+              )
+              ..testSwitcher = TestSwitcher(
+                listTests: () => [
+                  'patrol_test/a_test.dart',
+                  'patrol_test/b_test.dart',
+                ],
+                switchTo: (testFile) async {
+                  switchedTo.add(testFile);
+                  return null;
+                },
+              );
+        final process = MockProcess();
+        when(() => process.stdout).thenAnswer((_) => processStdout.stream);
+        when(
+          () => process.stderr,
+        ).thenAnswer((_) => Stream<List<int>>.fromIterable([]));
+        when(() => process.exitCode).thenAnswer((_) => Completer<int>().future);
+        when(
+          () => processManager.start(any()),
+        ).thenAnswer((_) async => process);
+
+        final attach = tool.attach(
+          flutterCommand: flutterCommand,
+          deviceId: 'testDeviceId',
+          target: 'target',
+          appId: 'appId',
+          dartDefines: {},
+          openBrowser: false,
+        );
+        processStdout.add(utf8.encode('Flutter run key commands.\n'));
+        await attach;
+      });
+
+      tearDown(() async {
+        await processStdout.close();
+        await keys.close();
+      });
+
+      test('switches to the test file whose number is typed', () async {
+        keys
+          ..add('t'.codeUnits)
+          ..add('2'.codeUnits)
+          ..add('\r'.codeUnits);
+        await pumpEventQueue();
+
+        expect(switchedTo, ['patrol_test/b_test.dart']);
+      });
+
+      test('is cancelled by any key other than a digit or Enter', () async {
+        keys
+          ..add('t'.codeUnits)
+          ..add('2'.codeUnits)
+          ..add('x'.codeUnits)
+          ..add('\r'.codeUnits);
+        await pumpEventQueue();
+
+        expect(switchedTo, isEmpty);
+      });
+
+      test('ignores a number no test file has', () async {
+        keys
+          ..add('t'.codeUnits)
+          ..add('9'.codeUnits)
+          ..add('\r'.codeUnits);
+        await pumpEventQueue();
+
+        expect(switchedTo, isEmpty);
+      });
+    });
+
     test('a second q while quitting does not clean up again', () async {
       final keys = StreamController<List<int>>();
       var exits = 0;
@@ -272,10 +456,9 @@ void main() {
         when(() => process.exitCode).thenAnswer((_) => Completer<int>().future);
         final processStdin = _MockIOSink();
         final processStdout = StreamController<List<int>>();
+        final processStderr = StreamController<List<int>>();
         when(() => process.stdout).thenAnswer((_) => processStdout.stream);
-        when(
-          () => process.stderr,
-        ).thenAnswer((_) => Stream<List<int>>.fromIterable([]));
+        when(() => process.stderr).thenAnswer((_) => processStderr.stream);
         when(() => process.stdin).thenReturn(processStdin);
         when(() => processStdin.add(any())).thenReturn(null);
         when(() => process.exitCode).thenAnswer((_) => Completer<int>().future);
@@ -293,19 +476,30 @@ void main() {
         );
         processStdout.add(utf8.encode('Flutter run key commands.\n'));
         await attach;
+        processStderr.add(utf8.encode('an error from before the restart\n'));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
 
         var completed = false;
-        var failed = false;
+        String? failedWith;
         flutterTool.hotRestart(
           onCompleted: () => completed = true,
-          onFailed: () => failed = true,
+          onFailed: (compilerOutput) => failedWith = compilerOutput,
         );
 
+        processStderr.add(
+          utf8.encode(
+            "patrol_test/b_test.dart:3:1: Error: Expected ';' after this.\n",
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
         processStdout.add(
           utf8.encode('Try again after fixing the above error(s).\n'),
         );
         await Future<void>.delayed(const Duration(milliseconds: 10));
-        expect(failed, isTrue);
+        expect(
+          failedWith,
+          "patrol_test/b_test.dart:3:1: Error: Expected ';' after this.",
+        );
         expect(completed, isFalse);
 
         // A later successful restart must not fire the stale callback again.
@@ -313,8 +507,55 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
         expect(completed, isFalse);
         await processStdout.close();
+        await processStderr.close();
       },
     );
+    test('hotRestart onFailed fires for a restart reported as done before it '
+        'is rejected', () async {
+      final process = MockProcess();
+      final processStdin = _MockIOSink();
+      final processStdout = StreamController<List<int>>();
+      final processStderr = StreamController<List<int>>();
+      when(() => process.stdout).thenAnswer((_) => processStdout.stream);
+      when(() => process.stderr).thenAnswer((_) => processStderr.stream);
+      when(() => process.stdin).thenReturn(processStdin);
+      when(() => processStdin.add(any())).thenReturn(null);
+      when(() => process.exitCode).thenAnswer((_) => Completer<int>().future);
+      when(() => processManager.start(any())).thenAnswer((_) async => process);
+
+      final attach = flutterTool.attach(
+        flutterCommand: flutterCommand,
+        deviceId: 'testDeviceId',
+        target: 'target',
+        appId: 'appId',
+        dartDefines: {},
+        openBrowser: false,
+      );
+      processStdout.add(utf8.encode('Flutter run key commands.\n'));
+      await attach;
+
+      var completed = false;
+      String? failedWith;
+      flutterTool.hotRestart(
+        onCompleted: () => completed = true,
+        onFailed: (compilerOutput) => failedWith = compilerOutput,
+      );
+      processStderr.add(utf8.encode("b_test.dart:5:22: Error: Expected ';'\n"));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      processStdout.add(
+        utf8.encode(
+          'Restarted application in 812ms.\n'
+          'Try again after fixing the above error(s).\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(completed, isFalse);
+      expect(failedWith, "b_test.dart:5:22: Error: Expected ';'");
+      await processStdout.close();
+      await processStderr.close();
+    });
+
     test('attach passes deviceId correctly', () async {
       stubProcess();
 
@@ -548,10 +789,148 @@ void main() {
         expect(flutterTool.attachFailure, reason);
 
         var restarted = false;
-        flutterTool.hotRestart(onCompleted: () => restarted = true);
+        String? failure;
+        flutterTool.hotRestart(
+          onCompleted: () => restarted = true,
+          onFailed: (output) => failure = output,
+        );
 
         verify(() => logger.warn(reason)).called(1);
         expect(restarted, isFalse);
+        expect(failure, reason);
+      },
+    );
+
+    test('an exit fails the restart that waits for attach', () async {
+      final exited = Completer<int>();
+      stubProcess(
+        stdout: ['Syncing files to device...'],
+        exitCode: exited.future,
+      );
+      String? failure;
+      flutterTool.hotRestart(onFailed: (output) => failure = output);
+
+      unawaited(
+        flutterTool.attach(
+          flutterCommand: flutterCommand,
+          deviceId: 'testDeviceId',
+          target: 'target',
+          appId: 'appId',
+          dartDefines: {},
+          openBrowser: false,
+        ),
+      );
+      exited.complete(1);
+      await flutterTool.attachFailed.timeout(const Duration(seconds: 1));
+
+      expect(failure, allOf(isNotNull, contains('exited with code 1')));
+    });
+
+    test('disposing with the test tree open shows the cursor again', () async {
+      final keys = StreamController<List<int>>();
+      final scope = DisposeScope();
+      final toolLogger = MockLogger();
+      final written = <String>[];
+      when(() => toolLogger.write(any<String>())).thenAnswer((invocation) {
+        written.add(invocation.positionalArguments.first as String);
+      });
+      final tool =
+          FlutterTool(
+              logger: toolLogger,
+              parentDisposeScope: scope,
+              processManager: processManager,
+              platform: platform,
+              stdin: keys.stream,
+              onExit: () async {},
+              interactiveTerminal: true,
+            )
+            ..testSwitcher = TestSwitcher(
+              listTests: () => ['patrol_test/a_test.dart'],
+              switchTo: (_) async => null,
+            );
+      final process = stubProcess(stdout: ['Flutter run key commands.']);
+      when(process.kill).thenReturn(true);
+      await tool.attach(
+        flutterCommand: flutterCommand,
+        deviceId: 'testDeviceId',
+        target: 'target',
+        appId: 'appId',
+        dartDefines: {},
+        openBrowser: false,
+      );
+      keys.add('t'.codeUnits);
+      await pumpEventQueue();
+      expect(written.last, contains('\x1b[?25l'));
+
+      await scope.dispose();
+
+      expect(written.last, contains('\x1b[?25h'));
+      await keys.close();
+    });
+
+    test('a quit fails the hot restart it interrupts', () async {
+      final exited = Completer<int>();
+      final process = stubProcess(
+        stdout: ['Flutter run key commands.'],
+        exitCode: exited.future,
+      );
+      final processStdin = _MockIOSink();
+      when(() => process.stdin).thenReturn(processStdin);
+      when(() => processStdin.add(any())).thenReturn(null);
+      await flutterTool.attach(
+        flutterCommand: flutterCommand,
+        deviceId: 'testDeviceId',
+        target: 'target',
+        appId: 'appId',
+        dartDefines: {},
+        openBrowser: false,
+      );
+      String? failure;
+      flutterTool.hotRestart(onFailed: (output) => failure = output);
+
+      stdin.add('q'.codeUnits);
+      await pumpEventQueue();
+      exited.complete(0);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      expect(failure, contains('quit before the hot restart finished'));
+      expect(flutterTool.attachFailure, isNull);
+    });
+
+    test(
+      'reattach after flutter attach exited fails without a new attach',
+      () async {
+        final exited = Completer<int>();
+        stubProcess(
+          stdout: ['Flutter run key commands.'],
+          exitCode: exited.future,
+        );
+        await flutterTool.attach(
+          flutterCommand: flutterCommand,
+          deviceId: 'testDeviceId',
+          target: 'target',
+          appId: 'appId',
+          dartDefines: {},
+          openBrowser: false,
+        );
+        exited.complete(1);
+        final reason = await flutterTool.attachFailed.timeout(
+          const Duration(seconds: 1),
+        );
+
+        String? failure;
+        await flutterTool.reattach(
+          dartDefines: {'API_URL': 'two'},
+          onFailed: (output) => failure = output,
+        );
+
+        expect(failure, reason);
+        verify(
+          () => processManager.start(
+            any(),
+            workingDirectory: any(named: 'workingDirectory'),
+          ),
+        ).called(1);
       },
     );
 
@@ -751,6 +1130,158 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 100));
 
         verifyNever(() => logger.err(any()));
+        verifyNever(() => processManager.start(any()));
+      },
+    );
+
+    group('with both a debug URL and flutter logs', () {
+      const url = 'http://127.0.0.1:54296/4crAtS2Ux7w=/';
+
+      MockProcess fakeProcess({
+        List<String> stdout = const [],
+        Future<int>? exitCode,
+      }) {
+        final process = MockProcess();
+        // No real process has this PID, so killing its tree reaches nothing.
+        when(() => process.pid).thenReturn(999999999);
+        when(() => process.stdout).thenAnswer(
+          (_) => Stream<List<int>>.fromIterable([
+            for (final line in stdout) utf8.encode('$line\n'),
+          ]),
+        );
+        when(
+          () => process.stderr,
+        ).thenAnswer((_) => const Stream<List<int>>.empty());
+        when(
+          () => process.exitCode,
+        ).thenAnswer((_) => exitCode ?? Completer<int>().future);
+        when(process.kill).thenReturn(true);
+        return process;
+      }
+
+      void stubAttachAndLogs({
+        required MockProcess attach,
+        required MockProcess logs,
+      }) {
+        Future<MockProcess> pick(Invocation invocation) async {
+          final args = invocation.positionalArguments.first as List<Object>;
+          return args.contains('logs') ? logs : attach;
+        }
+
+        when(
+          () => processManager.start(
+            any(),
+            workingDirectory: any(named: 'workingDirectory'),
+          ),
+        ).thenAnswer(pick);
+        when(
+          () => processManager.start(
+            any(),
+            runInShell: any(named: 'runInShell'),
+            workingDirectory: any(named: 'workingDirectory'),
+          ),
+        ).thenAnswer(pick);
+      }
+
+      Future<void> attachForHotRestart(Future<String> debugUrl) {
+        final terminal = MockStdin();
+        when(() => terminal.hasTerminal).thenReturn(false);
+        return IOOverrides.runZoned(
+          () => flutterTool.attachForHotRestart(
+            flutterCommand: flutterCommand,
+            deviceId: 'testDeviceId',
+            target: 'target',
+            appId: 'appId',
+            dartDefines: {},
+            openDevtools: false,
+            attachUsingUrl: true,
+            debugUrl: debugUrl,
+          ),
+          stdin: () => terminal,
+        );
+      }
+
+      List<String> attachArgs() => verify(
+        () => processManager.start(
+          captureAny(),
+          workingDirectory: any(named: 'workingDirectory'),
+        ),
+      ).captured.cast<List<Object>>().single.map((arg) => '$arg').toList();
+
+      test(
+        'attaches with the debug URL that flutter logs never reported',
+        () async {
+          stubAttachAndLogs(
+            attach: fakeProcess(stdout: ['Flutter run key commands.']),
+            logs: fakeProcess(stdout: ['Showing iPhone 17 logs:']),
+          );
+
+          await attachForHotRestart(
+            Future.value(url),
+          ).timeout(const Duration(seconds: 2));
+
+          expect(attachArgs(), containsAllInOrder(['--debug-url', url]));
+          verify(() => logger.success('Hot Restart: logs connected')).called(1);
+        },
+      );
+
+      test(
+        'waits for the debug URL when flutter logs exits before reporting one',
+        () async {
+          final debugUrl = Completer<String>();
+          stubAttachAndLogs(
+            attach: fakeProcess(stdout: ['Flutter run key commands.']),
+            logs: fakeProcess(exitCode: Future.value(1)),
+          );
+
+          final attached = attachForHotRestart(debugUrl.future);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          debugUrl.complete(url);
+          await attached.timeout(const Duration(seconds: 2));
+
+          expect(attachArgs(), containsAllInOrder(['--debug-url', url]));
+        },
+      );
+    });
+
+    test(
+      'q quits a session that is still waiting for the VM service URL',
+      () async {
+        var exits = 0;
+        final tool = FlutterTool(
+          logger: logger,
+          parentDisposeScope: disposeScope,
+          processManager: processManager,
+          platform: platform,
+          stdin: stdin.stream,
+          onExit: () async => exits++,
+        );
+        final terminal = MockStdin();
+        when(() => terminal.hasTerminal).thenReturn(false);
+        final debugUrl = Completer<String>();
+
+        final attached = IOOverrides.runZoned(
+          () => tool.attachForHotRestart(
+            flutterCommand: flutterCommand,
+            deviceId: 'testDeviceId',
+            target: 'target',
+            appId: 'appId',
+            dartDefines: {},
+            openDevtools: false,
+            attachUsingUrl: true,
+            debugUrl: debugUrl.future,
+            forwardFlutterLogs: false,
+          ),
+          stdin: () => terminal,
+        );
+        await Future<void>.delayed(Duration.zero);
+        stdin.add('q'.codeUnits);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(exits, 1);
+        // The quit stops the app, so the URL never comes.
+        debugUrl.completeError(const ToolExit('The app exited'));
+        await attached.timeout(const Duration(seconds: 1));
         verifyNever(() => processManager.start(any()));
       },
     );
