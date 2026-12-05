@@ -9,11 +9,13 @@ import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/completer.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
+import 'package:patrol_cli/src/base/terminal.dart';
 import 'package:patrol_cli/src/crossplatform/test_file_chooser.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/platform.dart';
 import 'package:process/process.dart';
 
+export 'package:patrol_cli/src/base/terminal.dart' show StdinModes;
 export 'package:patrol_cli/src/crossplatform/test_file_chooser.dart'
     show TestFileChooser, TestSwitcher;
 
@@ -834,52 +836,10 @@ class FlutterTool {
       '`$command` exited with code $code';
 
   /// Enables interactive mode. Returns the previous stdin modes.
-  StdinModes enableInteractiveMode() {
-    final stdinModes = StdinModes(
-      echoMode: io.stdin.echoMode,
-      lineMode: io.stdin.lineMode,
-    );
+  StdinModes enableInteractiveMode() => Terminal(_logger).enableRawMode();
 
-    // Prevents keystrokes from being printed automatically. Needs to be
-    // disabled for lineMode to be disabled too.
-    io.stdin.echoMode = false;
-
-    try {
-      // Causes the stdin stream to provide the input as soon as it arrives (one
-      // key press at a time).
-      io.stdin.lineMode = false;
-    } on io.StdinException {
-      _restoreEchoMode(stdinModes.echoMode);
-      rethrow;
-    }
-
-    _logger.detail('Interactive shell mode enabled.');
-
-    return stdinModes;
-  }
-
-  void _restoreEchoMode(bool echoMode) {
-    try {
-      io.stdin.echoMode = echoMode;
-    } on io.StdinException catch (err) {
-      _logger.detail('Could not restore echo mode: $err');
-    }
-  }
-
-  void revertInteractiveMode(StdinModes stdinModes) {
-    // Windows allows setting echoMode only while lineMode is enabled.
-    // stdin may already be closed (e.g. after Ctrl+C); the terminal is going
-    // away anyway, so a failure here is harmless.
-    try {
-      io.stdin.lineMode = stdinModes.lineMode;
-    } on io.StdinException catch (err) {
-      _logger.detail('Failed to revert interactive shell mode: $err');
-      return;
-    }
-    _restoreEchoMode(stdinModes.echoMode);
-
-    _logger.detail('Interactive shell mode disabled.');
-  }
+  void revertInteractiveMode(StdinModes stdinModes) =>
+      Terminal(_logger).restoreModes(stdinModes);
 
   /// Opens [url] in the system browser.
   Future<void> openDevtoolsPage(String url) async {
@@ -916,11 +876,4 @@ String getObservationUrl(String line) {
     );
   }
   return line.substring(startIndex);
-}
-
-class StdinModes {
-  StdinModes({required this.echoMode, required this.lineMode});
-
-  final bool echoMode;
-  final bool lineMode;
 }
