@@ -46,7 +46,7 @@ When working with Patrol tests:
 - Don't use flutter_test package. Use only patrol api
 - Only run tests with Patrol MCP server for single test and `patrol test` for all tests. Never use `flutter test` command
 - Do not write patrolSetUp and patrolTearDown methods on your own
-- Never edit `patrol_test/test_bundle.dart`. Patrol generates it on every build and test run, so an edit there is lost on the next run. Change the test files it imports
+- Never edit `patrol_test/test_bundle.dart`, Patrol regenerates it on every run
 
 ## Action Rules
 
