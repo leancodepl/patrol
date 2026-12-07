@@ -1,3 +1,7 @@
+## Unreleased
+
+- Report a test that times out with its timeout message instead of `null`. (#3504)
+
 ## 5.0.0-dev.2
 
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw

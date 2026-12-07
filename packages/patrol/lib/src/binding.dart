@@ -41,6 +41,36 @@ void _defaultPrintLogger(String message) {
   print('PatrolBinding: $message');
 }
 
+/// Builds the failure message reported to the native side.
+///
+/// [gatheredDetails] come from [FlutterError.onError] and are the most
+/// descriptive, but a timeout reaches only package:test, in [testErrors].
+@visibleForTesting
+String? describeTestFailure({
+  required String? gatheredDetails,
+  required List<AsyncError> testErrors,
+}) {
+  final timeouts = [
+    for (final AsyncError(:error) in testErrors)
+      if (error is TimeoutException) error.message ?? '$error',
+  ];
+
+  if (gatheredDetails != null) {
+    return [...timeouts, gatheredDetails].join('\n');
+  }
+  if (testErrors.isEmpty) {
+    return null;
+  }
+
+  return [
+    for (final AsyncError(:error, :stackTrace) in testErrors)
+      if (error is TimeoutException)
+        error.message ?? '$error'
+      else
+        '$error\n$stackTrace',
+  ].join('\n');
+}
+
 /// Binding that enables some of Patrol's custom functionality, such as tapping
 /// on WebViews during a test.
 ///
@@ -143,9 +173,12 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
           await patrolAppService.markDartTestAsCompleted(
             dartFileName: _currentDartTest!,
             passed: passed,
-            details: _testResults[_currentDartTest!] is Failure
-                ? (_testResults[_currentDartTest!] as Failure?)?.details
-                : null,
+            details: describeTestFailure(
+              gatheredDetails: _testResults[_currentDartTest!] is Failure
+                  ? (_testResults[_currentDartTest!] as Failure?)?.details
+                  : null,
+              testErrors: passed ? const [] : global_state.currentTestErrors,
+            ),
           );
         } else {
           logger(

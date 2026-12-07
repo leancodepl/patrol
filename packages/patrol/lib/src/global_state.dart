@@ -1,7 +1,7 @@
 // This file wraps the Invoker API, which is internal to package:test.
 
-// Ignoring this because causes conflicts between linter and analyzer
-// ignore: dangling_library_doc_comments
+import 'dart:async';
+
 /// We need [Group] to check test hierarchy.
 // ignore: implementation_imports
 import 'package:test_api/src/backend/group.dart';
@@ -65,6 +65,12 @@ String get currentTestIndividualName {
 /// Returns whether the current test is passing.
 bool get isCurrentTestPassing {
   return Invoker.current!.liveTest.state.result.isPassing;
+}
+
+/// Returns the errors package:test recorded for the current test, such as a
+/// timeout.
+List<AsyncError> get currentTestErrors {
+  return Invoker.current!.liveTest.errors;
 }
 
 /// Returns whether the current test is the last test in its immediate group.
