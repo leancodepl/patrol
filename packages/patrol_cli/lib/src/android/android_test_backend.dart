@@ -16,6 +16,7 @@ import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest_generator.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
@@ -520,7 +521,7 @@ allprojects { project ->
                 videoRecordingManager: videoRecordingManager,
               ),
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject = '${options.description} on ${device.description}';
@@ -817,7 +818,7 @@ allprojects { project ->
                 acceptLogEntries: acceptLogEntries,
               ),
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject =
@@ -942,7 +943,7 @@ allprojects { project ->
               onLogEntry:
                   executedTestsCheck?.wrapOnLogEntry(onLogEntry) ?? onLogEntry,
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject = '${options.description} on ${device.description}';

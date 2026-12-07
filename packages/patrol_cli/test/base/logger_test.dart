@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:mocktail/mocktail.dart';
@@ -71,5 +72,28 @@ void main() {
       ..release();
 
     expect(printed.toString(), isEmpty);
+  });
+
+  test('routeStdout sends stdout writes through the held queue', () async {
+    final lines = StreamController<String>();
+    logger
+      ..routeStdout(() {
+        lines.stream.listen((line) => io.stdout.write(line));
+      })
+      ..info('one')
+      ..hold();
+    lines.add('two');
+    await pumpEventQueue();
+    logger.info('three');
+    expect(printed.toString(), 'one\n');
+
+    logger.release();
+    expect(printed.toString(), 'one\ntwothree\n');
+  });
+
+  test('routeStdout prints logger output inside the zone once', () {
+    logger.routeStdout(() => logger.info('one'));
+
+    expect(printed.toString(), 'one\n');
   });
 }

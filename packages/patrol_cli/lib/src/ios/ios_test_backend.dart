@@ -15,6 +15,7 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart'
     show getObservationUrl;
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/patrol_build_environment.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest_generator.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
@@ -414,7 +415,7 @@ class IOSTestBackend {
                   videoRecordingManager?.wrapOnLogEntry(checkedOnLogEntry) ??
                   checkedOnLogEntry,
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject = '${options.description} on ${device.description}';
