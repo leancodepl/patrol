@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:collection/collection.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/crossplatform/restart_failure.dart';
 
 /// What `t` in a develop session needs to switch the test file it runs.
 class TestSwitcher {
@@ -20,7 +21,7 @@ class TestSwitcher {
 
   /// Hot-restarts the session into the test file. Returns null once it runs
   /// it, otherwise why it does not.
-  final Future<String?> Function(String testFile) switchTo;
+  final Future<RestartFailure?> Function(String testFile) switchTo;
 }
 
 /// The `t` key of a develop session.
@@ -149,12 +150,27 @@ class TestFileChooser {
   Future<void> _switch(TestSwitcher switcher, String testFile) async {
     _logger.success('Hot Restart into $testFile...');
     final failure = await switcher.switchTo(testFile);
-    if (failure != null) {
-      _logger.warn(
-        'Still running the previous test file: ${failure.split('\n').first}',
-      );
+    if (failure == null) {
+      return;
     }
+    if (failure.settled case final settled?) {
+      _logger.warn(_firstLine(failure.message));
+      final late = await settled;
+      if (late == null) {
+        _logger.success('Hot Restart into $testFile finished');
+      } else {
+        _warnPrevious(late);
+      }
+      return;
+    }
+    _warnPrevious(failure);
   }
+
+  void _warnPrevious(RestartFailure failure) => _logger.warn(
+    'Still running the previous test file: ${_firstLine(failure.message)}',
+  );
+
+  static String _firstLine(String text) => text.split('\n').first;
 
   void _draw() {
     final size = _terminalSize();

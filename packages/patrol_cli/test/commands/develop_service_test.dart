@@ -926,10 +926,53 @@ void main() {
         await _waitFor(() => restartFailed != null);
         restartFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
 
+        final failure = await switched;
         expect(
-          await switched,
+          failure?.message,
           "b_test.dart:3:1: Error: Expected ';' after this.",
         );
+        expect(failure?.kind, RestartFailureKind.rejected);
+        expect(bundle.readAsStringSync(), previous);
+      });
+
+      test('keeps a switch that outlives its wait in flight until it '
+          'finishes', () async {
+        final received = <Entry>[];
+        final service = await startSession(onLogEntry: received.add);
+        final entry = LogEntry(message: 'from the replaced test');
+
+        final failure = await service.restartInto(
+          'b_test.dart',
+          timeout: const Duration(milliseconds: 50),
+        );
+        expect(failure?.kind, RestartFailureKind.timedOut);
+        expect(
+          (await service.restartInto('c_test.dart'))?.kind,
+          RestartFailureKind.busy,
+        );
+        backendOnLogEntry!(entry);
+        expect(received, isEmpty);
+
+        restartCompleted!();
+        expect(await failure!.settled, isNull);
+        expect(bundle.readAsStringSync(), 'bundle of patrol_test/b_test.dart');
+        backendOnLogEntry!(entry);
+        expect(received, [entry]);
+      });
+
+      test('restores the previous bundle when a switch that outlived its wait '
+          'is rejected', () async {
+        final service = await startSession();
+        final previous = bundle.readAsStringSync();
+
+        final failure = await service.restartInto(
+          'b_test.dart',
+          timeout: const Duration(milliseconds: 50),
+        );
+        restartFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
+
+        final late = await failure!.settled;
+        expect(late?.kind, RestartFailureKind.rejected);
         expect(bundle.readAsStringSync(), previous);
       });
 
@@ -1034,7 +1077,7 @@ void main() {
         await _waitFor(() => reattachFailed != null);
         reattachFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
 
-        expect(await switched, contains('Error'));
+        expect((await switched)?.message, contains('Error'));
         expect(service.changesDartDefines({'API_URL': 'two'}), isFalse);
       });
 
@@ -1043,10 +1086,9 @@ void main() {
 
         final first = service.restartInto('b_test.dart');
         await _waitFor(() => restartCompleted != null);
-        expect(
-          await service.restartInto('b_test.dart'),
-          contains('still running'),
-        );
+        final busy = await service.restartInto('b_test.dart');
+        expect(busy?.message, contains('still running'));
+        expect(busy?.kind, RestartFailureKind.busy);
 
         restartCompleted!();
         expect(await first, isNull);
@@ -1135,13 +1177,12 @@ void main() {
 
         expect(await switched, isNull);
         expect(bundle.readAsStringSync(), 'bundle of patrol_test/b_test.dart');
-        expect(
-          await service.restartInto(
-            'b_test.dart',
-            dartDefines: {'API_URL': 'two'},
-          ),
-          contains('not supported on web'),
+        final refused = await service.restartInto(
+          'b_test.dart',
+          dartDefines: {'API_URL': 'two'},
         );
+        expect(refused?.message, contains('not supported on web'));
+        expect(refused?.kind, RestartFailureKind.refused);
       });
 
       test('refuses a dart-define patrol sets itself', () async {
@@ -1152,7 +1193,9 @@ void main() {
           dartDefines: {'PATROL_TEST_DIRECTORY': 'patrol_test'},
         );
 
-        expect(await switched, contains('PATROL_TEST_DIRECTORY'));
+        final refused = await switched;
+        expect(refused?.message, contains('PATROL_TEST_DIRECTORY'));
+        expect(refused?.kind, RestartFailureKind.refused);
         verifyNever(
           () => flutterTool.reattach(
             dartDefines: any(named: 'dartDefines'),
@@ -1167,7 +1210,9 @@ void main() {
         () async {
           final service = await startSession(options: options);
 
-          expect(await service.restartInto('b_test.dart'), contains('bundle'));
+          final refused = await service.restartInto('b_test.dart');
+          expect(refused?.message, contains('bundle'));
+          expect(refused?.kind, RestartFailureKind.refused);
           verifyNever(
             () => flutterTool.hotRestart(
               onCompleted: any(named: 'onCompleted'),

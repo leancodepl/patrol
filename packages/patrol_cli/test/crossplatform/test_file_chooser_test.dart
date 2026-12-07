@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:mason_logger/mason_logger.dart' show overrideAnsiOutput;
 import 'package:mocktail/mocktail.dart';
+import 'package:patrol_cli/src/crossplatform/restart_failure.dart';
 import 'package:patrol_cli/src/crossplatform/test_file_chooser.dart';
 import 'package:test/test.dart';
 
@@ -327,7 +328,7 @@ void main() {
     });
 
     test('drops keys typed after the pick', () async {
-      final switched = Completer<String?>();
+      final switched = Completer<RestartFailure?>();
       final slowSwitcher = TestSwitcher(
         listTests: () => _testFiles,
         currentTest: () => 'patrol_test/example_test.dart',

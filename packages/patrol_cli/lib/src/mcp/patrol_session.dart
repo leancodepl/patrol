@@ -894,19 +894,49 @@ final class PatrolSession {
       _beginRun();
       return null;
     }
-    final problem = switch (failure) {
-      RestartFailure(kind: RestartFailureKind.rejected, :final message) =>
+    String rejected(String message) =>
         'Hot restart of "$testFile" failed; the session still runs the '
-            'previous program. Fix the file and call run again.\n$message',
-      RestartFailure(kind: RestartFailureKind.timedOut, :final message) =>
-        '$message The restart may still be running: check status, or quit '
-            'and run again.',
-      RestartFailure(kind: RestartFailureKind.busy) => null,
-    };
-    if (problem == null) {
-      return failure.message;
+        'previous program. Fix the file and call run again.\n$message';
+    switch (failure.kind) {
+      case RestartFailureKind.rejected:
+        return _restartProblem = rejected(failure.message);
+      case RestartFailureKind.timedOut:
+        _onSettled(
+          live,
+          failure.settled,
+          onRestarted: _beginRun,
+          onFailed: rejected,
+        );
+        return _restartProblem = _stillRunning(failure.message);
+      case RestartFailureKind.busy || RestartFailureKind.refused:
+        return failure.message;
     }
-    return _restartProblem = problem;
+  }
+
+  static String _stillRunning(String message) =>
+      '$message Until then the session reports on the previous program: '
+      'check status, or quit and run again.';
+
+  /// Finishes the bookkeeping of a restart that outlived its wait, once
+  /// `flutter attach` ends it, unless the session it belongs to is gone.
+  void _onSettled(
+    Object live,
+    Future<RestartFailure?>? settled, {
+    required void Function() onRestarted,
+    required String Function(String message) onFailed,
+  }) {
+    unawaited(
+      settled?.then((late) {
+        if (!identical(_liveSession, live) || !_isRunning) {
+          return;
+        }
+        if (late == null) {
+          onRestarted();
+        } else {
+          _restartProblem = onFailed(late.message);
+        }
+      }),
+    );
   }
 
   /// Hot-restarts the running session into another test file of its project,
@@ -949,15 +979,33 @@ final class PatrolSession {
     if (!identical(_liveSession, live) || !_isRunning) {
       return 'The session ended while switching to "$testFile".';
     }
-    if (failure != null) {
-      return _restartProblem =
-          'Hot restart into "$testFile" failed; the session still runs '
-          '"$previous".\n$failure';
+    void switched() {
+      _currentTestFile = testFile;
+      _projectRelativeTestFile = resolved.testFile;
+      _beginRun();
     }
-    _currentTestFile = testFile;
-    _projectRelativeTestFile = resolved.testFile;
-    _beginRun();
-    return null;
+
+    String rejected(String message) =>
+        'Hot restart into "$testFile" failed; the session still runs '
+        '"$previous".\n$message';
+    if (failure == null) {
+      switched();
+      return null;
+    }
+    switch (failure.kind) {
+      case RestartFailureKind.rejected:
+        return _restartProblem = rejected(failure.message);
+      case RestartFailureKind.timedOut:
+        _onSettled(
+          live,
+          failure.settled,
+          onRestarted: switched,
+          onFailed: rejected,
+        );
+        return _restartProblem = _stillRunning(failure.message);
+      case RestartFailureKind.busy || RestartFailureKind.refused:
+        return failure.message;
+    }
   }
 
   /// Builds, installs and hands the session to `patrol develop`.

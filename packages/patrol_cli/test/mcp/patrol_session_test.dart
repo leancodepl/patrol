@@ -993,8 +993,10 @@ packages:
 
     test('that does not compile leaves the loaded test running', () async {
       final fake = FakeDevelop(hotRestartReady: Future<void>.value())
-        ..restartInto = (_) async =>
-            "second_test.dart:3:1: Error: Expected ';' after this.";
+        ..restartInto = (_) async => const RestartFailure(
+          "second_test.dart:3:1: Error: Expected ';' after this.",
+          kind: RestartFailureKind.rejected,
+        );
       final session = sessionWith(fake);
       await startSession(session, 'first_test.dart');
       fake.reportTestsPassed();
@@ -1014,8 +1016,75 @@ packages:
       expect(fake.events, ['create']);
     });
 
+    test('that is refused keeps the status of the loaded test', () async {
+      final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+        ..restartInto = (_) async => const RestartFailure(
+          'patrol sets PATROL_TEST_DIRECTORY itself.',
+          kind: RestartFailureKind.refused,
+        );
+      final session = sessionWith(fake);
+      await startSession(session, 'first_test.dart');
+
+      final result = await session.startAndWait('second_test.dart');
+
+      expect(result.started, isFalse);
+      expect(result.status.warning, contains('PATROL_TEST_DIRECTORY'));
+      expect(result.status.summary, isNot(contains('did not take effect')));
+      expect(session.getStatus().warning, isNull);
+    });
+
+    test('that outlives its wait takes effect once it finishes', () async {
+      final settled = Completer<RestartFailure?>();
+      final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+        ..restartInto = (_) async => RestartFailure(
+          'The hot restart into second_test.dart did not finish within 1s.',
+          kind: RestartFailureKind.timedOut,
+          settled: settled.future,
+        );
+      final session = sessionWith(fake);
+      await startSession(session, 'first_test.dart');
+
+      final result = await session.startAndWait('second_test.dart');
+
+      expect(result.started, isFalse);
+      expect(result.status.warning, contains('did not finish'));
+      expect(result.status.currentTestFile, 'first_test.dart');
+      settled.complete(null);
+      await pumpEventQueue();
+      final status = session.getStatus();
+      expect(status.currentTestFile, 'second_test.dart');
+      expect(status.testState, TestState.running);
+    });
+
+    test('that outlives its wait and then fails keeps the loaded test and '
+        'reports why', () async {
+      final settled = Completer<RestartFailure?>();
+      final fake = FakeDevelop(hotRestartReady: Future<void>.value())
+        ..restartInto = (_) async => RestartFailure(
+          'The hot restart into second_test.dart did not finish within 1s.',
+          kind: RestartFailureKind.timedOut,
+          settled: settled.future,
+        );
+      final session = sessionWith(fake);
+      await startSession(session, 'first_test.dart');
+      await session.startAndWait('second_test.dart');
+
+      settled.complete(
+        const RestartFailure(
+          "second_test.dart:3:1: Error: Expected ';' after this.",
+          kind: RestartFailureKind.rejected,
+        ),
+      );
+      await pumpEventQueue();
+
+      final status = session.getStatus();
+      expect(status.currentTestFile, 'first_test.dart');
+      expect(status.warning, contains("Error: Expected ';' after this."));
+      expect(status.summary, contains('did not take effect'));
+    });
+
     test('is refused while a switch is under way', () async {
-      final switched = Completer<String?>();
+      final switched = Completer<RestartFailure?>();
       final fake = FakeDevelop(hotRestartReady: Future<void>.value())
         ..restartInto = (_) => switched.future;
       final session = sessionWith(fake);
@@ -1254,7 +1323,10 @@ packages:
 
   test('status keeps a failed switch to another file', () async {
     final fake = FakeDevelop(hotRestartReady: Future<void>.value())
-      ..restartInto = (_) async => "b_test.dart:3:1: Error: Expected ';'.";
+      ..restartInto = (_) async => const RestartFailure(
+        "b_test.dart:3:1: Error: Expected ';'.",
+        kind: RestartFailureKind.rejected,
+      );
     final session = sessionWith(fake);
     await startSession(session, 'app_test.dart');
 
@@ -1283,7 +1355,7 @@ packages:
     );
 
     expect(result.started, isFalse);
-    expect(result.status.warning, contains('may still be running'));
+    expect(result.status.warning, contains('reports on the previous program'));
     expect(result.status.warning, isNot(contains('Fix the file')));
   });
 
