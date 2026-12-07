@@ -193,6 +193,7 @@ void patrolTest(
       );
       try {
         await callback(patrolTester);
+        await patrolTester.finishDeviceSteps();
       } catch (_) {
         // Capture the failing screen before teardown pumps the next frame.
         if (constants.screenshotOnFailureEnabled) {
