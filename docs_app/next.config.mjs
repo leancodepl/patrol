@@ -268,6 +268,11 @@ const config = {
       destination: "/documentation/integrations/browserstack",
       permanent: false,
     },
+    {
+      source: "/documentation/integrations/lambdatest",
+      destination: "/documentation/integrations/testmu-ai",
+      permanent: false,
+    },
   ],
 }
 
