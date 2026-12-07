@@ -41,7 +41,9 @@ abstract interface class MacOSAutomator {
   });
 
   /// Returns whether a native alert, dialog, or sheet is visible.
-  Future<bool> isAlertVisible({Duration? timeout});
+  ///
+  /// Looks in the app with [appId], or in the app under test if it's null.
+  Future<bool> isAlertVisible({String? appId, Duration? timeout});
 
   /// Taps a button on the currently visible native alert / dialog / sheet.
   ///

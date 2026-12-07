@@ -193,7 +193,7 @@ class MacOSAutomator implements macos_automator.MacOSAutomator {
   }
 
   @override
-  Future<bool> isAlertVisible({Duration? timeout}) async {
+  Future<bool> isAlertVisible({String? appId, Duration? timeout}) async {
     final effectiveTimeout = timeout ?? const Duration(seconds: 1);
     const types = [
       IOSElementType.dialog,
@@ -205,6 +205,7 @@ class MacOSAutomator implements macos_automator.MacOSAutomator {
       try {
         await waitUntilVisible(
           IOSSelector(elementType: type),
+          appId: appId,
           timeout: effectiveTimeout,
         );
         return true;
@@ -222,7 +223,7 @@ class MacOSAutomator implements macos_automator.MacOSAutomator {
     Duration? timeout,
   }) async {
     final effectiveTimeout = timeout ?? _config.findTimeout;
-    if (!await isAlertVisible(timeout: effectiveTimeout)) {
+    if (!await isAlertVisible(appId: appId, timeout: effectiveTimeout)) {
       throw PatrolActionException(
         'tapAlertButton() failed: no native alert, dialog, or sheet is visible',
       );
