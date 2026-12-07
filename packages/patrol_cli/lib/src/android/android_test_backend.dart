@@ -966,7 +966,11 @@ allprojects { project ->
               packageName: instrumentPackage,
               intentClass: instrumentRunner,
               device: device.id,
-              arguments: {'class': selector},
+              arguments: {
+                'class': selector,
+                if (participant != null)
+                  'patrolDeviceTestEndpoint': participant.coordinator.endpoint,
+              },
             )
             ..disposedBy(scope);
       final stdout = process.listenStdOut((l) {

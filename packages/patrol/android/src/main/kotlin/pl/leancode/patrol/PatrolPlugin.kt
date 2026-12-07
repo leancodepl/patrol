@@ -7,6 +7,11 @@ import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 
 class PatrolPlugin : FlutterPlugin, MethodCallHandler {
+    companion object {
+        @JvmField
+        var deviceTestEndpoint: String? = null
+    }
+
     private lateinit var channel: MethodChannel
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
@@ -15,7 +20,11 @@ class PatrolPlugin : FlutterPlugin, MethodCallHandler {
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {
-        result.notImplemented()
+        if (call.method == "deviceTestEndpoint") {
+            result.success(deviceTestEndpoint)
+        } else {
+            result.notImplemented()
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {

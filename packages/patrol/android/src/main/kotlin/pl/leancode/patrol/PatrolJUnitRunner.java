@@ -54,6 +54,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
 
     @Override
     public void onCreate(Bundle arguments) {
+        PatrolPlugin.deviceTestEndpoint = arguments.getString("patrolDeviceTestEndpoint");
         // Capture coverage configuration before AGP wires up its own dump-on-
         // finish flow. We then disable AGP's auto-dump because AGP performs it
         // during finish() — by which time the process is being torn down and

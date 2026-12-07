@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Run coordinated Android tests from prebuilt APKs with `patrol test-without-building --devices deviceA=ID1,deviceB=ID2`. Build the APKs with `patrol build android --emit-test-manifest`.
+
 - Run coordinated Android tests with `patrol test --devices deviceA=ID1,deviceB=ID2`, using one build on all selected devices.
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which

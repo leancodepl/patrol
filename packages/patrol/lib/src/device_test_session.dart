@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 
@@ -9,9 +10,8 @@ class DeviceTestSession {
   DeviceTestSession(this._test);
 
   final String _test;
-  static const _endpoint = String.fromEnvironment(
-    'PATROL_DEVICE_TEST_ENDPOINT',
-  );
+  static const _channel = MethodChannel('pl.leancode.patrol/main');
+  String? _endpoint;
   var _index = 0;
   var _running = false;
 
@@ -41,7 +41,9 @@ class DeviceTestSession {
   }
 
   Future<bool> _arrive(String target, String phase) async {
-    if (_endpoint.isEmpty) {
+    final endpoint = _endpoint ??=
+        await _channel.invokeMethod<String>('deviceTestEndpoint') ?? '';
+    if (endpoint.isEmpty) {
       throw StateError(
         'Run named-device tests with patrol test --devices '
         'deviceA=<android-id>,deviceB=<android-id>.',
@@ -51,7 +53,7 @@ class DeviceTestSession {
     try {
       final response = await client
           .post(
-            Uri.parse(_endpoint),
+            Uri.parse(endpoint),
             body: jsonEncode([_test, _index, target, phase]),
           )
           .timeout(const Duration(minutes: 3));

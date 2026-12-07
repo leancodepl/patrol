@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/multi_device_coordinator.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/devices.dart';
@@ -97,10 +98,26 @@ class TestWithoutBuildingCommand extends PatrolCommand {
       [final name] => Device.bundledForTest(name),
       _ => null,
     };
-    final devices = bundledDevice != null
-        ? [bundledDevice]
-        : await _deviceFinder.find(wantDevices, flutterCommand: flutterCommand);
-    final device = devices.single;
+    final attached = bundledDevice == null
+        ? await _deviceFinder.getAttachedDevices(flutterCommand: flutterCommand)
+        : [bundledDevice];
+    final namedDevices = resolveNamedDevices(wantDevices, attached);
+    final devices =
+        namedDevices?.values.toList() ??
+        (bundledDevice != null
+            ? [bundledDevice]
+            : _deviceFinder.findDevicesToUse(
+                attachedDevices: attached,
+                wantDevices: wantDevices,
+              ));
+    if (namedDevices != null &&
+        devices.any(
+          (device) => device.targetPlatform != TargetPlatform.android,
+        )) {
+      _logger.err('Named-device tests require Android devices.');
+      return 1;
+    }
+    final device = namedDevices == null ? devices.single : devices.first;
 
     if (device.targetPlatform != TargetPlatform.android &&
         device.targetPlatform != TargetPlatform.iOS) {
@@ -111,6 +128,10 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     }
 
     final onlyTests = stringsArg('only');
+    if (namedDevices != null && onlyTests.isNotEmpty) {
+      _logger.err('Select named-device tests at build time with --target.');
+      return 1;
+    }
     final flavor = switch (device.targetPlatform) {
       TargetPlatform.android => stringArg('flavor') ?? config.android.flavor,
       _ => stringArg('flavor') ?? config.ios.flavor,
@@ -137,16 +158,35 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     try {
       switch (device.targetPlatform) {
         case TargetPlatform.android:
+          final options = AndroidAppOptions(
+            flutter: flutterOpts,
+            packageName:
+                stringArg('package-name') ?? config.android.packageName,
+            appServerPort: super.appServerPort,
+            testServerPort: super.testServerPort,
+            uninstall: false,
+            emitTestManifest: true,
+          );
+          if (namedDevices != null) {
+            final coordinator = await MultiDeviceCoordinator.start(
+              namedDevices.keys,
+            );
+            try {
+              await _androidTestBackend.executeOnDevices(
+                options,
+                namedDevices,
+                coordinator,
+                showFlutterLogs: showFlutterLogs,
+                hideTestSteps: hideTestSteps,
+                clearTestSteps: clearTestSteps,
+              );
+            } finally {
+              await coordinator.close();
+            }
+            break;
+          }
           await _androidTestBackend.executeWithoutBuilding(
-            AndroidAppOptions(
-              flutter: flutterOpts,
-              packageName:
-                  stringArg('package-name') ?? config.android.packageName,
-              appServerPort: super.appServerPort,
-              testServerPort: super.testServerPort,
-              uninstall: false,
-              emitTestManifest: true,
-            ),
+            options,
             device,
             flavor: flavor,
             showFlutterLogs: showFlutterLogs,

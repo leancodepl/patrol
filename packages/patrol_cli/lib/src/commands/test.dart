@@ -333,12 +333,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     if (coordinator != null) {
       scope.addDispose(coordinator.close);
     }
-    final dartDefines = {
-      ...customDartDefines,
-      ...internalDartDefines,
-      if (coordinator != null)
-        'PATROL_DEVICE_TEST_ENDPOINT': coordinator.endpoint,
-    };
+    final dartDefines = {...customDartDefines, ...internalDartDefines};
 
     _logger.detail(
       'Received ${dartDefines.length} --dart-define(s) '
