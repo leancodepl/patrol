@@ -1,3 +1,9 @@
+## Unreleased
+
+- Fix `patrol test`, `build` and `develop` repeating "Please enter a valid option." forever when
+  several devices are attached, `--device` is not passed and stdin ends before a choice (on macOS
+  Dart treats `/dev/null` as a terminal). They now use the first device, as without a terminal.
+
 ## 5.0.0-dev.2
 
 - Add Linux desktop support to `patrol build`, `patrol test` and `patrol develop` (Dart-only).

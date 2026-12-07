@@ -120,12 +120,7 @@ class DeviceFinder {
         return [selectedDevice];
       }
 
-      // Default behavior: use first device
-      final firstDevice = candidates.first;
-      _logger.info(
-        'No device specified, using the first one (${firstDevice.name})',
-      );
-      return [firstDevice];
+      return [_useFirst(candidates)];
     }
 
     if (wantDevices.contains('all')) {
@@ -200,6 +195,14 @@ class DeviceFinder {
     return io.stdin.hasTerminal && !ci.isCI;
   }
 
+  Device _useFirst(List<Device> candidates) {
+    final firstDevice = candidates.first;
+    _logger.info(
+      'No device specified, using the first one (${firstDevice.name})',
+    );
+    return firstDevice;
+  }
+
   /// Prompts the user to select a device from the list of attached devices.
   ///
   /// Returns the selected device or null if the user cancels.
@@ -223,6 +226,9 @@ class DeviceFinder {
         'Selected device: ${selectedDevice.name} (${selectedDevice.id})',
       );
       return selectedDevice;
+    } on NoInputException {
+      // On macOS Dart reports /dev/null as a terminal.
+      return _useFirst(attachedDevices);
     } catch (err) {
       _logger.detail('Interactive device selection failed: $err');
       return null;

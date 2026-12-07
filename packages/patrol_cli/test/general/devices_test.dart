@@ -93,6 +93,23 @@ void main() {
       );
     });
 
+    test('returns the first device when stdin ends before a choice', () {
+      final stdin = MockStdin();
+      when(() => stdin.hasTerminal).thenReturn(true);
+      when(stdin.readLineSync).thenReturn(null);
+
+      expect(
+        IOOverrides.runZoned(
+          () => deviceFinder.findDevicesToUse(
+            attachedDevices: [androidDevice, iosDevice],
+            wantDevices: [],
+          ),
+          stdin: () => stdin,
+        ),
+        [androidDevice],
+      );
+    });
+
     test(
       'returns the device when 1 device is attached and it is also wanted',
       () {
