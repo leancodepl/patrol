@@ -1,8 +1,8 @@
 ---
-title: LambdaTest (TestMu AI)
+title: TestMu AI (formerly LambdaTest)
 ---
 
-[LambdaTest App Test Automation], now renamed to TestMu AI, is a popular cloud
+[TestMu AI App Automation] (formerly LambdaTest) is a popular cloud
 device farm. This page shows how to run Patrol tests on it:
 
 - [Android](#android): switch to `LambdaTestPatrolJUnitRunner` and upload two APKs.
@@ -28,13 +28,13 @@ android {
 // ...
 ```
 
-### Upload to LambdaTest
+### Upload to TestMu AI
 
-To run Android UI tests on LambdaTest:
+To run Android UI tests on TestMu AI:
 
-1. Upload the app under test APK to LambdaTest ([see docs][LT_app_docs])
-2. Upload the instrumentation app APK to LambdaTest ([see docs][LT_test_docs])
-3. Start test execution on LambdaTest ([see docs][LT_execute_docs])
+1. Upload the app under test APK to TestMu AI ([see docs][LT_app_docs])
+2. Upload the instrumentation app APK to TestMu AI ([see docs][LT_test_docs])
+3. Start test execution on TestMu AI ([see docs][LT_execute_docs])
 
 ```
 $ export LAMBDATEST_PROJECT=AwesomeApp # optional
@@ -61,7 +61,7 @@ Uploaded testsuite, "app_id": "lt://APP1016047291733312896265135",
 
 ## iOS (real devices)
 
-LambdaTest runs XCUITest on real devices with one session per test, and it
+TestMu AI runs XCUITest on real devices with one session per test, and it
 decides the sessions before the run starts. It takes the test list from
 `PatrolGeneratedTests.inc` inside `RunnerUITests.xctest`. Without that file the
 whole suite runs as a single `testInvocations()` session.
@@ -73,7 +73,7 @@ set `emit_test_manifest: true` and switch `RunnerUITests.m` to the static runner
 
 ### Build and upload
 
-`#include` only compiles the generated tests in. LambdaTest also needs the file
+`#include` only compiles the generated tests in. TestMu AI also needs the file
 itself inside `RunnerUITests.xctest`, so copy it there after the build:
 
 ```bash
@@ -91,7 +91,7 @@ cp -R "$products/RunnerUITests-Runner.app" lt/tests/Payload/
 (cd lt/tests && zip -qr ../tests.ipa Payload)
 ```
 
-The copy breaks the local code signature. That's fine: LambdaTest re-signs the
+The copy breaks the local code signature. That's fine: TestMu AI re-signs the
 apps before installing them on its devices.
 
 Upload `lt/app.ipa` and `lt/tests.ipa` with `type=xcuit-ios` ([see docs][LT_xcui_docs]).
@@ -101,7 +101,7 @@ Upload `lt/app.ipa` and `lt/tests.ipa` with `type=xcuit-ios` ([see docs][LT_xcui
 Pass the generated classes as `only-testing`.
 
 <Warning>
-  Without `only-testing`, LambdaTest also runs every Objective-C method whose name
+  Without `only-testing`, TestMu AI also runs every Objective-C method whose name
   starts with `test` from SDKs linked into the test runner (for example
   `testBlock` or `testOverride` from the Google Maps SDK). The runner links all
   app pods through `inherit! :complete`, which Patrol requires. These methods
@@ -139,4 +139,4 @@ Each Dart test gets its own session, named after the test.
 [LT_test_docs]: https://www.lambdatest.com/support/docs/getting-started-with-espresso-testing/#step-2-upload-your-test-suite
 [LT_execute_docs]: https://www.lambdatest.com/support/docs/getting-started-with-espresso-testing/#step-3-executing-the-test
 [LT_xcui_docs]: https://www.lambdatest.com/support/docs/getting-started-with-xcuitest/
-[LambdaTest App Test Automation]: https://www.lambdatest.com/app-test-automation
+[TestMu AI App Automation]: https://www.testmuai.com/app-automation/
