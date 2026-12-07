@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Process;
+import 'dart:io' show Process, ProcessResult;
 
+import 'package:collection/collection.dart';
 import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:file/file.dart';
 import 'package:glob/glob.dart';
@@ -219,6 +220,60 @@ class IOSTestBackend {
     return getObservationUrl(line);
   }
 
+  static final _logStreamPid = RegExp(
+    r'^\S+ \S+\s+0x[0-9a-f]+\s+\w+\s+0x[0-9a-f]+\s+(\d+)\s',
+  );
+
+  /// Whether [line] of a simulator's `log stream` comes from the app with
+  /// [bundleId]. Every app on the simulator writes to that stream.
+  ///
+  /// A line without a PID, or a `launchctl list` that lists no apps, gives
+  /// true.
+  @visibleForTesting
+  Future<bool> isFromSimulatorApp(
+    String line, {
+    required String deviceId,
+    required String bundleId,
+  }) async {
+    final pid = _logStreamPid.firstMatch(line)?.group(1);
+    if (pid == null) {
+      return true;
+    }
+    final ProcessResult result;
+    try {
+      result = await _processManager.run([
+        'xcrun',
+        'simctl',
+        'spawn',
+        deviceId,
+        'launchctl',
+        'list',
+      ], runInShell: true);
+    } on Exception catch (err) {
+      _logger.detail('Could not list the apps on the simulator: $err');
+      return true;
+    }
+    if (result.exitCode != 0) {
+      return true;
+    }
+    final apps = [
+      for (final row in LineSplitter.split(result.stdout as String))
+        if (row.split('\t') case [
+          final appPid,
+          _,
+          final label,
+        ] when label.startsWith('UIKitApplication:'))
+          (pid: appPid, label: label),
+    ];
+    if (apps.isEmpty) {
+      return true;
+    }
+    final app = apps.firstWhereOrNull(
+      (app) => app.label.startsWith('UIKitApplication:$bundleId['),
+    );
+    return app?.pid == pid;
+  }
+
   /// Executes the tests of the given [options] on the given [device].
   ///
   /// [build] must be called before this method.
@@ -300,8 +355,28 @@ class IOSTestBackend {
       }) => processLogs.listenStdOut(
         (line) {
           final vmServiceUrl = extractVmServiceUrl(line);
-          if (vmServiceUrl != null) {
-            onVmServiceUrl?.call(vmServiceUrl);
+          if (vmServiceUrl != null && onVmServiceUrl != null) {
+            final bundleId = options.bundleId;
+            if (device.real || bundleId == null) {
+              onVmServiceUrl(vmServiceUrl);
+            } else {
+              unawaited(
+                isFromSimulatorApp(
+                  line,
+                  deviceId: device.id,
+                  bundleId: bundleId,
+                ).then((ownApp) {
+                  if (ownApp) {
+                    onVmServiceUrl(vmServiceUrl);
+                  } else {
+                    _logger.detail(
+                      'Ignored the Dart VM service URL of another app: '
+                      '$vmServiceUrl',
+                    );
+                  }
+                }),
+              );
+            }
           }
 
           onData(line);
