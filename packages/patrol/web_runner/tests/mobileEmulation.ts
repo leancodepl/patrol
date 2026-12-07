@@ -58,22 +58,10 @@ function mobileEmulationScript({ platform, appOrigin }: { platform?: string; app
     return
   }
 
-  // Flutter's default `web/index.html` has no viewport meta tag. Under
-  // Chromium's mobile emulation the page is then first laid out 980 px wide
-  // and zoomed out, until the Flutter engine inserts its own tag and
-  // `visualViewport.scale` changes from about 0.4 to 1. The emulation fires a
-  // resize then (Chrome 91 on Android didn't, when checked), and while handling
-  // it the engine reads the device pixel ratio (which includes the scale)
-  // before the browser has applied the new scale. It computes the view's
-  // physical size and its keyboard inset with different scales, and in debug
-  // builds that fails the assertion "ViewInsets cannot be negative" while the
-  // app starts.
-  //
-  // With the tag in place from the start there is no zoomed-out layout to
-  // leave. The engine removes it and appends an identical one. The
-  // `flt-viewport` attribute is how the engine marks its own tag (checked with
-  // Flutter 3.41), so it is replaced without a warning. A viewport tag the page
-  // declares itself is kept.
+  // Flutter's default index.html has no viewport meta tag, and without one from
+  // the start mobile emulation fails the debug assert "ViewInsets cannot be
+  // negative". `flt-viewport` marks the tag as the engine's, so it replaces it.
+  // A viewport tag the page declares itself is kept.
   const addViewportMeta = () => {
     if (document.head.querySelector('meta[name="viewport"]')) return
 
