@@ -53,16 +53,62 @@ class ProgressTask implements mason_logger.Progress {
 class Logger extends mason_logger.Logger {
   Logger({super.level = mason_logger.Level.info});
 
+  List<void Function()>? _held;
+
+  /// Queues this logger's output until [release]. A view that redraws itself
+  /// in place holds it: lines printed below the view scroll it out of the
+  /// cursor's reach.
+  void hold() => _held ??= [];
+
+  /// Prints the output queued since [hold], in order.
+  void release() {
+    final held = _held;
+    _held = null;
+    held?.forEach((print) => print());
+  }
+
+  /// Writes [message] at once, also while the output is held.
+  void writeThrough(String message) => super.write(message);
+
+  void _print(void Function() print) {
+    if (_held case final held?) {
+      held.add(print);
+    } else {
+      print();
+    }
+  }
+
   mason_logger.Progress task(String message) {
     return ProgressTask(message, io.stdout);
   }
+
+  @override
+  void write(String? message) => _print(() => super.write(message));
+
+  @override
+  void info(String? message, {mason_logger.LogStyle? style}) =>
+      _print(() => super.info(message, style: style));
+
+  @override
+  void detail(String? message, {mason_logger.LogStyle? style}) =>
+      _print(() => super.detail(message, style: style));
+
+  @override
+  void success(String? message, {mason_logger.LogStyle? style}) =>
+      _print(() => super.success(message, style: style));
+
+  @override
+  void err(String? message, {mason_logger.LogStyle? style}) =>
+      _print(() => super.err(message, style: style));
+
+  @override
+  void alert(String? message, {mason_logger.LogStyle? style}) =>
+      _print(() => super.alert(message, style: style));
 
   @override
   void warn(
     String? message, {
     String tag = 'WARN',
     mason_logger.LogStyle? style,
-  }) {
-    super.warn(message, tag: tag);
-  }
+  }) => _print(() => super.warn(message, tag: tag));
 }

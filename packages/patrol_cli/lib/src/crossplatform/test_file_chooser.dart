@@ -77,6 +77,7 @@ class TestFileChooser {
     if (_interactive) {
       _tree = tree;
       _drawnLines = 0;
+      _logger.hold();
       _draw();
     } else {
       _numbered = tree.files;
@@ -189,7 +190,7 @@ class TestFileChooser {
     }
     out.write('${lines.join('\n')}\n');
     _drawnLines = lines.length;
-    _logger.write(out.toString());
+    _logger.writeThrough(out.toString());
   }
 
   /// Ends a choice in progress. The tree hides the terminal cursor until it
@@ -203,7 +204,9 @@ class TestFileChooser {
   }
 
   void _close() {
-    _logger.write('\x1b[${_drawnLines}A\r\x1b[J$_showCursor');
+    _logger
+      ..writeThrough('\x1b[${_drawnLines}A\r\x1b[J$_showCursor')
+      ..release();
     _drawnLines = 0;
     _tree = null;
     _switcher = null;

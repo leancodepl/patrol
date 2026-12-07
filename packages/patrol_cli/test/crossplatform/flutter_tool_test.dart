@@ -881,7 +881,7 @@ void main() {
       final scope = DisposeScope();
       final toolLogger = MockLogger();
       final written = <String>[];
-      when(() => toolLogger.write(any<String>())).thenAnswer((invocation) {
+      when(() => toolLogger.writeThrough(any())).thenAnswer((invocation) {
         written.add(invocation.positionalArguments.first as String);
       });
       final tool =
