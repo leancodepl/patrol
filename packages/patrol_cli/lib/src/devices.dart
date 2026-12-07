@@ -16,13 +16,16 @@ class DeviceFinder {
     required this._processManager,
     required DisposeScope parentDisposeScope,
     required this._logger,
-  }) : _disposeScope = DisposeScope() {
+    bool Function()? isCI,
+  }) : _disposeScope = DisposeScope(),
+       _isCI = isCI ?? (() => ci.isCI) {
     _disposeScope.disposedBy(parentDisposeScope);
   }
 
   final ProcessManager _processManager;
   final DisposeScope _disposeScope;
   final Logger _logger;
+  final bool Function() _isCI;
 
   Future<List<Device>> getAttachedDevices({
     required FlutterCommand flutterCommand,
@@ -192,7 +195,7 @@ class DeviceFinder {
   /// - We have a terminal (stdin.hasTerminal)
   /// - Not running in CI environment
   bool _shouldShowInteractiveSelection() {
-    return io.stdin.hasTerminal && !ci.isCI;
+    return io.stdin.hasTerminal && !_isCI();
   }
 
   Device _useFirst(List<Device> candidates) {

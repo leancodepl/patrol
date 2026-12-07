@@ -97,10 +97,16 @@ void main() {
       final stdin = MockStdin();
       when(() => stdin.hasTerminal).thenReturn(true);
       when(stdin.readLineSync).thenReturn(null);
+      final interactiveFinder = DeviceFinder(
+        processManager: processManager,
+        parentDisposeScope: DisposeScope(),
+        logger: MockLogger(),
+        isCI: () => false,
+      );
 
       expect(
         IOOverrides.runZoned(
-          () => deviceFinder.findDevicesToUse(
+          () => interactiveFinder.findDevicesToUse(
             attachedDevices: [androidDevice, iosDevice],
             wantDevices: [],
           ),
@@ -108,6 +114,7 @@ void main() {
         ),
         [androidDevice],
       );
+      verify(stdin.readLineSync).called(1);
     });
 
     test(
