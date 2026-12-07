@@ -74,7 +74,9 @@ test.describe("against playwright run-server", () => {
   let wsEndpoint: string
 
   test.beforeAll(async () => {
-    runServer = spawn(process.execPath, [playwrightCli, "run-server", "--port", "0", "--host", "127.0.0.1"])
+    // Since Playwright 1.60, run-server drops launch `args` unless started
+    // with --unsafe, and this test passes the user agent as an arg.
+    runServer = spawn(process.execPath, [playwrightCli, "run-server", "--port", "0", "--host", "127.0.0.1", "--unsafe"])
     wsEndpoint = await new Promise<string>((resolve, reject) => {
       runServer.stdout?.on("data", (data: Buffer) => {
         const match = /Listening on (ws:\/\/\S+)/.exec(data.toString())

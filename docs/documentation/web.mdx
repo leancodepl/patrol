@@ -73,7 +73,11 @@ it, a server that never answers keeps the run waiting.
 
 Options that point at files on your machine don't apply to a remote browser:
 the server ignores `--web-executable-path`, `--web-downloads-path` and
-`--web-traces-dir`. `--web-ignore-default-args true` isn't supported either;
+`--web-traces-dir`. Since Playwright 1.60, `run-server` also ignores
+`--web-browser-args`, `--web-ignore-default-args` and `--web-chromium-sandbox`
+unless it was started with `--unsafe`, which lets any client that reaches the
+server pass browser arguments, so use it only on a server that just your CI can
+reach. `--web-ignore-default-args true` isn't supported with a remote browser;
 pass a JSON list of the arguments to skip instead.
 
 #### Starting a Playwright server
@@ -84,23 +88,23 @@ browser first (`--with-deps` also installs the system libraries it needs on
 Linux):
 
 ```bash
-npx -y playwright@1.56.0 install --with-deps chromium
-npx -y playwright@1.56.0 run-server --port 3000 --host 0.0.0.0
+npx -y playwright@1.61.1 install --with-deps chromium
+npx -y playwright@1.61.1 run-server --port 3000 --host 0.0.0.0
 ```
 
 or use the official Docker image:
 
 ```bash
 docker run -p 3000:3000 --rm --init -it --workdir /home/pwuser --user pwuser \
-  mcr.microsoft.com/playwright:v1.56.0-noble \
-  /bin/sh -c "npx -y playwright@1.56.0 run-server --port 3000 --host 0.0.0.0"
+  mcr.microsoft.com/playwright:v1.61.1-noble \
+  /bin/sh -c "npx -y playwright@1.61.1 run-server --port 3000 --host 0.0.0.0"
 ```
 
 <Warning>
   The server must run the same Playwright version as Patrol's web runner (the
   `playwright` version in `web_runner/package.json` of the `patrol` package you
-  use; 1.56.0 in the examples above). Only the major and minor versions are
-  compared, so 1.56.x works with 1.56.0. With a different version the
+  use; 1.61.1 in the examples above). Only the major and minor versions are
+  compared, so 1.61.x works with 1.61.1. With a different version the
   connection fails with `428 Precondition Required` and a "Playwright version
   mismatch" message.
 </Warning>
