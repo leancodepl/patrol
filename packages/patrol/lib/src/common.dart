@@ -307,7 +307,12 @@ void patrolTest(
         // Patrol log that test is finished
         // If test fails this code will not be executed
         patrolLog
-          ..log(LogEntry(message: 'All tests done. "r" rerun, "q" quit'))
+          ..log(
+            LogEntry(
+              message:
+                  'All tests were executed. Press "r" to start again or "q" to quit',
+            ),
+          )
           ..log(
             ConfigEntry(config: const {ConfigEntry.developCompletedKey: true}),
           );

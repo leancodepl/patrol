@@ -1,8 +1,3 @@
-## Unreleased
-
-- The message after the last test of a `patrol develop` session names `t`, which switches the
-  test file. (#3451)
-
 ## 5.0.0-dev.2
 
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
