@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Validate named device mappings in `patrol test --devices deviceA=ID1,deviceB=ID2` before building.
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it

@@ -3,7 +3,6 @@ import 'dart:io' as io;
 
 import 'package:ci/ci.dart' as ci;
 import 'package:dispose_scope/dispose_scope.dart';
-import 'package:meta/meta.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/interactive_prompts.dart';
 import 'package:patrol_cli/src/base/logger.dart';
@@ -87,7 +86,6 @@ class DeviceFinder {
   ///   `'all'`.
   ///
   /// * Throws if any of the [wantDevices] isn't attached.
-  @visibleForTesting
   List<Device> findDevicesToUse({
     required List<Device> attachedDevices,
     required List<String> wantDevices,
@@ -214,6 +212,41 @@ class DeviceFinder {
       return null;
     }
   }
+}
+
+Map<String, Device>? resolveNamedDevices(
+  List<String> selectors,
+  List<Device> attachedDevices,
+) {
+  if (selectors.length < 2 ||
+      !selectors.any((value) {
+        final selector = value.trim();
+        return selector.contains('=') &&
+            !attachedDevices.any((d) => d.id == selector || d.name == selector);
+      })) {
+    return null;
+  }
+
+  final devices = <String, Device>{};
+  final selectedIds = <String>{};
+  for (final selector in selectors) {
+    final parts = selector.split('=').map((part) => part.trim()).toList();
+    if (parts.length != 2 || parts.any((part) => part.isEmpty)) {
+      throwToolExit('Invalid device mapping "$selector". Use name=device-id.');
+    }
+    final [name, id] = parts;
+    if (devices.containsKey(name)) {
+      throwToolExit('Duplicate device name "$name".');
+    }
+    if (!selectedIds.add(id)) {
+      throwToolExit('Duplicate device ID "$id".');
+    }
+    devices[name] = attachedDevices.firstWhere(
+      (device) => device.id == id,
+      orElse: () => throwToolExit('Device $id is not attached'),
+    );
+  }
+  return devices;
 }
 
 class Device {

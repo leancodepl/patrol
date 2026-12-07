@@ -167,9 +167,26 @@ class TestCommand extends PatrolCommand {
       _ => null,
     };
 
-    final devices = bundledDevice != null
-        ? [bundledDevice]
-        : await _deviceFinder.find(wantDevices, flutterCommand: flutterCommand);
+    final List<Device> devices;
+    if (bundledDevice != null) {
+      devices = [bundledDevice];
+    } else {
+      final attached = await _deviceFinder.getAttachedDevices(
+        flutterCommand: flutterCommand,
+      );
+      final namedDevices = resolveNamedDevices(wantDevices, attached);
+      if (namedDevices != null) {
+        for (final entry in namedDevices.entries) {
+          _logger.detail('Selected device ${entry.key} (${entry.value.id})');
+        }
+        _logger.err('Running tests on multiple devices is not yet supported.');
+        return 1;
+      }
+      devices = _deviceFinder.findDevicesToUse(
+        attachedDevices: attached,
+        wantDevices: wantDevices,
+      );
+    }
 
     _logger.detail('Received ${devices.length} device(s) to run on');
     for (final device in devices) {
