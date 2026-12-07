@@ -1,5 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show ProcessResult;
+import 'dart:io' show ProcessResult, ProcessSignal;
 
 import 'package:dispose_scope/dispose_scope.dart';
 import 'package:file/file.dart';
@@ -14,6 +15,8 @@ import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/testing.dart';
 import 'package:process/process.dart';
 import 'package:test/test.dart';
+
+import '../src/fakes.dart' show FakeProcess;
 
 const legacyRunnerLine = 'PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests)';
 
@@ -580,10 +583,17 @@ void main() {
         '41000\t0\tUIKitApplication:com.example.app.other[a1b2][rb-legacy]\n'
         '-\t0\tcom.apple.mobile.keybagd\n';
 
-    void stubLaunchctl(String stdout, {int exitCode = 0}) {
-      when(
-        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
-      ).thenAnswer((_) async => ProcessResult(0, exitCode, stdout, ''));
+    late FakeProcess launchctl;
+
+    void stubLaunchctl(String stdout, {int? exitCode = 0}) {
+      when(() => processManager.start(any())).thenAnswer((_) async {
+        launchctl = FakeProcess();
+        if (exitCode != null) {
+          launchctl.writeStdout(stdout);
+          Timer.run(() => launchctl.exit(exitCode));
+        }
+        return launchctl;
+      });
     }
 
     Future<bool> fromApp(String line) => iosTestBackend.isFromSimulatorApp(
@@ -610,14 +620,14 @@ void main() {
 
       expect(await fromApp(vmServiceLine(39258)), isTrue);
       verify(
-        () => processManager.run([
+        () => processManager.start([
           'xcrun',
           'simctl',
           'spawn',
           'SIM-ID',
           'launchctl',
           'list',
-        ], runInShell: true),
+        ]),
       ).called(1);
     });
 
@@ -649,6 +659,21 @@ void main() {
         await fromApp('flutter: The Dart VM service is listening on http://x/'),
         isTrue,
       );
+    });
+
+    test('accepts the line and kills launchctl when it does not answer in '
+        'time', () async {
+      stubLaunchctl('', exitCode: null);
+
+      final ownApp = await iosTestBackend.isFromSimulatorApp(
+        vmServiceLine(13320),
+        deviceId: 'SIM-ID',
+        bundleId: 'com.example.app',
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(ownApp, isTrue);
+      expect(launchctl.signals, [ProcessSignal.sigkill]);
     });
   });
 

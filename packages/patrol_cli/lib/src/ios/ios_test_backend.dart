@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Process, ProcessResult;
+import 'dart:io' show Process, ProcessSignal;
 
 import 'package:collection/collection.dart';
 import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
@@ -227,37 +227,50 @@ class IOSTestBackend {
   /// Whether [line] of a simulator's `log stream` comes from the app with
   /// [bundleId]. Every app on the simulator writes to that stream.
   ///
-  /// A line without a PID, or a `launchctl list` that lists no apps, gives
-  /// true.
+  /// A line without a PID, or a `launchctl list` that fails, lists no apps or
+  /// outlives [timeout], gives true.
   @visibleForTesting
   Future<bool> isFromSimulatorApp(
     String line, {
     required String deviceId,
     required String bundleId,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     final pid = _logStreamPid.firstMatch(line)?.group(1);
     if (pid == null) {
       return true;
     }
-    final ProcessResult result;
+    final String list;
     try {
-      result = await _processManager.run([
+      // No shell: a kill must reach `xcrun` itself.
+      final process = await _processManager.start([
         'xcrun',
         'simctl',
         'spawn',
         deviceId,
         'launchctl',
         'list',
-      ], runInShell: true);
+      ]);
+      final output = process.stdout.transform(utf8.decoder).join();
+      unawaited(process.stderr.drain<void>());
+      final exitCode = await process.exitCode.timeout(
+        timeout,
+        onTimeout: () {
+          process.kill(ProcessSignal.sigkill);
+          return -1;
+        },
+      );
+      if (exitCode != 0) {
+        _logger.detail('launchctl list on the simulator ended with $exitCode');
+        return true;
+      }
+      list = await output;
     } on Exception catch (err) {
       _logger.detail('Could not list the apps on the simulator: $err');
       return true;
     }
-    if (result.exitCode != 0) {
-      return true;
-    }
     final apps = [
-      for (final row in LineSplitter.split(result.stdout as String))
+      for (final row in LineSplitter.split(list))
         if (row.split('\t') case [
           final appPid,
           _,
