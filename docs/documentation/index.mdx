@@ -460,6 +460,20 @@ Check out our video version of this tutorial on YouTube!
               click **+**, and select `FlutterGeneratedPluginSwiftPackage`.
 
               ![Xcode RunnerUITests Frameworks and Libraries](/assets/ios_spm_frameworks.png)
+
+              If some of your plugins still come from CocoaPods, don't add `RunnerUITests`
+              to `ios/Podfile`. Instead, go to **RunnerUITests > Build Settings** and set
+              **Other Linker Flags** (`OTHER_LDFLAGS`) to an empty value. Runner's
+              `Flutter/Debug.xcconfig` includes the app's CocoaPods link flags. Without the empty
+              value, the test bundle links the pods' frameworks without embedding them, and fails
+              with `Library not loaded: @rpath/...`.
+
+              <Info>
+                If linking `Runner` fails with `ld: framework 'XCTest' not found`, go to
+                **Runner > Build Settings** and set **Enable Testing Search Paths**
+                (`ENABLE_TESTING_SEARCH_PATHS`) to **Yes**. Patrol's Swift package links
+                XCTest into the app when the Patrol CLI builds it.
+              </Info>
             </Tab>
           </Tabs>
         </Step>
@@ -486,6 +500,12 @@ Check out our video version of this tutorial on YouTube!
             the `RunnerUITests` have the same Configuration Set selected as the `Runner`:
 
           ![Xcode config setup](/assets/ios_runner_configs.png)
+
+          In a Flutter app, these are `Flutter/Debug.xcconfig` and `Flutter/Release.xcconfig`.
+          Don't leave `RunnerUITests` on CocoaPods' `Pods-Runner-RunnerUITests.*.xcconfig`,
+          which `pod install` sets when it adds the target from `ios/Podfile`. They don't set
+          `FLUTTER_ROOT`, so the `xcode_backend` build phases below fail with
+          `/bin/sh: /packages/flutter_tools/bin/xcode_backend.sh: No such file or directory`.
         </Step>
 
         <Step id="add-build-phases">
