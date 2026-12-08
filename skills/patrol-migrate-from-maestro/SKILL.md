@@ -186,8 +186,11 @@ it in the report.
    no config every call throws `UnimplementedError`.
 5. Put assertions where the flow has them; the final `assertVisible` becomes a
    `waitUntilVisible()` at the end. A widget that is on screen but not hit-testable
-   (in some apps a read-only field) never counts as visible: assert it with
-   `waitUntilExists()`.
+   (in some apps the text of a read-only field) never counts as visible, and
+   `waitUntilExists()` alone passes off-screen too. Bring its hit-testable keyed
+   parent on screen first, then check the widget inside it:
+   `await $(keys.form.idField).scrollTo();` and
+   `await $(keys.form.idField).$(expectedId).waitUntilExists();`.
 6. Run the test until it is green (see *Running tests*).
 7. If the project uses modules, move the new code into them and rerun.
 
