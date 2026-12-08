@@ -9,13 +9,13 @@ import 'package:vm_service/vm_service_io.dart' as vms;
 /// Collects Dart line coverage from inside the running app and writes one
 /// cumulative LCOV file per app process into a directory the patrol native
 /// runner picks up after every test (it appends it to JaCoCo's `coverage.ec` so
-/// BrowserStack's coverage endpoint returns a merged report).
+/// the device farm returns a merged report).
 ///
 /// The VM service reports coverage cumulatively per isolate, so each snapshot
 /// is a superset of the previous one. We overwrite one file per process rather
 /// than emitting one file per test: keeping every per-test snapshot would
 /// duplicate earlier coverage in every later record and grow the appended
-/// payload roughly quadratically, risking BrowserStack's coverage size limit on
+/// payload roughly quadratically, risking the farm's coverage size limit on
 /// large suites. A restarted process (test orchestrator on, or the app
 /// relaunching mid-suite) starts a fresh isolate, so it gets its own file.
 ///
@@ -23,30 +23,37 @@ import 'package:vm_service/vm_service_io.dart' as vms;
 /// process and can't read that directory, so it asks for the coverage over the
 /// app service instead (see [collectLcov] and [jacocoExecutionData]).
 ///
-/// Activated by `--dart-define=PATROL_BS_COVERAGE=true`. Optional
-/// `--dart-define=PATROL_BS_COVERAGE_PACKAGES=foo,bar` restricts collection
+/// Activated by `--dart-define=PATROL_FARM_COVERAGE=true`. Optional
+/// `--dart-define=PATROL_FARM_COVERAGE_PACKAGES=foo,bar` restricts collection
 /// to a comma-separated set of package regexps (matched against the package
 /// name from `package_config.json`). Defaults to including everything except
 /// `dart:`/`package:flutter/`/`package:flutter_test/`/`package:patrol`.
-class BrowserStackCoverage {
-  BrowserStackCoverage._();
+class DeviceFarmCoverage {
+  DeviceFarmCoverage._();
 
-  /// Whether the BS coverage hook is enabled. Wired via `--dart-define`.
-  static const enabled = bool.fromEnvironment('PATROL_BS_COVERAGE');
+  /// Whether the coverage hook is enabled. Wired via `--dart-define`.
+  ///
+  /// The `PATROL_BS_COVERAGE*` names from patrol 4.x still work; for
+  /// `_PACKAGES` and `_FORCE_COMPILE` the new name wins when both are set.
+  static const enabled =
+      bool.fromEnvironment('PATROL_FARM_COVERAGE') ||
+      bool.fromEnvironment('PATROL_BS_COVERAGE');
 
-  static const _packagesEnv = String.fromEnvironment(
-    'PATROL_BS_COVERAGE_PACKAGES',
-  );
+  static const _packagesEnv =
+      bool.hasEnvironment('PATROL_FARM_COVERAGE_PACKAGES')
+      ? String.fromEnvironment('PATROL_FARM_COVERAGE_PACKAGES')
+      : String.fromEnvironment('PATROL_BS_COVERAGE_PACKAGES');
 
-  static const _forceCompileSet = bool.hasEnvironment(
-    'PATROL_BS_COVERAGE_FORCE_COMPILE',
-  );
-  static const _forceCompileEnv = bool.fromEnvironment(
-    'PATROL_BS_COVERAGE_FORCE_COMPILE',
-  );
+  static const _forceCompileSet =
+      bool.hasEnvironment('PATROL_FARM_COVERAGE_FORCE_COMPILE') ||
+      bool.hasEnvironment('PATROL_BS_COVERAGE_FORCE_COMPILE');
+  static const _forceCompileEnv =
+      bool.hasEnvironment('PATROL_FARM_COVERAGE_FORCE_COMPILE')
+      ? bool.fromEnvironment('PATROL_FARM_COVERAGE_FORCE_COMPILE')
+      : bool.fromEnvironment('PATROL_BS_COVERAGE_FORCE_COMPILE');
 
   /// Whether never-executed lines are reported too, like `flutter test
-  /// --coverage`. `PATROL_BS_COVERAGE_FORCE_COMPILE` wins when set; unset, it
+  /// --coverage`. `PATROL_FARM_COVERAGE_FORCE_COMPILE` wins when set; unset, it
   /// is on only if [_libraryFilters] keep the compile to the app's own code.
   static final bool _forceCompile = _forceCompileSet
       ? _forceCompileEnv
@@ -118,7 +125,7 @@ class BrowserStackCoverage {
       var uri = info.serverUri;
       if (uri == null) {
         throw StateError(
-          'VM service URI unavailable. Patrol BS coverage requires the app to '
+          'VM service URI unavailable. Patrol device-farm coverage requires the app to '
           'be built in debug mode (which patrol does by default).',
         );
       }
@@ -175,7 +182,7 @@ class BrowserStackCoverage {
       );
     } catch (err, st) {
       // ignore: avoid_print -- coverage failure must not fail the test.
-      print('BrowserStackCoverage: failed to record $testName: $err\n$st');
+      print('DeviceFarmCoverage: failed to record $testName: $err\n$st');
     }
   }
 
@@ -203,7 +210,7 @@ class BrowserStackCoverage {
       return snapshot.lcov;
     } catch (err, st) {
       // ignore: avoid_print -- coverage failure must not fail the test.
-      print('BrowserStackCoverage: failed to collect coverage: $err\n$st');
+      print('DeviceFarmCoverage: failed to collect coverage: $err\n$st');
       return null;
     }
   }
@@ -219,14 +226,14 @@ class BrowserStackCoverage {
     } on MissingPluginException {
       // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
       print(
-        'BrowserStackCoverage: PatrolPlugin is not registered in the app, so '
+        'DeviceFarmCoverage: PatrolPlugin is not registered in the app, so '
         'JaCoCo coverage cannot be read. Build the app with a patrol_cli that '
         'matches this patrol version.',
       );
       return null;
     } catch (err) {
       // ignore: avoid_print -- coverage failure must not fail the test.
-      print('BrowserStackCoverage: reading JaCoCo coverage failed: $err');
+      print('DeviceFarmCoverage: reading JaCoCo coverage failed: $err');
       return null;
     }
   }
@@ -245,7 +252,7 @@ class BrowserStackCoverage {
         : _libraryFilters.join(' ');
     // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
     print(
-      'BrowserStackCoverage: $what '
+      'DeviceFarmCoverage: $what '
       '($files files, ${elapsed.inMilliseconds}ms, '
       'forceCompile=$_forceCompile, libraryFilters=$scope'
       '${details == null ? '' : ', $details'})',
@@ -315,20 +322,20 @@ class BrowserStackCoverage {
     final String message;
     if (_forceCompile && _libraryFilters.isEmpty) {
       message =
-          'PATROL_BS_COVERAGE_FORCE_COMPILE=true without plain-prefix '
-          'PATROL_BS_COVERAGE_PACKAGES (e.g. ^package:my_app/) force-compiles '
+          'PATROL_FARM_COVERAGE_FORCE_COMPILE=true without plain-prefix '
+          'PATROL_FARM_COVERAGE_PACKAGES (e.g. ^package:my_app/) force-compiles '
           'the whole program, Flutter and the SDK included, on every '
           'collection. Large suites will hit the device-farm session limit.';
     } else if (!_forceCompile && !_forceCompileSet) {
       message =
-          'force-compile is off because PATROL_BS_COVERAGE_PACKAGES is not a '
+          'force-compile is off because PATROL_FARM_COVERAGE_PACKAGES is not a '
           'list of plain prefixes (e.g. ^package:my_app/), so only executed '
           'code is reported. Set it to also count never-executed lines.';
     } else {
       return;
     }
     // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
-    print('BrowserStackCoverage: $message');
+    print('DeviceFarmCoverage: $message');
   }
 
   /// The in-scope libraries currently loaded in [isolateId] — i.e. the ones a
@@ -439,7 +446,7 @@ class BrowserStackCoverage {
     _missingDirLogged = true;
     // ignore: avoid_print -- coverage diagnostics go through stdout/logcat.
     print(
-      'BrowserStackCoverage: PATROL_COVERAGE_DIR is not set, so nothing is '
+      'DeviceFarmCoverage: PATROL_COVERAGE_DIR is not set, so nothing is '
       'written after each test. That is expected with the :patrolTest layout, '
       'where the runner asks for coverage itself. With the in-app layout it '
       'means the runner is not collecting: pass coverage=true to the '
@@ -454,7 +461,7 @@ class BrowserStackCoverage {
       return _cachedDir;
     }
     try {
-      // Exported by the native runner (BrowserStackCoverage.kt) only when the
+      // Exported by the native runner (DeviceFarmCoverage.kt) only when the
       // instrumentation runs with coverage=true.
       final dir = Platform.environment['PATROL_COVERAGE_DIR'];
       if (dir == null) {
@@ -469,7 +476,7 @@ class BrowserStackCoverage {
       return _cachedDir;
     } catch (err) {
       // ignore: avoid_print -- coverage diagnostics must not fail the test.
-      print('BrowserStackCoverage: creating the coverage dir failed: $err');
+      print('DeviceFarmCoverage: creating the coverage dir failed: $err');
       return null;
     }
   }

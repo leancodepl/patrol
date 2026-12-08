@@ -8,9 +8,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
-import 'package:patrol/src/bs_coverage.dart';
 import 'package:patrol/src/develop_generation.dart';
 import 'package:patrol/src/develop_view_assertion.dart';
+import 'package:patrol/src/device_farm_coverage.dart';
 import 'package:patrol/src/devtools_service_extensions/devtools_service_extensions.dart';
 import 'package:patrol/src/global_state.dart' as global_state;
 
@@ -134,7 +134,7 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
             'tearDown(): test "$testName" in group "$_currentDartTest", passed: $passed',
           );
 
-          await BrowserStackCoverage.recordTestCompleted(
+          await DeviceFarmCoverage.recordTestCompleted(
             testName: testName,
             testFilePath: _currentDartTest!,
             passed: passed,

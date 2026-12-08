@@ -384,3 +384,7 @@ the Inbox before 5.0.0 is released.
 - #3476, `patrol` / `patrol_cli` (Android): the Dart coverage that `patrol` 5.0 embeds in a
   device farm's `.ec` file is gzipped. Run `patrol coverage pull` from `patrol_cli` 5.0 or newer; an
   older CLI fails to parse such a file.
+- #3476, `patrol` (Android): the coverage dart-defines are now `PATROL_FARM_COVERAGE`,
+  `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE`. The `PATROL_BS_COVERAGE*`
+  names still work; switch when convenient. Coverage log lines now start with `DeviceFarmCoverage:`
+  instead of `BrowserStackCoverage:` / `BS coverage:`, so update scripts that grep the device log.

@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io' show gzip;
 import 'dart:typed_data';
 
-/// Result of splitting a BrowserStack Espresso JaCoCo `.ec` file into its
+/// Result of splitting a device-farm JaCoCo `.ec` file into its
 /// standard JaCoCo blocks and the Dart coverage chunks patrol appended.
-class BsCoverageSplitResult {
-  BsCoverageSplitResult({
+class CoverageSplitResult {
+  CoverageSplitResult({
     required this.jacocoBytes,
     required this.dartLcov,
     required this.jacocoSessions,
@@ -48,7 +48,7 @@ class BsCoverageSplitResult {
 ///
 /// Throws a [FormatException] on a malformed stream or a truncated/partial set
 /// of Dart chunks, rather than silently writing an incomplete LCOV.
-BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
+CoverageSplitResult splitJacocoExec(Uint8List bytes) {
   final reader = _CompactReader(bytes);
   final out = BytesBuilder();
   // Keyed by run id: under clearPackageData every test appends its own run.
@@ -159,7 +159,7 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
     lcov.write(_decodeLcov(payload.takeBytes(), runId));
   }
 
-  return BsCoverageSplitResult(
+  return CoverageSplitResult(
     jacocoBytes: out.toBytes(),
     dartLcov: lcov.toString(),
     jacocoSessions: sessions,

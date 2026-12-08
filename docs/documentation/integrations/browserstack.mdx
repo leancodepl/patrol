@@ -255,14 +255,16 @@ Nothing on the device side is BrowserStack-specific: the same setup works on oth
     Instrument the app under test: in **android/app/build.gradle.kts** set `enableAndroidTestCoverage = true` (AGP 8+; `testCoverageEnabled = true` on AGP 7) on the debug build type.
   </Step>
   <Step>
-    Build with `--dart-define=PATROL_BS_COVERAGE=true` and `--dart-define=PATROL_BS_COVERAGE_PACKAGES=^package:my_app/` (comma-separate several prefixes).
+    Build with `--dart-define=PATROL_FARM_COVERAGE=true` and `--dart-define=PATROL_FARM_COVERAGE_PACKAGES=^package:my_app/` (comma-separate several prefixes).
 
-    With `PATROL_BS_COVERAGE_PACKAGES` set to plain anchored prefixes, Patrol force-compiles your own libraries before collecting, so never-executed lines count towards the total, the same way `flutter test --coverage` counts them. The prefixes are handed to the VM as library filters, so only your code is compiled, and only once per app process.
+    Before patrol 5.0 these defines were named `PATROL_BS_COVERAGE*`. Patrol 5.0 still accepts the old names.
 
-    Override the default with `--dart-define=PATROL_BS_COVERAGE_FORCE_COMPILE=false` to report only the code the suite executed. It is the cheapest mode, and the percentage is relative to loaded code, not the whole app.
+    With `PATROL_FARM_COVERAGE_PACKAGES` set to plain anchored prefixes, Patrol force-compiles your own libraries before collecting, so never-executed lines count towards the total, the same way `flutter test --coverage` counts them. The prefixes are handed to the VM as library filters, so only your code is compiled, and only once per app process.
+
+    Override the default with `--dart-define=PATROL_FARM_COVERAGE_FORCE_COMPILE=false` to report only the code the suite executed. It is the cheapest mode, and the percentage is relative to loaded code, not the whole app.
 
     <Warning>
-      Leave `PATROL_BS_COVERAGE_PACKAGES` unset, or use regexp syntax such as `^package:(a|b)/`, and the filter cannot be passed to the VM. Patrol then falls back to executed-code-only coverage, because force-compiling without a filter walks the whole program, Flutter framework and SDK included, on every collection — minutes per test instead of seconds. Forcing it anyway with `PATROL_BS_COVERAGE_FORCE_COMPILE=true` logs a warning.
+      Leave `PATROL_FARM_COVERAGE_PACKAGES` unset, or use regexp syntax such as `^package:(a|b)/`, and the filter cannot be passed to the VM. Patrol then falls back to executed-code-only coverage, because force-compiling without a filter walks the whole program, Flutter framework and SDK included, on every collection — minutes per test instead of seconds. Forcing it anyway with `PATROL_FARM_COVERAGE_FORCE_COMPILE=true` logs a warning.
 
       With `useOrchestrator:true` every test runs in a fresh process, so the compile is paid per test rather than once per shard. For large suites, prefer `useOrchestrator:false` or add shards.
     </Warning>

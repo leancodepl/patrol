@@ -18,7 +18,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * Bridges Dart coverage (gathered on-device by patrol's Dart side) into the
- * JaCoCo `.ec` file that BrowserStack's coverage pipeline picks up.
+ * JaCoCo `.ec` file that the device farm picks up.
  *
  * Strategy: patrol's Dart side writes one LCOV file per app process into
  * `<filesDir>/patrol_coverage/` (cumulative within a process; a new file when
@@ -40,12 +40,12 @@ import java.util.zip.GZIPOutputStream
  * The runId is only written in shell-append mode, so a single-run file stays
  * readable by `patrol_cli` releases that predate it.
  */
-internal object BrowserStackCoverage {
-    private const val TAG = "BrowserStackCoverage"
+internal object DeviceFarmCoverage {
+    private const val TAG = "DeviceFarmCoverage"
 
     const val ID_PREFIX = DART_COVERAGE_ID_PREFIX
 
-    // Read by bs_coverage.dart; set in the app process before Flutter starts.
+    // Read by device_farm_coverage.dart; set in the app process before Flutter starts.
     const val DART_COVERAGE_DIR_ENV = "PATROL_COVERAGE_DIR"
 
     fun dartCoverageDir(context: Context): File = File(context.filesDir, "patrol_coverage")
@@ -276,7 +276,7 @@ private const val MAX_CHUNK_BYTES = 48_000
 
 /**
  * Writes [lcov], gzipped, to [out] as JaCoCo session blocks the host
- * reassembles (see [BrowserStackCoverage]). Returns the number of blocks
+ * reassembles (see [DeviceFarmCoverage]). Returns the number of blocks
  * written. [runId] tags the chunks when one file holds several runs; no ':'
  * allowed, the host splits the id on it.
  */

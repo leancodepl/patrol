@@ -6,8 +6,8 @@ import 'dart:convert';
 
 import 'package:http_multi_server/http_multi_server.dart';
 import 'package:patrol/patrol.dart';
-import 'package:patrol/src/bs_coverage.dart';
 import 'package:patrol/src/common.dart';
+import 'package:patrol/src/device_farm_coverage.dart';
 import 'package:patrol/src/phases.dart';
 import 'package:patrol/src/platform/contracts/contracts.dart';
 import 'package:patrol/src/platform/contracts/patrol_app_service_server.dart';
@@ -98,16 +98,14 @@ class PatrolAppService extends PatrolAppServiceServer {
   ///
   /// Patrol's normal flow runs with the Android test orchestrator ON: every
   /// test gets a fresh process (and a fresh app service), so the per-test
-  /// completers below are used exactly once. BrowserStack Dart coverage runs
+  /// completers below are used exactly once. Device-farm Dart coverage runs
   /// with the orchestrator OFF so JaCoCo accumulates in a single process — then
   /// the same app service serves every `runDartTest`, and the completers must be
   /// recreated after each test (see [markDartTestAsCompleted]). Gated on the
   /// coverage dart-define so the normal flow is byte-for-byte unchanged.
   final bool reuseAcrossTests;
 
-  static const _reuseAcrossTestsDefault = bool.fromEnvironment(
-    'PATROL_BS_COVERAGE',
-  );
+  static const _reuseAcrossTestsDefault = DeviceFarmCoverage.enabled;
 
   /// A completer that completes with the Dart test request made by the native
   /// side.
@@ -274,10 +272,10 @@ class PatrolAppService extends PatrolAppServiceServer {
   Future<CollectCoverageResponse> collectCoverage() async {
     print('PatrolAppService.collectCoverage() called');
 
-    final jacoco = await BrowserStackCoverage.jacocoExecutionData();
+    final jacoco = await DeviceFarmCoverage.jacocoExecutionData();
     return CollectCoverageResponse(
-      processId: BrowserStackCoverage.processId,
-      dartLcov: await BrowserStackCoverage.collectLcov(),
+      processId: DeviceFarmCoverage.processId,
+      dartLcov: await DeviceFarmCoverage.collectLcov(),
       jacocoExecutionData: jacoco == null ? null : base64Encode(jacoco),
     );
   }

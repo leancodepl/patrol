@@ -4,7 +4,7 @@ import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/commands/coverage_pull.dart';
-import 'package:patrol_cli/src/coverage/bs_coverage_splitter.dart';
+import 'package:patrol_cli/src/coverage/coverage_splitter.dart';
 import 'package:test/test.dart';
 
 import '../src/jacoco_exec_writer.dart';

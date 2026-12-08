@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io' show gzip;
 import 'dart:typed_data';
 
-import 'package:patrol_cli/src/coverage/bs_coverage_splitter.dart';
+import 'package:patrol_cli/src/coverage/coverage_splitter.dart';
 import 'package:test/test.dart';
 
 import '../src/jacoco_exec_writer.dart';

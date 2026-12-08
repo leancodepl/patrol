@@ -16,7 +16,7 @@ class PatrolPlugin : FlutterPlugin, MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: Result) {
         when (call.method) {
-            "getJacocoExecutionData" -> result.success(BrowserStackCoverage.jacocoExecutionData())
+            "getJacocoExecutionData" -> result.success(DeviceFarmCoverage.jacocoExecutionData())
             else -> result.notImplemented()
         }
     }
