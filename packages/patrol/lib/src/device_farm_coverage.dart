@@ -33,11 +33,11 @@ class DeviceFarmCoverage {
 
   /// Whether the coverage hook is enabled. Wired via `--dart-define`.
   ///
-  /// The `PATROL_BS_COVERAGE*` names from patrol 4.x still work; for
-  /// `_PACKAGES` and `_FORCE_COMPILE` the new name wins when both are set.
-  static const enabled =
-      bool.fromEnvironment('PATROL_FARM_COVERAGE') ||
-      bool.fromEnvironment('PATROL_BS_COVERAGE');
+  /// The `PATROL_BS_COVERAGE*` names from patrol 4.x still work; the
+  /// `PATROL_FARM_COVERAGE*` ones win when both are set.
+  static const enabled = bool.hasEnvironment('PATROL_FARM_COVERAGE')
+      ? bool.fromEnvironment('PATROL_FARM_COVERAGE')
+      : bool.fromEnvironment('PATROL_BS_COVERAGE');
 
   static const _packagesEnv =
       bool.hasEnvironment('PATROL_FARM_COVERAGE_PACKAGES')

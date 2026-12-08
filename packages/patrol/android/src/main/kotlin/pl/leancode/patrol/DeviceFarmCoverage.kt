@@ -37,13 +37,11 @@ import java.util.zip.GZIPOutputStream
  * Each appended block uses the id format:
  *   `PATROL_DART_COV:[<runId>:]<sequence>:<total>:<base64_chunk>`
  * which `patrol coverage pull` reassembles on the host side, per `runId`.
- * The runId is only written in shell-append mode, so a single-run file stays
- * readable by `patrol_cli` releases that predate it.
+ * The runId is written whenever one file can hold several runs (shell append,
+ * `:patrolTest`).
  */
 internal object DeviceFarmCoverage {
     private const val TAG = "DeviceFarmCoverage"
-
-    const val ID_PREFIX = DART_COVERAGE_ID_PREFIX
 
     // Read by device_farm_coverage.dart; set in the app process before Flutter starts.
     const val DART_COVERAGE_DIR_ENV = "PATROL_COVERAGE_DIR"

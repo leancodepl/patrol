@@ -212,7 +212,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             // file next to the destination, then swap it in with a single
             // rename. Writing straight into covFile leaves it holding JaCoCo
             // and zero Dart blocks for the entire duration of the append; a
-            // process killed in that window - e.g. by the BrowserStack session
+            // process killed in that window - e.g. by a farm's session
             // timeout - hands the farm a Dart-less .ec, losing every earlier
             // test's Dart coverage.
             File staging = new File(covFile.getAbsolutePath() + ".patrol-staging");
@@ -778,7 +778,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                     );
                 }
 
-                // The next line kills the app, and its coverage with it.
+                // Collect before forceStopApp below, which ends the app's coverage.
                 collectAppCoverage();
                 closePatrolAppServiceClient();
                 PatrolServer.Companion.getAppReady().close();
@@ -790,9 +790,9 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 response = patrolAppServiceClient.runDartTest(name, nextPhaseIndex);
             }
 
-            // Dump coverage NOW — Dart side has written its per-test LCOV in
-            // tearDown(), and the instrumentation process is alive. Doing this
-            // here instead of in finish() avoids racing the process teardown.
+            // Dump coverage NOW, while the instrumentation process is alive (not
+            // in finish(), which races the teardown). In-app the Dart side wrote
+            // its LCOV in tearDown(); with :patrolTest the runner asks the app.
             if (isSelfInstrumenting()) {
                 collectAppCoverage();
             } else {
