@@ -135,7 +135,7 @@ void main(List<String> args) async {
 
       if (isFirstTestPassed == false &&
           stringOutput.contains(
-            'All tests done. "r" rerun, "t" switch test file, "q" quit',
+            'All tests were executed. Press "r" to start again or "q" to quit',
           )) {
         isFirstTestPassed = true;
       }
@@ -187,7 +187,7 @@ void main(List<String> args) async {
 
       if (isRestoredVersionStarted &&
           stringOutput.contains(
-            'All tests done. "r" rerun, "t" switch test file, "q" quit',
+            'All tests were executed. Press "r" to start again or "q" to quit',
           )) {
         print(
           '[test] restored version passed again after a second hot restart',
