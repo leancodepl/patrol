@@ -456,8 +456,9 @@ class McpServerProcess {
   Future<void> closeStdin() async {
     try {
       await _process.stdin.close();
-    } on Object {
-      // The server is gone already; its exit code tells the rest.
+    } on IOException catch (err) {
+      // A server that already exited has closed its end of the pipe.
+      _stderr.writeln('[test] closing stdin failed: $err');
     }
   }
 
