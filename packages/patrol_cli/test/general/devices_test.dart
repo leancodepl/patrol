@@ -282,5 +282,30 @@ void main() {
         ]);
       },
     );
+
+    test('reads output that arrives after the exit code', () async {
+      final process = _ExitsBeforeOutput();
+      when(
+        () => processManager.start(any(), runInShell: any(named: 'runInShell')),
+      ).thenAnswer((_) async {
+        Timer(const Duration(milliseconds: 10), () {
+          process
+            ..writeStdout(machineOutput.replaceAll('\n', ' '))
+            ..exit(0);
+        });
+        return process;
+      });
+
+      final devices = await deviceFinder.getAttachedDevices(
+        flutterCommand: const FlutterCommand('flutter'),
+      );
+
+      expect(devices.map((d) => d.id), contains('emulator-5554'));
+    });
   });
+}
+
+class _ExitsBeforeOutput extends FakeProcess {
+  @override
+  Future<int> get exitCode => Future.value(0);
 }

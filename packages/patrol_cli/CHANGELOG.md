@@ -18,6 +18,8 @@
   option." forever when several devices are attached, `--device` is not passed and stdin ends
   before a choice (on macOS Dart treats `/dev/null` as a terminal). They now use the first device,
   as without a terminal. (#3503)
+- Fix device discovery failing with `FormatException: Unexpected end of input` when `flutter
+  devices` exits before patrol has read its output. (#3503)
 
 ## 5.0.0-dev.2
 

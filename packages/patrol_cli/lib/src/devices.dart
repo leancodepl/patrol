@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -158,7 +159,7 @@ class DeviceFinder {
   Future<String> _getCommandOutput({
     required FlutterCommand flutterCommand,
   }) async {
-    var flutterKilled = false;
+    final killed = Completer<void>();
     final process = await _processManager.start([
       flutterCommand.executable,
       ...flutterCommand.arguments,
@@ -168,13 +169,25 @@ class DeviceFinder {
       '--machine',
     ], runInShell: true);
     // `flutter` has exit code 0 on SIGINT.
-    process.disposedByTree(_disposeScope, onKill: () => flutterKilled = true);
+    process.disposedByTree(_disposeScope, onKill: killed.complete);
 
     var output = '';
     final errors = <String>[];
-    process.listenStdOut((line) => output += line).disposedBy(_disposeScope);
-    process.listenStdErr(errors.add).disposedBy(_disposeScope);
+    final stdoutDone = Completer<void>();
+    final stderrDone = Completer<void>();
+    process
+        .listenStdOut((line) => output += line, onDone: stdoutDone.complete)
+        .disposedBy(_disposeScope);
+    process
+        .listenStdErr(errors.add, onDone: stderrDone.complete)
+        .disposedBy(_disposeScope);
+    // The exit code can arrive before the last of the output. A kill cancels
+    // both listeners, so their done callbacks never run.
     final exitCode = await process.exitCode;
+    await Future.any([
+      Future.wait([stdoutDone.future, stderrDone.future]),
+      killed.future,
+    ]);
     if (exitCode != 0) {
       throwToolExit(
         [
@@ -182,7 +195,7 @@ class DeviceFinder {
           ...errors,
         ].join('\n'),
       );
-    } else if (flutterKilled) {
+    } else if (killed.isCompleted) {
       throwToolInterrupted('`$flutterCommand devices` was interrupted');
     } else {
       return output;
