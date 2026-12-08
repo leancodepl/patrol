@@ -1,5 +1,19 @@
 ## Unreleased
 
+- `patrol mcp`'s `run` switches a running session to another test file of the project with a hot
+  restart instead of refusing it, so trying another file needs no rebuild. A file that does not
+  compile, the running one included, returns the compiler output at once and leaves the session on
+  the previous test; `status` reports that until a hot restart takes effect. `reset: true` quits
+  the session and starts a new one with clean app data. (#3451)
+- `patrol mcp`'s `run` takes `dartDefines`. On a running Android, iOS or macOS session a changed value
+  reattaches to the app with it in about 10 seconds; on web, and for defines read by native code, it
+  takes `reset: true`. (#3451)
+- `t` in `patrol develop` shows the project's test files as a tree to walk with the arrow keys, and
+  hot restarts into the one picked with Enter, without a rebuild. Without an interactive terminal it
+  lists them numbered. (#3451)
+- Fix `patrol develop` and `patrol mcp` on the iOS simulator sometimes never attaching for hot
+  restart, when the app printed its Dart VM service URL before `flutter logs` started. `q` also
+  quits a session that has not attached yet. (#3451)
 - Fix `patrol test`, `test-without-building` and `develop` repeating "Please enter a valid
   option." forever when several devices are attached, `--device` is not passed and stdin ends
   before a choice (on macOS Dart treats `/dev/null` as a terminal). They now use the first device,
