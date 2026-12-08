@@ -2,7 +2,7 @@ name: patrol
 description: >
   A powerful, multiplatform E2E UI testing framework for Flutter apps that
   overcomes the limitations of integration_test by handling native interactions.
-version: 5.0.0-dev.1
+version: 5.0.0-dev.2
 homepage: https://patrol.leancode.co
 repository: https://github.com/leancodepl/patrol/tree/master/packages/patrol
 issue_tracker: https://github.com/leancodepl/patrol/issues
@@ -16,6 +16,18 @@ topics:
 screenshots:
   - description: The Patrol framework logo.
     path: screenshots/logo.png
+
+# Platforms shown on pub.dev. This explicit list overrides pub.dev's
+# autodetection from flutter.plugin.platforms. Linux and Windows are listed on
+# purpose although they have no plugin registration, so the two lists differ.
+# Review this list when plugin platforms change.
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  web:
+  windows:
 
 environment:
   sdk: '>=3.12.0 <4.0.0'

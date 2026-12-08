@@ -11,13 +11,17 @@
   `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE`, since they work on every
   farm. The `PATROL_BS_COVERAGE*` names still work. Coverage log lines now start with
   `DeviceFarmCoverage:`. (#3476)
+- List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
+  web. (#3500)
+
+## 5.0.0-dev.2
+
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw
-  `UnsupportedError`. Adds `PatrolTargetPlatform.linux`. Needs a `patrol_cli` release that includes
-  Linux support (#3310). (#3308)
+  `UnsupportedError`. Adds `PatrolTargetPlatform.linux`. Requires `patrol_cli` 5.0.0-dev.2. (#3308)
 - iOS and macOS release builds no longer contain Patrol's native code: Flutter adds dev dependencies
   to them (flutter/flutter#163874), so the plugin is built only when the patrol CLI builds the app
   for tests, and otherwise is an empty `PatrolPlugin`. The pod no longer depends on
-  `CocoaAsyncSocket`; the server uses Network.framework. See `migration5.md`.
+  `CocoaAsyncSocket`; the server uses Network.framework. See `migration5.md`. (#3475)
 
 ## 5.0.0-dev.1
 

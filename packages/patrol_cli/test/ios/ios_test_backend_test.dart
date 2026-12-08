@@ -1,5 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show ProcessResult;
+import 'dart:io' show ProcessResult, ProcessSignal;
 
 import 'package:dispose_scope/dispose_scope.dart';
 import 'package:file/file.dart';
@@ -14,6 +15,8 @@ import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/testing.dart';
 import 'package:process/process.dart';
 import 'package:test/test.dart';
+
+import '../src/fakes.dart' show FakeProcess;
 
 const legacyRunnerLine = 'PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests)';
 
@@ -559,6 +562,118 @@ void main() {
           isFalse,
         );
       });
+    });
+  });
+
+  group('IOSTestBackend.isFromSimulatorApp', () {
+    late IOSTestBackend iosTestBackend;
+    late MockProcessManager processManager;
+
+    // As printed by `xcrun simctl spawn <udid> log stream --type log`.
+    String vmServiceLine(int pid) =>
+        '2026-09-04 13:17:11.693981+0200 0x1cb243   Default     0x0      '
+        '            $pid  0    Runner: (Flutter) flutter: The Dart VM '
+        'service is listening on http://127.0.0.1:54296/4crAtS2Ux7w=/';
+
+    // As printed by `xcrun simctl spawn <udid> launchctl list`.
+    const launchctlList =
+        'PID\tStatus\tLabel\n'
+        '13320\t0\tUIKitApplication:com.apple.Spotlight[f014][rb-legacy]\n'
+        '39258\t0\tUIKitApplication:com.example.app[c627][rb-legacy]\n'
+        '41000\t0\tUIKitApplication:com.example.app.other[a1b2][rb-legacy]\n'
+        '-\t0\tcom.apple.mobile.keybagd\n';
+
+    late FakeProcess launchctl;
+
+    void stubLaunchctl(String stdout, {int? exitCode = 0}) {
+      when(() => processManager.start(any())).thenAnswer((_) async {
+        launchctl = FakeProcess();
+        if (exitCode != null) {
+          launchctl.writeStdout(stdout);
+          Timer.run(() => launchctl.exit(exitCode));
+        }
+        return launchctl;
+      });
+    }
+
+    Future<bool> fromApp(String line) => iosTestBackend.isFromSimulatorApp(
+      line,
+      deviceId: 'SIM-ID',
+      bundleId: 'com.example.app',
+    );
+
+    setUp(() {
+      processManager = MockProcessManager();
+      final fs = MemoryFileSystem.test();
+      iosTestBackend = IOSTestBackend(
+        processManager: processManager,
+        platform: TestNativePlatform(),
+        fs: fs,
+        rootDirectory: fs.currentDirectory,
+        parentDisposeScope: DisposeScope(),
+        logger: FakeLogger(),
+      );
+    });
+
+    test('accepts a line from the app', () async {
+      stubLaunchctl(launchctlList);
+
+      expect(await fromApp(vmServiceLine(39258)), isTrue);
+      verify(
+        () => processManager.start([
+          'xcrun',
+          'simctl',
+          'spawn',
+          'SIM-ID',
+          'launchctl',
+          'list',
+        ]),
+      ).called(1);
+    });
+
+    test('rejects a line from another app, one with a longer bundle ID '
+        'included', () async {
+      stubLaunchctl(launchctlList);
+
+      expect(await fromApp(vmServiceLine(13320)), isFalse);
+      expect(await fromApp(vmServiceLine(41000)), isFalse);
+    });
+
+    test('rejects a line printed while the app does not run', () async {
+      stubLaunchctl(
+        'PID\tStatus\tLabel\n'
+        '13320\t0\tUIKitApplication:com.apple.Spotlight[f014][rb-legacy]\n',
+      );
+
+      expect(await fromApp(vmServiceLine(39258)), isFalse);
+    });
+
+    test('accepts the line when the apps cannot be told apart', () async {
+      stubLaunchctl('', exitCode: 1);
+      expect(await fromApp(vmServiceLine(13320)), isTrue);
+
+      stubLaunchctl('PID\tStatus\tLabel\n-\t0\tcom.apple.mobile.keybagd\n');
+      expect(await fromApp(vmServiceLine(13320)), isTrue);
+
+      expect(
+        await fromApp('flutter: The Dart VM service is listening on http://x/'),
+        isTrue,
+      );
+    });
+
+    test('accepts the line and kills launchctl when it does not answer in '
+        'time', () async {
+      stubLaunchctl('', exitCode: null);
+
+      final ownApp = await iosTestBackend.isFromSimulatorApp(
+        vmServiceLine(13320),
+        deviceId: 'SIM-ID',
+        bundleId: 'com.example.app',
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(ownApp, isTrue);
+      expect(launchctl.signals, [ProcessSignal.sigkill]);
     });
   });
 

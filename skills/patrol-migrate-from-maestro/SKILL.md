@@ -231,10 +231,10 @@ waits for a frame that never settles.
   `devices` tool lists them).
 - **Patrol MCP `run` is `patrol develop`.** It hot-restarts the app: app data and
   granted permissions stay from the previous run, and `patrolTearDown` may not run.
-  `quit` before running a different file — while a session is open, `run` with a new
-  file returns the previous file's result with a `warning`. Before rerunning a test that needs a fresh install state
-  (a permission dialog, a first-launch screen), `quit` and, on Android,
-  `adb shell pm clear <package>`.
+  `run` with another file hot-restarts the open session into it, with the app in the
+  state the previous test left. Before running a test that needs a fresh install state
+  (a permission dialog, a first-launch screen), pass `reset: true`, which reinstalls
+  the app.
 - **Proof of a green test is a `patrol test` run**: it builds and installs the app,
   and on Android clears its data before every test (on iOS see the clean-state note
   in step 3). Finish with the full suite, twice.
