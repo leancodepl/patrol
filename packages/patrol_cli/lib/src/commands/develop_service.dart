@@ -16,6 +16,7 @@ import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart'
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_version_at_least.dart';
+import 'package:patrol_cli/src/crossplatform/restart_failure.dart';
 import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
@@ -29,6 +30,8 @@ import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
 import 'package:patrol_cli/src/web/web_test_backend.dart';
 import 'package:patrol_log/patrol_log.dart';
+
+export 'package:patrol_cli/src/crossplatform/restart_failure.dart';
 
 // TODO: Drop this gate once patrol's pubspec requires Flutter 3.47.0,
 // which makes it unreachable.
@@ -72,26 +75,6 @@ bool shouldAttachUsingUrl(Device device) => switch (device.targetPlatform) {
 ///
 /// This service contains the core logic previously in [DevelopCommand.run()],
 /// extracted so it can be called from both the CLI and the MCP server.
-
-/// How a hot restart that did not complete ended.
-enum RestartFailureKind {
-  /// The program did not compile, or the restart was refused.
-  rejected,
-
-  /// The wait ended while the restart was still running.
-  timedOut,
-
-  /// Another restart was still running, so this one was not started.
-  busy,
-}
-
-/// Why a hot restart did not complete.
-class RestartFailure {
-  const RestartFailure(this.message, {required this.kind});
-
-  final String message;
-  final RestartFailureKind kind;
-}
 
 class DevelopService {
   DevelopService({
@@ -236,21 +219,29 @@ class DevelopService {
   /// Returns null once the app runs the new test. Otherwise returns why it
   /// does not; the session then keeps running the previous test, and the
   /// bundle is restored so a later restart reruns it. A switch that is still
-  /// running refuses another one.
-  Future<String?> restartInto(
+  /// running refuses another one. A switch that outlives [timeout] stays in
+  /// flight: [RestartFailure.settled] reports how it ends, and its bookkeeping
+  /// happens then.
+  Future<RestartFailure?> restartInto(
     String target, {
     Map<String, String> dartDefines = const {},
     Duration timeout = const Duration(minutes: 2),
   }) async {
     if (_switchingTo case final other?) {
-      return 'The hot restart into $other is still running. Wait for it to '
-          'end, then switch again.';
+      return RestartFailure(
+        'The hot restart into $other is still running. Wait for it to end, '
+        'then switch again.',
+        kind: RestartFailureKind.busy,
+      );
     }
     final bundleTarget = _bundleTarget;
     if (bundleTarget == null) {
-      return 'This develop session runs a bundle it did not generate '
-          '(--no-generate-bundle), so it cannot switch test files. Quit and '
-          'start a session for the other file.';
+      return const RestartFailure(
+        'This develop session runs a bundle it did not generate '
+        '(--no-generate-bundle), so it cannot switch test files. Quit and '
+        'start a session for the other file.',
+        kind: RestartFailureKind.refused,
+      );
     }
     final isWeb = _device?.targetPlatform == TargetPlatform.web;
 
@@ -258,13 +249,19 @@ class DevelopService {
       _internalDartDefineKeys.contains,
     );
     if (patrolOwned.isNotEmpty) {
-      return 'patrol sets ${patrolOwned.join(', ')} itself; leave '
-          '${patrolOwned.length == 1 ? 'it' : 'them'} out of dartDefines.';
+      return RestartFailure(
+        'patrol sets ${patrolOwned.join(', ')} itself; leave '
+        '${patrolOwned.length == 1 ? 'it' : 'them'} out of dartDefines.',
+        kind: RestartFailureKind.refused,
+      );
     }
     final reattach = changesDartDefines(dartDefines);
     if (reattach && isWeb) {
-      return 'Changing dart-defines in a running session is not supported on '
-          'web yet. Run again with reset: true to start a session with them.';
+      return const RestartFailure(
+        'Changing dart-defines in a running session is not supported on web '
+        'yet. Run again with reset: true to start a session with them.',
+        kind: RestartFailureKind.refused,
+      );
     }
     final newDartDefines = {..._attachDartDefines, ...dartDefines};
 
@@ -274,7 +271,7 @@ class DevelopService {
           .create(bundleTarget.testDirectory)
           .findTest(target, bundleTarget.testFileSuffix);
     } on ToolExit catch (err) {
-      return err.message;
+      return RestartFailure(err.message, kind: RestartFailureKind.refused);
     }
 
     final bundle = _testBundler.getBundledTestFile(bundleTarget.testDirectory);
@@ -290,7 +287,20 @@ class DevelopService {
     if (reattach) {
       _attachDartDefines = newDartDefines;
     }
-    final failure = (await _restartWithOutcome(
+    void settle(RestartFailure? failure) {
+      if (failure == null) {
+        _currentTestFile = testFile;
+        return;
+      }
+      if (!attachHasNewDefines) {
+        _attachDartDefines = previousDartDefines;
+      }
+      if (previousBundle != null) {
+        bundle.writeAsStringSync(previousBundle);
+      }
+    }
+
+    final failure = await _restartWithOutcome(
       target,
       timeout: timeout,
       start: (onCompleted, onFailed) {
@@ -313,17 +323,11 @@ class DevelopService {
           _hotRestart(onCompleted: onCompleted, onFailed: onFailed);
         }
       },
-    ))?.message;
-
-    if (failure == null) {
-      _currentTestFile = testFile;
+    );
+    if (failure?.settled case final settled?) {
+      unawaited(settled.then(settle));
     } else {
-      if (!attachHasNewDefines) {
-        _attachDartDefines = previousDartDefines;
-      }
-      if (previousBundle != null) {
-        bundle.writeAsStringSync(previousBundle);
-      }
+      settle(failure);
     }
     return failure;
   }
@@ -373,6 +377,9 @@ class DevelopService {
   /// Runs the hot restart [start] begins and waits for its outcome: null once
   /// it completed, otherwise why it did not. Log entries are held back until
   /// then, since they belong to the program being replaced.
+  ///
+  /// `flutter attach` goes on with a restart after [timeout], so a timed out
+  /// restart keeps the gate closed and stays in flight until it ends.
   Future<RestartFailure?> _restartWithOutcome(
     String target, {
     required Duration timeout,
@@ -404,20 +411,30 @@ class DevelopService {
       }
     }
 
+    void end() {
+      _acceptLogEntries = true;
+      _switchingTo = null;
+    }
+
     _acceptLogEntries = false;
     _switchingTo = target;
+    var inFlight = false;
     try {
       start(onCompleted, onFailed);
       return await outcome.future.timeout(timeout);
     } on TimeoutException {
+      inFlight = true;
       return RestartFailure(
         'The hot restart into $target did not finish within '
-        '${timeout.inSeconds}s.',
+        '${timeout.inSeconds}s. It is still running and takes effect if it '
+        'finishes.',
         kind: RestartFailureKind.timedOut,
+        settled: outcome.future.whenComplete(end),
       );
     } finally {
-      _acceptLogEntries = true;
-      _switchingTo = null;
+      if (!inFlight) {
+        end();
+      }
     }
   }
 

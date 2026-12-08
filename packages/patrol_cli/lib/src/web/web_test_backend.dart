@@ -13,6 +13,7 @@ import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/coverage/bind_unused_port.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/stop_flutter_run.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/web/chrome_pages.dart';
@@ -967,7 +968,7 @@ class WebTestBackend {
               hideTestLifecycle: isShardedRun,
               onLogEntry: onLogEntry,
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final stderrSubscription =
@@ -1062,7 +1063,7 @@ class WebTestBackend {
         clearTestSteps: clearTestSteps,
         onLogEntry: onLogEntry,
       )
-      ..listen()
+      ..listenThrough(_logger)
       ..startTimer();
 
     playwrightProcess.stderr

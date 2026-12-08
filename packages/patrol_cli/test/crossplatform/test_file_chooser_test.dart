@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io' show IOOverrides, Stdout;
 
 import 'package:mason_logger/mason_logger.dart' show overrideAnsiOutput;
 import 'package:mocktail/mocktail.dart';
+import 'package:patrol_cli/src/base/logger.dart' show Logger;
+import 'package:patrol_cli/src/crossplatform/restart_failure.dart';
 import 'package:patrol_cli/src/crossplatform/test_file_chooser.dart';
 import 'package:test/test.dart';
 
@@ -386,10 +389,31 @@ void main() {
       );
     });
 
+    test('prints log output only once the tree closes', () {
+      final printed = StringBuffer();
+      final out = _Out(printed);
+      final logger = IOOverrides.runZoned(
+        Logger.new,
+        stdout: () => out,
+        stderr: () => out,
+      );
+      final chooser = TestFileChooser(
+        logger,
+        interactive: true,
+        terminalSize: () => (lines: 24, columns: 80),
+      )..offer(switcher);
+
+      logger.info('from the app');
+      expect(printed.toString(), isNot(contains('from the app')));
+
+      chooser.dismiss();
+      expect(printed.toString(), endsWith('from the app\n'));
+    });
+
     test('dismiss shows the cursor the tree hid', () {
       final logger = MockLogger();
       final written = <String>[];
-      when(() => logger.write(any<String>())).thenAnswer((invocation) {
+      when(() => logger.writeThrough(any())).thenAnswer((invocation) {
         written.add(invocation.positionalArguments.first as String);
       });
       TestFileChooser(logger, interactive: true)
@@ -403,7 +427,7 @@ void main() {
     test('draws every frame within a short terminal', () async {
       final logger = MockLogger();
       final written = <String>[];
-      when(() => logger.write(any<String>())).thenAnswer((invocation) {
+      when(() => logger.writeThrough(any())).thenAnswer((invocation) {
         written.add(invocation.positionalArguments.first as String);
       });
       final manyFiles = [
@@ -471,7 +495,7 @@ void main() {
     });
 
     test('drops keys typed after the pick', () async {
-      final switched = Completer<String?>();
+      final switched = Completer<RestartFailure?>();
       final slowSwitcher = TestSwitcher(
         listTests: () => _testFiles,
         currentTest: () => 'patrol_test/example_test.dart',
@@ -484,4 +508,16 @@ void main() {
       await picking;
     });
   });
+}
+
+class _Out extends Fake implements Stdout {
+  _Out(this.printed);
+
+  final StringBuffer printed;
+
+  @override
+  void write(Object? object) => printed.write(object);
+
+  @override
+  void writeln([Object? object = '']) => printed.writeln(object);
 }

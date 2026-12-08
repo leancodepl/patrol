@@ -556,6 +556,56 @@ void main() {
       await processStderr.close();
     });
 
+    test(
+      'hotRestart onCompleted fires at once after a compiler warning',
+      () async {
+        final process = MockProcess();
+        final processStdin = _MockIOSink();
+        final processStdout = StreamController<List<int>>();
+        final processStderr = StreamController<List<int>>();
+        when(() => process.stdout).thenAnswer((_) => processStdout.stream);
+        when(() => process.stderr).thenAnswer((_) => processStderr.stream);
+        when(() => process.stdin).thenReturn(processStdin);
+        when(() => processStdin.add(any())).thenReturn(null);
+        when(() => process.exitCode).thenAnswer((_) => Completer<int>().future);
+        when(
+          () => processManager.start(any()),
+        ).thenAnswer((_) async => process);
+
+        final attach = flutterTool.attach(
+          flutterCommand: flutterCommand,
+          deviceId: 'testDeviceId',
+          target: 'target',
+          appId: 'appId',
+          dartDefines: {},
+          openBrowser: false,
+        );
+        processStdout.add(utf8.encode('Flutter run key commands.\n'));
+        await attach;
+
+        var completed = false;
+        String? failedWith;
+        flutterTool.hotRestart(
+          onCompleted: () => completed = true,
+          onFailed: (compilerOutput) => failedWith = compilerOutput,
+        );
+        processStderr.add(
+          utf8.encode(
+            'b_test.dart:5:22: Warning: Operand of null-aware operation '
+            "'?.' has type 'String' which excludes null.\n",
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        processStdout.add(utf8.encode('Restarted application in 812ms.\n'));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        expect(completed, isTrue);
+        expect(failedWith, isNull);
+        await processStdout.close();
+        await processStderr.close();
+      },
+    );
+
     test('attach passes deviceId correctly', () async {
       stubProcess();
 
@@ -831,7 +881,7 @@ void main() {
       final scope = DisposeScope();
       final toolLogger = MockLogger();
       final written = <String>[];
-      when(() => toolLogger.write(any<String>())).thenAnswer((invocation) {
+      when(() => toolLogger.writeThrough(any())).thenAnswer((invocation) {
         written.add(invocation.positionalArguments.first as String);
       });
       final tool =

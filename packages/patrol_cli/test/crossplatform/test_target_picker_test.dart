@@ -36,7 +36,7 @@ void main() {
     when(terminal.enableRawMode).thenReturn(modes);
     logger = MockLogger();
     written = [];
-    when(() => logger.write(any<String>())).thenAnswer((invocation) {
+    when(() => logger.writeThrough(any<String>())).thenAnswer((invocation) {
       written.add(invocation.positionalArguments.first as String);
     });
     disposeScope = DisposeScope();

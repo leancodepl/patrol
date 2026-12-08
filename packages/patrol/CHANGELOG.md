@@ -1,7 +1,7 @@
 ## Unreleased
 
-- The message after the last test of a `patrol develop` session names `t`, which switches the
-  test file. (#3451)
+- List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
+  web. (#3500)
 
 ## 5.0.0-dev.2
 

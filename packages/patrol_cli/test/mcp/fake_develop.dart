@@ -70,7 +70,8 @@ class FakeDevelop {
 
   /// What a hot restart into another test file answers: null once the app
   /// runs it, otherwise why it does not.
-  Future<String?> Function(String target) restartInto = (_) async => null;
+  Future<RestartFailure?> Function(String target) restartInto = (_) async =>
+      null;
 
   /// What a hot restart of the running test answers: null once it restarted,
   /// otherwise why it did not.

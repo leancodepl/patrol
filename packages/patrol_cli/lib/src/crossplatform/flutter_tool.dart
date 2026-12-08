@@ -55,7 +55,7 @@ class FlutterTool {
 
   final Duration _adbTimeout;
 
-  /// How long a restart that printed compiler errors waits for `flutter
+  /// How long a restart that printed a compile error waits for `flutter
   /// attach` to report it rejected. Its full restart prints 'Restarted
   /// application' whether or not the program compiled, and the rejection only
   /// after that.
@@ -110,6 +110,27 @@ class FlutterTool {
   void Function()? _onRestartCompleted;
   void Function(String compilerOutput)? _onRestartFailed;
   StringBuffer? _restartErrors;
+  var _restartHasCompileError = false;
+
+  /// A compile error in the compiler's output. Warnings and other stderr lines
+  /// do not stop a restart.
+  static final _compileError = RegExp('(^|: )Error: ');
+
+  void _onAttachStderrLine(String line) {
+    final errors = _restartErrors;
+    if (errors == null) {
+      return;
+    }
+    errors.writeln(line);
+    if (_compileError.hasMatch(line)) {
+      _restartHasCompileError = true;
+    }
+  }
+
+  void _resetRestartOutput() {
+    _restartErrors = StringBuffer();
+    _restartHasCompileError = false;
+  }
 
   /// Sends a Hot Restart to the attached app - the same as pressing `r`.
   ///
@@ -124,7 +145,7 @@ class FlutterTool {
   /// [onFailed] fires instead when the restart is rejected (compile error),
   /// with what `flutter attach` printed to stderr since the request: the
   /// compiler's diagnostics. Exactly one of the two fires, at most once; after
-  /// compiler errors, a completed restart is reported up to
+  /// a compile error, a completed restart is reported up to
   /// [_restartRejectionGrace] late.
   void hotRestart({
     void Function()? onCompleted,
@@ -139,7 +160,7 @@ class FlutterTool {
     _restartSettleTimer?.cancel();
     _onRestartCompleted = onCompleted;
     _onRestartFailed = onFailed;
-    _restartErrors = StringBuffer();
+    _resetRestartOutput();
     final process = _attachProcess;
     if (process == null || !_hotRestartActive) {
       _logger.warn(
@@ -153,7 +174,7 @@ class FlutterTool {
   }
 
   void _onRestartedApplication() {
-    if (_restartErrors?.isEmpty ?? true) {
+    if (!_restartHasCompileError) {
       _settleRestart(completed: true);
       return;
     }
@@ -173,6 +194,7 @@ class FlutterTool {
     _onRestartCompleted = null;
     _onRestartFailed = null;
     _restartErrors = null;
+    _restartHasCompileError = false;
     if (completed) {
       onCompleted?.call();
     } else {
@@ -557,7 +579,12 @@ class FlutterTool {
         scope,
         'flutter attach',
         onExit,
-        onStderrLine: (line) => _restartErrors?.writeln(line),
+        onStderrLine: (line) {
+          // A replaced process still drains its stderr.
+          if (identical(process, _attachProcess)) {
+            _onAttachStderrLine(line);
+          }
+        },
       );
 
       if (!_listeningToKeys) {
@@ -584,6 +611,11 @@ class FlutterTool {
               if (_pendingHotRestart) {
                 _pendingHotRestart = false;
                 _logger.success('Hot Restart: sending the queued restart');
+                // What the process printed while starting up is not about the
+                // restart.
+                if (_restartErrors != null) {
+                  _resetRestartOutput();
+                }
                 process.stdin.add('R'.codeUnits);
               }
 
