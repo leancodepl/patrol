@@ -132,7 +132,7 @@ internal object DeviceFarmCoverage {
     }
 
     /** One appendable run: a JaCoCo dump followed by its Dart LCOV, tagged with [runId]. */
-    fun buildRun(jacoco: ByteArray, dartLcov: String?, runId: String): ByteArray {
+    fun buildRun(jacoco: ByteArray, dartLcov: String?, runId: String?): ByteArray {
         val bytes = ByteArrayOutputStream(jacoco.size + (dartLcov?.length ?: 0) * 4 / 3)
         bytes.write(jacoco)
         if (!dartLcov.isNullOrEmpty()) {
