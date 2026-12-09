@@ -78,6 +78,8 @@ jobs:
 
       # Fragmented MP4 with a keyframe every second stays playable after
       # ffmpeg is killed, which is the only reliable way to stop it here.
+      # ffmpeg runs from the real executable, not the chocolatey shim, in a
+      # hidden console of its own, so it keeps recording after this step ends.
       - name: Start screen recording
         id: recording
         if: ${{ steps.ffmpeg.outcome == 'success' }}
@@ -94,7 +96,11 @@ jobs:
             '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
             (Join-Path $dir 'patrol-windows.mp4')
           )
-          $proc = Start-Process -FilePath ffmpeg -ArgumentList $ffmpegArgs -NoNewWindow -PassThru `
+          $ffmpeg = Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools') -Recurse -Filter ffmpeg.exe |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $ffmpeg) { $ffmpeg = (Get-Command ffmpeg).Source }
+          Write-Host "Recording with $ffmpeg"
+          $proc = Start-Process -FilePath $ffmpeg -ArgumentList $ffmpegArgs -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $dir 'ffmpeg.out.log') `
             -RedirectStandardError (Join-Path $dir 'ffmpeg.log')
           $proc.Id | Set-Content (Join-Path $env:RUNNER_TEMP 'ffmpeg.pid')
@@ -147,6 +153,10 @@ jobs:
         working-directory: .
         run: |
           $id = [int](Get-Content (Join-Path $env:RUNNER_TEMP 'ffmpeg.pid'))
+          if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+            Write-Host '::warning::ffmpeg exited before the tests finished, the recording is incomplete'
+            exit 0
+          }
           Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
           Wait-Process -Id $id -Timeout 30 -ErrorAction SilentlyContinue
 
