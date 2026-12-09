@@ -71,6 +71,39 @@ jobs:
         id: pub_get
         run: flutter pub get
 
+      - name: Install ffmpeg
+        id: ffmpeg
+        continue-on-error: true
+        run: choco install ffmpeg -y --no-progress
+
+      # Fragmented MP4 with a keyframe every second stays playable after
+      # ffmpeg is killed, which is the only reliable way to stop it here.
+      - name: Start screen recording
+        id: recording
+        if: ${{ steps.ffmpeg.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: .
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'recording'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $ffmpegArgs = @(
+            '-y', '-nostdin', '-loglevel', 'warning',
+            '-f', 'gdigrab', '-framerate', '15', '-i', 'desktop',
+            '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '15',
+            '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
+            (Join-Path $dir 'patrol-windows.mp4')
+          )
+          $proc = Start-Process -FilePath ffmpeg -ArgumentList $ffmpegArgs -NoNewWindow -PassThru `
+            -RedirectStandardOutput (Join-Path $dir 'ffmpeg.out.log') `
+            -RedirectStandardError (Join-Path $dir 'ffmpeg.log')
+          $proc.Id | Set-Content (Join-Path $env:RUNNER_TEMP 'ffmpeg.pid')
+          Start-Sleep -Seconds 2
+          if ($proc.HasExited) {
+            Get-Content (Join-Path $dir 'ffmpeg.log')
+            exit 1
+          }
+
       - name: Run Explorer smoke test
         id: smoke
         timeout-minutes: 15
@@ -107,6 +140,24 @@ jobs:
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
           $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bitmap.Save($env:SCREEN_FILE)
+
+      - name: Stop screen recording
+        if: ${{ always() && steps.recording.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: .
+        run: |
+          $id = [int](Get-Content (Join-Path $env:RUNNER_TEMP 'ffmpeg.pid'))
+          Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+          Wait-Process -Id $id -Timeout 30 -ErrorAction SilentlyContinue
+
+      - name: Upload screen recording
+        if: ${{ always() && steps.recording.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Recording from ${{ matrix.os }}
+          path: ${{ runner.temp }}/recording/
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload screen captures
         if: failure()

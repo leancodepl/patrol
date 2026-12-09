@@ -41,7 +41,7 @@ jobs:
         working-directory: .
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev xvfb
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev xvfb ffmpeg
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -62,11 +62,53 @@ jobs:
         working-directory: packages/patrol_cli
         run: dart pub global activate --source path . && patrol
 
+      # Xvfb runs on a fixed display (instead of `xvfb-run -a`) so that ffmpeg
+      # can record the same screen the tests run on.
+      - name: Start Xvfb
+        working-directory: .
+        run: |
+          Xvfb :99 -screen 0 1280x1000x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            [ -S /tmp/.X11-unix/X99 ] && break
+            sleep 0.2
+          done
+          [ -S /tmp/.X11-unix/X99 ] || { cat "$RUNNER_TEMP/xvfb.log"; exit 1; }
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      # Fragmented MP4 with a keyframe every second stays playable even if
+      # ffmpeg is killed before it finalizes the file.
+      - name: Start screen recording
+        id: recording
+        continue-on-error: true
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/recording"
+          nohup ffmpeg -y -nostdin -loglevel warning \
+            -f x11grab -video_size 1280x1000 -framerate 15 -i :99 \
+            -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 15 \
+            -movflags +frag_keyframe+empty_moov+default_base_moof \
+            "$RUNNER_TEMP/recording/patrol-linux.mp4" \
+            > "$RUNNER_TEMP/recording/ffmpeg.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/ffmpeg.pid"
+          sleep 2
+          kill -0 "$(cat "$RUNNER_TEMP/ffmpeg.pid")" || { cat "$RUNNER_TEMP/recording/ffmpeg.log"; exit 1; }
+
       - name: Run Linux tests
         run: |
           set -o pipefail
-          xvfb-run -a --server-args="-screen 0 1280x1000x24" \
-            patrol test --target patrol_test/linux/ -d linux --verbose 2>&1 | tee patrol-linux.log
+          patrol test --target patrol_test/linux/ -d linux --verbose 2>&1 | tee patrol-linux.log
+
+      - name: Stop screen recording
+        if: ${{ always() && steps.recording.outcome == 'success' }}
+        working-directory: .
+        run: |
+          pid="$(cat "$RUNNER_TEMP/ffmpeg.pid")"
+          kill -INT "$pid" 2>/dev/null || exit 0
+          for _ in $(seq 1 30); do
+            kill -0 "$pid" 2>/dev/null || exit 0
+            sleep 1
+          done
+          kill -KILL "$pid" 2>/dev/null || true
 
       - name: Upload test log
         if: always()
@@ -75,3 +117,12 @@ jobs:
           name: patrol-linux-log-${{ matrix.flutter-version }}
           path: dev/e2e_app/patrol-linux.log
           retention-days: 7
+
+      - name: Upload screen recording
+        if: ${{ always() && steps.recording.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: patrol-linux-recording-${{ matrix.flutter-version }}
+          path: ${{ runner.temp }}/recording/
+          retention-days: 7
+          if-no-files-found: ignore
