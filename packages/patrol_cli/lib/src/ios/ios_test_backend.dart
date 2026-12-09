@@ -899,7 +899,16 @@ class IOSTestBackend {
     final copy = original.parent.childFile(
       'patrol_record_video_$timestamp.xctestrun',
     );
-    original.copySync(copy.path);
+    try {
+      original.copySync(copy.path);
+    } on FileSystemException catch (err) {
+      _logger.warn(
+        'Failed to copy the xctestrun for video recording; only failing '
+        'tests will have a video: $err',
+      );
+      _deleteQuietly(copy.path);
+      return null;
+    }
     final result = await _processManager.run([
       '/usr/libexec/PlistBuddy',
       for (final command in commands) ...['-c', command],
@@ -1007,9 +1016,6 @@ class IOSTestBackend {
   static final _exportNameSuffix = RegExp(
     r'_\d+_[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(\.\w+)?$',
   );
-
-  /// Name XCTest gives its automatic per-test screen recording attachment.
-  static const _screenRecordingPrefix = 'Screen Recording';
 
   /// Extracts the native artifacts of the run from the [xcresultPath] bundle:
   /// screenshots into [screenshotsOutputDir] (per-test subdirectories) when it
@@ -1129,10 +1135,10 @@ class IOSTestBackend {
   /// [exportDir] into [destination], named like the Android recordings
   /// (`patrol_<test>_<device>_<timestamp>.mp4`). Returns the saved paths.
   ///
-  /// A recording is an attachment named `Screen Recording…` or exported as
-  /// `.mp4` (XCTest uses `.mp4` on simulators and devices alike). Its `isAssociatedWithFailure` is `false` even when the test
-  /// failed, so it is not consulted. The magic check drops the 60-byte
-  /// "pending attachment" stub XCTest leaves for a session that was killed.
+  /// A recording is an attachment exported as `.mp4` (XCTest uses `.mp4` on
+  /// simulators and devices alike). Its `isAssociatedWithFailure` is `false`
+  /// even when the test failed, so it is not consulted. The magic check drops
+  /// the 60-byte "pending attachment" stub XCTest leaves for a killed session.
   List<String> _copyVideosFromExport({
     required Object? manifest,
     required Directory exportDir,
@@ -1158,11 +1164,7 @@ class IOSTestBackend {
         if (fileName == null) {
           continue;
         }
-        final name = attachment['suggestedHumanReadableName'] as String? ?? '';
-        final isRecording =
-            name.startsWith(_screenRecordingPrefix) ||
-            fileName.toLowerCase().endsWith('.mp4');
-        if (!isRecording) {
+        if (!fileName.toLowerCase().endsWith('.mp4')) {
           continue;
         }
 

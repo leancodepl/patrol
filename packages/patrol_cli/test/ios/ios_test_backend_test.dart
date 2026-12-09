@@ -634,7 +634,10 @@ void main() {
             'testIdentifier':
                 'RunnerUITests/login_test+logs+in+with+a+valid+password',
             'attachments': [
-              attachment('a', 'Screen Recording 2026-08-04 at 08.49.20.mp4'),
+              attachment(
+                'a.mp4',
+                'Screen Recording 2026-08-04 at 08.49.20.mp4',
+              ),
               attachment('b', 'Complete Issue Description.txt', failure: true),
               attachment('c', 'patrol_failure', failure: true),
             ],
@@ -643,15 +646,15 @@ void main() {
             // Killed develop session: only a text stub, no real video.
             'testIdentifier': 'RunnerUITests/testPatrolDevelopSession',
             'attachments': [
-              attachment('d', 'Screen Recording 2026-08-04 at 08.38.36'),
+              attachment('d.mp4', 'Screen Recording 2026-08-04 at 08.38.36'),
             ],
           },
         ],
         files: {
-          'a': _mp4Bytes,
+          'a.mp4': _mp4Bytes,
           'b': utf8.encode('Assertion Failure'),
           'c': _pngBytes,
-          'd': _stubBytes,
+          'd.mp4': _stubBytes,
         },
       );
 
@@ -722,11 +725,14 @@ void main() {
           {
             'testIdentifier': testId,
             'attachments': [
-              attachment('a', 'Screen Recording 2026-08-04 at 08.49.20.mp4'),
+              attachment(
+                'a.mp4',
+                'Screen Recording 2026-08-04 at 08.49.20.mp4',
+              ),
             ],
           },
         ],
-        files: {'a': _mp4Bytes},
+        files: {'a.mp4': _mp4Bytes},
       );
 
       await iosTestBackend.extractAttachments(
@@ -803,7 +809,7 @@ void main() {
         manifest: [
           {
             'testIdentifier': 'RunnerUITests/a_test+first',
-            'attachments': [attachment('a.mov', 'Recording.mov')],
+            'attachments': [attachment('a.mov', 'Screen Recording.mov')],
           },
         ],
         files: {'a.mov': _mp4Bytes},
@@ -827,10 +833,10 @@ void main() {
         manifest: [
           {
             'testIdentifier': 'RunnerUITests/login_test+adds+1__PLUS__1',
-            'attachments': [attachment('a', 'Screen Recording.mp4')],
+            'attachments': [attachment('a.mp4', 'Screen Recording.mp4')],
           },
         ],
-        files: {'a': _mp4Bytes},
+        files: {'a.mp4': _mp4Bytes},
       );
 
       await iosTestBackend.extractAttachments(
@@ -857,14 +863,14 @@ void main() {
         manifest: [
           {
             'testIdentifier': 'RunnerUITests/a_test+first',
-            'attachments': [attachment('a', 'Screen Recording.mp4')],
+            'attachments': [attachment('a.mp4', 'Screen Recording.mp4')],
           },
           {
             'testIdentifier': 'RunnerUITests/a_test+second',
-            'attachments': [attachment('b', 'Screen Recording.mp4')],
+            'attachments': [attachment('b.mp4', 'Screen Recording.mp4')],
           },
         ],
-        files: {'a': _mp4Bytes, 'b': _mp4Bytes},
+        files: {'a.mp4': _mp4Bytes, 'b.mp4': _mp4Bytes},
       );
 
       final saved = await iosTestBackend.extractAttachments(
@@ -884,12 +890,15 @@ void main() {
           {
             'testIdentifier': 'RunnerUITests/RunnerUITests/test_login',
             'attachments': [
-              attachment('a', 'Screen Recording 2026-08-04 at 08.49.20.mp4'),
+              attachment(
+                'a.mp4',
+                'Screen Recording 2026-08-04 at 08.49.20.mp4',
+              ),
               attachment('b', 'patrol_failure', failure: true),
             ],
           },
         ],
-        files: {'a': _mp4Bytes, 'b': _pngBytes},
+        files: {'a.mp4': _mp4Bytes, 'b': _pngBytes},
       );
 
       final saved = await iosTestBackend.extractAttachments(
@@ -1065,6 +1074,18 @@ void main() {
 
       expect(await write(), isNull);
       expect(plistBuddyCalls, isEmpty);
+    });
+
+    test('returns null instead of throwing when the copy fails', () async {
+      plist = {
+        'RunnerUITests': {'SystemAttachmentLifetime': 'deleteOnSuccess'},
+      };
+      // A directory in the copy's place makes copySync throw.
+      fs.directory(copy).createSync(recursive: true);
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(fs.file(xctestrun).readAsStringSync(), 'original');
     });
 
     test('deletes the copy when PlistBuddy fails', () async {
