@@ -71,6 +71,17 @@ class PatrolAppServiceClient {
     urlconfig.timeoutIntervalForRequest = timeout
     urlconfig.timeoutIntervalForResource = timeout
 
+    // Keep system proxy settings but exempt loopback; disabling the proxy falls back to the Mac's on the simulator.
+    var proxy =
+      (CFNetworkCopySystemProxySettings()?.takeRetainedValue() as NSDictionary?)
+      as? [AnyHashable: Any] ?? [:]
+    proxy.removeValue(forKey: "__SCOPED__")  // per-interface copies without our exceptions
+    // String keys: the kCFNetworkProxies* constants for these are macOS-only.
+    let exceptions = proxy["ExceptionsList"] as? [String] ?? []
+    proxy["ExceptionsList"] = exceptions + ["localhost", "127.0.0.1", "::1"]
+    proxy["ExcludeSimpleHostnames"] = true
+    urlconfig.connectionProxyDictionary = proxy
+
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.httpBody = body
