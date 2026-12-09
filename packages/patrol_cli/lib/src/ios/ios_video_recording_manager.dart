@@ -10,10 +10,11 @@ import 'package:process/process.dart';
 
 /// Records each test case on an iOS simulator with `simctl io recordVideo`.
 ///
-/// Used by `patrol develop` only. `patrol test` takes the recordings XCTest
-/// makes itself out of the `.xcresult` instead (see
-/// `IOSTestBackend.extractAttachments`), which also covers physical devices;
-/// develop can't, because the session is killed before XCTest finalizes them.
+/// Used by `patrol develop`, and by `patrol test` with Xcode older than 16.
+/// Otherwise `patrol test` takes the recordings XCTest makes itself out of the
+/// `.xcresult` (see `IOSTestBackend.extractAttachments`), which also covers
+/// physical devices; develop can't, because the session is killed before
+/// XCTest finalizes them.
 class IOSVideoRecordingManager extends VideoRecordingManager {
   IOSVideoRecordingManager({
     required ProcessManager processManager,

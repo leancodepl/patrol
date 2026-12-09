@@ -210,8 +210,9 @@ platform.
 - **iOS**: simulators and physical devices. XCTest records the screen of every
   test on its own; `patrol test` extracts those recordings from the `.xcresult`
   bundle after the run, so they show up when the run finishes, not while it's
-  going. Requires Xcode 16 or newer (`xcrun xcresulttool export attachments`).
-  `patrol develop` records with `xcrun simctl` instead, on simulators only.
+  going. Requires Xcode 16 or newer (`xcrun xcresulttool export attachments`);
+  with older Xcode, `patrol test` records simulators with `xcrun simctl`.
+  `patrol develop` records with `xcrun simctl` too, on simulators only.
   Recording physical iOS devices is currently unreleased; released `patrol_cli`
   versions record iOS simulators only.
 
