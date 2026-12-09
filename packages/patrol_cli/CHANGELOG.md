@@ -11,6 +11,12 @@
   `.xcresult`, named and placed like on Android. Requires Xcode 16 or newer. `patrol develop` still
   records simulators only. (#3289)
 - Warn when `--video-size` or `--video-bit-rate` is passed on iOS, where they have no effect. (#3289)
+- `patrol test-without-building` on Android now installs the `androidTestUtil` APKs (orchestrator,
+  test-services) from the last `patrol build android`, so tools that write through `TestStorage`,
+  such as allure-android, work on a fresh device. (#3427)
+- Fix Ctrl+C during a web `patrol test` being ignored until the web app finished building, after
+  which the run hung. It now stops the Flutter web server and exits at any phase of the run. (#3339)
+- Report a dead `flutter attach` or `flutter logs` in `patrol develop`. (#3234)
 
 ## 4.10.0
 
