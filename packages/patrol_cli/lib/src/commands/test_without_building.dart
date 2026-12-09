@@ -51,6 +51,27 @@ class TestWithoutBuildingCommand extends PatrolCommand {
 
     usesAndroidOptions();
     argParser
+      ..addFlag(
+        'record-video',
+        help: 'Record a video of each test case on an Android emulator.',
+      )
+      ..addOption(
+        'video-output-dir',
+        help:
+            'Directory to save recorded videos. '
+            'Defaults to <test-directory>/videos.',
+        valueHelp: 'path/to/videos',
+      )
+      ..addOption(
+        'video-size',
+        help: 'Video recording size (e.g., 1280x720). Android only.',
+        valueHelp: '1280x720',
+      )
+      ..addOption(
+        'video-bit-rate',
+        help: 'Video recording bit rate in bits per second. Android only.',
+        valueHelp: '4000000',
+      )
       ..addOption(
         'bundle-id',
         help: 'Bundle identifier of the iOS app under test.',
