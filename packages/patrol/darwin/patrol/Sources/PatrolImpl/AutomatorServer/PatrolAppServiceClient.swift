@@ -71,7 +71,7 @@ class PatrolAppServiceClient {
     urlconfig.timeoutIntervalForRequest = timeout
     urlconfig.timeoutIntervalForResource = timeout
 
-    // Keep system proxy settings but exempt loopback; disabling the proxy falls back to the Mac's on the simulator.
+    // Exempt loopback from the proxy; with no proxy enabled the simulator uses the Mac's.
     var proxy =
       (CFNetworkCopySystemProxySettings()?.takeRetainedValue() as NSDictionary?)
       as? [AnyHashable: Any] ?? [:]
