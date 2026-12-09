@@ -13,6 +13,7 @@ class CoverageSplitResult {
     required this.dartChunks,
     required this.dartRuns,
     required this.taggedDartRuns,
+    required this.directDartRuns,
   });
 
   /// A valid JaCoCo binary file containing only the standard `SessionInfo` +
@@ -35,10 +36,16 @@ class CoverageSplitResult {
   /// `clearPackageData:true`, else usually one).
   final int dartRuns;
 
-  /// How many of [dartRuns] carry a run id. Only shell-appended runs do, so
-  /// zero under `clearPackageData:true` means only the first test's coverage
-  /// made it into the file.
+  /// How many of [dartRuns] carry a run id: shell-appended runs and the
+  /// `:patrolTest` runner's direct runs.
   final int taggedDartRuns;
+
+  /// How many of [taggedDartRuns] the runner wrote directly (`d` id prefix).
+  final int directDartRuns;
+
+  /// Runs that survive `clearPackageData:true`, which only shell appends do.
+  /// Zero there means only the first test's coverage made it into the file.
+  int get shellAppendedDartRuns => taggedDartRuns - directDartRuns;
 }
 
 /// JaCoCo .exec splitter. Reads the binary block stream and partitions it into
@@ -167,6 +174,7 @@ CoverageSplitResult splitJacocoExec(Uint8List bytes) {
     dartChunks: totalDartChunks,
     dartRuns: runs.length,
     taggedDartRuns: runs.keys.where((runId) => runId.isNotEmpty).length,
+    directDartRuns: runs.keys.where((runId) => runId.startsWith('d')).length,
   );
 }
 
@@ -286,15 +294,30 @@ class _CompactReader {
 
   bool get hasMore => offset < _bytes.length;
 
-  int readUint8() => _bytes[offset++];
+  // A file cut off while it was written ends inside a block.
+  void _need(int count) {
+    if (offset + count > _bytes.length) {
+      throw FormatException(
+        'the file ends inside a block at offset $offset '
+        '(cut off while it was written?)',
+      );
+    }
+  }
+
+  int readUint8() {
+    _need(1);
+    return _bytes[offset++];
+  }
 
   int readUint16() {
+    _need(2);
     final v = _data.getUint16(offset);
     offset += 2;
     return v;
   }
 
   int readInt64() {
+    _need(8);
     final v = _data.getInt64(offset);
     offset += 8;
     return v;
@@ -302,6 +325,7 @@ class _CompactReader {
 
   String readUtf() {
     final len = readUint16();
+    _need(len);
     // Modified UTF-8: for our payloads (ASCII base64 + ASCII prefix) it's
     // byte-equivalent to standard UTF-8. Decode permissively.
     final bytes = _bytes.sublist(offset, offset + len);
@@ -314,6 +338,7 @@ class _CompactReader {
   void readBooleanArray() {
     final n = _readVarInt();
     final byteCount = (n + 7) >> 3;
+    _need(byteCount);
     offset += byteCount;
   }
 

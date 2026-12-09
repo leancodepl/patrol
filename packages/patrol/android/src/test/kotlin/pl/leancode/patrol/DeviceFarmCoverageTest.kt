@@ -2,6 +2,8 @@ package pl.leancode.patrol
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MergeLcovTest {
     @Test
@@ -226,5 +228,32 @@ class AppendCoverageRunTest {
 
         assertEquals(3L, start)
         assertEquals("onetwo", file.readText())
+    }
+}
+
+class ReplacesEarlierRunTest {
+    @Test
+    fun `replaces the earlier run of the same process when both have Dart LCOV`() {
+        assertTrue(replacesEarlierRun(sameProcess = true, earlierHadDart = true, hasDart = true))
+    }
+
+    @Test
+    fun `replaces when Dart coverage is off`() {
+        assertTrue(replacesEarlierRun(sameProcess = true, earlierHadDart = false, hasDart = false))
+    }
+
+    @Test
+    fun `keeps a run with Dart LCOV when the new one has none`() {
+        assertFalse(replacesEarlierRun(sameProcess = true, earlierHadDart = true, hasDart = false))
+    }
+
+    @Test
+    fun `never replaces a run of another process`() {
+        assertFalse(replacesEarlierRun(sameProcess = false, earlierHadDart = false, hasDart = true))
+    }
+
+    @Test
+    fun `direct run prefix has no colon`() {
+        assertFalse(DIRECT_RUN_ID_PREFIX.contains(':'))
     }
 }

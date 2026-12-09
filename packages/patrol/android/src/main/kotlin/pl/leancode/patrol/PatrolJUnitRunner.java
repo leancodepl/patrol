@@ -56,8 +56,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     // :patrolTest layout: the app process last collected from and its run's offset.
     private String coveredAppProcessId;
     private long coveredAppRunStart = -1;
-    // clearPackageData without shell append: only the first run survives, so write it untagged.
-    private boolean singleUntaggedCoverageRun;
+    private boolean coveredAppRunHadDart;
     private boolean generatedSetUpDone = false;
 
     /** Simple name of the class written by build-time test discovery (`patrol build android --emit-test-manifest`). */
@@ -99,7 +98,6 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 if (canShellAppendCoverage()) {
                     switchToShellAppend("clearPackageData=true, appending each test via shell");
                 } else {
-                    singleUntaggedCoverageRun = true;
                     Logger.INSTANCE.e(
                         "DeviceFarmCoverage: clearPackageData=true needs Android 12+ (API 31) "
                             + "and a shared-storage coverageFile — pm clear revokes this "
@@ -259,8 +257,6 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
      */
     private void collectAppCoverage() {
         if (!coverageEnabled) return;
-        // Untagged like the in-app path, so `patrol coverage pull` reports the lost tests.
-        if (singleUntaggedCoverageRun && coveredAppProcessId != null) return;
         try {
             Contracts.CollectCoverageResponse coverage = patrolAppServiceClient.collectCoverage();
             String jacoco = coverage.getJacocoExecutionData();
@@ -276,28 +272,32 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 );
                 return;
             }
-            byte[] run = DeviceFarmCoverage.INSTANCE.buildRun(
-                android.util.Base64.decode(jacoco, android.util.Base64.DEFAULT),
-                coverage.getDartLcov(),
-                singleUntaggedCoverageRun ? null : DeviceFarmCoverage.INSTANCE.newRunId()
-            );
+            byte[] jacocoBytes = android.util.Base64.decode(jacoco, android.util.Base64.DEFAULT);
+            String dartLcov = coverage.getDartLcov();
+            boolean hasDart = dartLcov != null && !dartLcov.isEmpty();
             File covFile = resolveCoverageFile();
             if (!shellAppendCoverage) {
                 // Coverage is cumulative per app process: when the same one
                 // answers again, its new run replaces the earlier one.
-                // Without Dart LCOV (collection failed) keep the earlier run instead.
-                boolean replace = coverage.getProcessId().equals(coveredAppProcessId)
-                    && coveredAppRunStart >= 0 && coverage.getDartLcov() != null;
+                boolean replace = DeviceFarmCoverageKt.replacesEarlierRun(
+                    coverage.getProcessId().equals(coveredAppProcessId) && coveredAppRunStart >= 0,
+                    coveredAppRunHadDart, hasDart);
+                // Direct runs are marked, so `patrol coverage pull` can tell them from shell ones.
+                byte[] run = DeviceFarmCoverage.INSTANCE.buildRun(
+                    jacocoBytes, dartLcov, DeviceFarmCoverage.INSTANCE.newDirectRunId());
                 try {
                     coveredAppRunStart = DeviceFarmCoverage.INSTANCE.appendDirect(
                         covFile, run, replace ? coveredAppRunStart : null);
                     coveredAppProcessId = coverage.getProcessId();
+                    coveredAppRunHadDart = hasDart;
                     return;
                 } catch (IOException e) {
                     if (!canShellAppendCoverage()) throw e;
                     switchToShellAppend("direct write failed (" + e.getMessage() + "), appending via shell");
                 }
             }
+            byte[] run = DeviceFarmCoverage.INSTANCE.buildRun(
+                jacocoBytes, dartLcov, DeviceFarmCoverage.INSTANCE.newRunId());
             DeviceFarmCoverage.INSTANCE.appendViaShell(this, covFile.getAbsolutePath(), run);
         } catch (Throwable t) {
             Logger.INSTANCE.e("DeviceFarmCoverage: collecting from the app failed " + t.getMessage(), t);

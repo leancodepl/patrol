@@ -78,6 +78,34 @@ void main() {
       expect(reparsed.dartChunks, 0);
     });
 
+    test('counts runs written directly by the :patrolTest runner', () {
+      final w = JacocoExecWriter()
+        ..header()
+        ..dartChunk(1, 1, 'SF:a\nend_of_record\n', runId: 'd100-1')
+        ..header()
+        ..dartChunk(1, 1, 'SF:b\nend_of_record\n', runId: 'd200-2')
+        ..header()
+        ..dartChunk(1, 1, 'SF:c\nend_of_record\n', runId: '300-3');
+
+      final result = splitJacocoExec(w.toBytes());
+
+      expect(result.dartRuns, 3);
+      expect(result.taggedDartRuns, 3);
+      expect(result.directDartRuns, 2);
+      expect(result.shellAppendedDartRuns, 1);
+    });
+
+    test('counts patrol 4.x shell runs as shell-appended', () {
+      final w = JacocoExecWriter()
+        ..header()
+        ..dartChunk(1, 1, 'SF:a\nend_of_record\n', runId: '100-1');
+
+      final result = splitJacocoExec(w.toBytes());
+
+      expect(result.directDartRuns, 0);
+      expect(result.shellAppendedDartRuns, 1);
+    });
+
     test('reads legacy chunks next to run-tagged ones', () {
       // A direct-mode dump (no runId) followed by shell-appended runs.
       final w = JacocoExecWriter()

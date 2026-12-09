@@ -109,6 +109,18 @@ void main() {
       verify(() => logger.err(any(that: contains('broken.ec')))).called(1);
     });
 
+    test('fails on a file cut off inside a block', () async {
+      final full = _ec(lcov: 'SF:package:app/a.dart\nDA:1,1\nend_of_record\n');
+      writeFile('out/torn.ec', full.sublist(0, full.length - 5));
+
+      final code = await runner.run(['pull', '--input', 'out']);
+
+      expect(code, 1);
+      verify(
+        () => logger.err(any(that: contains('ends inside a block'))),
+      ).called(1);
+    });
+
     test('fails when the directory has no .ec files', () async {
       writeFile('out/logcat.txt', [1]);
 

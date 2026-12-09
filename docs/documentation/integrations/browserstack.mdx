@@ -267,6 +267,8 @@ Nothing on the device side is BrowserStack-specific: the same setup works on oth
       Leave `PATROL_FARM_COVERAGE_PACKAGES` unset, or use regexp syntax such as `^package:(a|b)/`, and the filter cannot be passed to the VM. Patrol then falls back to executed-code-only coverage, because force-compiling without a filter walks the whole program, Flutter framework and SDK included, on every collection — minutes per test instead of seconds. Forcing it anyway with `PATROL_FARM_COVERAGE_FORCE_COMPILE=true` logs a warning.
 
       With `useOrchestrator:true` every test runs in a fresh process, so the compile is paid per test rather than once per shard. For large suites, prefer `useOrchestrator:false` or add shards.
+
+      With the `:patrolTest` layout the app restarts before every test and at every phase, so the compile is paid each time whatever `useOrchestrator` is. For large `:patrolTest` suites, set `PATROL_FARM_COVERAGE_FORCE_COMPILE=false` or add shards.
     </Warning>
   </Step>
   <Step>

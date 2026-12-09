@@ -239,7 +239,7 @@ class CoveragePullCommand extends PatrolCommand {
       }
       if (source.clearPackageData &&
           split.dartChunks > 0 &&
-          split.taggedDartRuns == 0) {
+          split.shellAppendedDartRuns == 0) {
         _logger.err(
           '${source.label}: ran with clearPackageData:true but holds no '
           "per-test Dart coverage runs, so only the first test's coverage was "

@@ -336,8 +336,8 @@ the Inbox before 5.0.0 is released.
   `<appId>.patrol_test`, reports under `build/patrolTest/reports`, generated classes under
   `android/patrolTest/src/main`, and apply `patrol_test.gradle` from `:patrol_android_test`
   (defaults `clearPackageData`; farms can still pass the runtime flag, which Patrol maps to
-  app-data clear). Projects that keep `app/src/androidTest` need no change. Dart/JaCoCo
-  coverage still needs the in-app layout. In `:patrolTest` the host must call `setUp()` with no
+  app-data clear). Projects that keep `app/src/androidTest` need no change. Device-farm
+  coverage works in this layout too (#3476). In `:patrolTest` the host must call `setUp()` with no
   activity class (`MainActivity.class` is not on the test APK). Update `patrol` and
   `patrol_cli` together.
 - #3282, `patrol`: multi-phase `phases([...])` tests are unsupported with `patrol test --coverage`

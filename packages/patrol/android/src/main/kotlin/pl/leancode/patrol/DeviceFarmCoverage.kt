@@ -38,7 +38,7 @@ import java.util.zip.GZIPOutputStream
  *   `PATROL_DART_COV:[<runId>:]<sequence>:<total>:<base64_chunk>`
  * which `patrol coverage pull` reassembles on the host side, per `runId`.
  * The runId is written whenever one file can hold several runs (shell append,
- * `:patrolTest`).
+ * `:patrolTest`); runs written directly get a `d` prefix.
  */
 internal object DeviceFarmCoverage {
     private const val TAG = "DeviceFarmCoverage"
@@ -132,7 +132,7 @@ internal object DeviceFarmCoverage {
     }
 
     /** One appendable run: a JaCoCo dump followed by its Dart LCOV, tagged with [runId]. */
-    fun buildRun(jacoco: ByteArray, dartLcov: String?, runId: String?): ByteArray {
+    fun buildRun(jacoco: ByteArray, dartLcov: String?, runId: String): ByteArray {
         val bytes = ByteArrayOutputStream(jacoco.size + (dartLcov?.length ?: 0) * 4 / 3)
         bytes.write(jacoco)
         if (!dartLcov.isNullOrEmpty()) {
@@ -163,6 +163,9 @@ internal object DeviceFarmCoverage {
 
     /** A run id unique per append: wall clock plus this process's pid. */
     fun newRunId(): String = "${System.currentTimeMillis()}-${Process.myPid()}"
+
+    /** [newRunId] for a run written directly; `patrol coverage pull` counts these apart. */
+    fun newDirectRunId(): String = DIRECT_RUN_ID_PREFIX + newRunId()
 
     /**
      * Appends [bytes] to [path] as the `shell` user. Unlike the app, `shell`
@@ -214,6 +217,16 @@ internal object DeviceFarmCoverage {
 }
 
 internal const val DART_COVERAGE_ID_PREFIX = "PATROL_DART_COV:"
+
+// Marks a run written directly by the runner, not appended by the shell user.
+internal const val DIRECT_RUN_ID_PREFIX = "d"
+
+/**
+ * Whether a new direct run replaces the same app process's earlier one. A run
+ * without Dart LCOV (collection failed) doesn't replace one that had it.
+ */
+internal fun replacesEarlierRun(sameProcess: Boolean, earlierHadDart: Boolean, hasDart: Boolean): Boolean =
+    sameProcess && (hasDart || !earlierHadDart)
 
 /**
  * Writes the run [bytes] to the end of [file] and returns the offset it starts
