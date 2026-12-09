@@ -10,6 +10,7 @@ on:
       - 'packages/patrol_cli/**'
       - 'dev/windows_poc/**'
       - '.github/workflows/test-windows.yaml'
+      - '.github/scripts/windows-screen-recording.ps1'
       - '!**.md'
       - '!**.mdx'
 
@@ -72,48 +73,26 @@ jobs:
         run: flutter pub get
 
       - name: Install ffmpeg
-        id: ffmpeg
         continue-on-error: true
-        run: choco install ffmpeg -y --no-progress
-
-      # Fragmented MP4 with a keyframe every second stays playable after
-      # ffmpeg is killed, which is the only reliable way to stop it here.
-      # ffmpeg runs from the real executable, not the chocolatey shim, in a
-      # hidden console of its own, so it keeps recording after this step ends.
-      - name: Start screen recording
-        id: recording
-        if: ${{ steps.ffmpeg.outcome == 'success' }}
-        continue-on-error: true
-        working-directory: .
         run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'recording'
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $ffmpegArgs = @(
-            '-y', '-nostdin', '-loglevel', 'warning',
-            '-f', 'gdigrab', '-framerate', '15', '-i', 'desktop',
-            '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '15',
-            '-movflags', '+frag_keyframe+empty_moov+default_base_moof',
-            (Join-Path $dir 'patrol-windows.mp4')
-          )
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ffmpeg = Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools') -Recurse -Filter ffmpeg.exe |
             Select-Object -First 1 -ExpandProperty FullName
           if (-not $ffmpeg) { $ffmpeg = (Get-Command ffmpeg).Source }
-          Write-Host "Recording with $ffmpeg"
-          $proc = Start-Process -FilePath $ffmpeg -ArgumentList $ffmpegArgs -WindowStyle Hidden -PassThru `
-            -RedirectStandardOutput (Join-Path $dir 'ffmpeg.out.log') `
-            -RedirectStandardError (Join-Path $dir 'ffmpeg.log')
-          $proc.Id | Set-Content (Join-Path $env:RUNNER_TEMP 'ffmpeg.pid')
-          Start-Sleep -Seconds 2
-          if ($proc.HasExited) {
-            Get-Content (Join-Path $dir 'ffmpeg.log')
-            exit 1
-          }
+          "FFMPEG_EXE=$ffmpeg" >> $env:GITHUB_ENV
 
       - name: Run Explorer smoke test
         id: smoke
         timeout-minutes: 15
-        run: patrol test -d windows -t patrol_test/explorer_demo_test.dart --verbose
+        run: |
+          . (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/windows-screen-recording.ps1')
+          $recording = Start-ScreenRecording 'explorer'
+          try {
+            patrol test -d windows -t patrol_test/explorer_demo_test.dart --verbose
+          } finally {
+            Stop-ScreenRecording $recording
+          }
 
       - name: Capture screen after Explorer smoke test failure
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
@@ -132,7 +111,14 @@ jobs:
         id: dialog
         if: ${{ !cancelled() && steps.pub_get.outcome == 'success' }}
         timeout-minutes: 15
-        run: patrol test -d windows -t patrol_test/demo_test.dart --verbose
+        run: |
+          . (Join-Path $env:GITHUB_WORKSPACE '.github/scripts/windows-screen-recording.ps1')
+          $recording = Start-ScreenRecording 'dialog'
+          try {
+            patrol test -d windows -t patrol_test/demo_test.dart --verbose
+          } finally {
+            Stop-ScreenRecording $recording
+          }
 
       - name: Capture screen after native dialog test failure
         if: ${{ failure() && steps.dialog.outcome == 'failure' }}
@@ -147,21 +133,8 @@ jobs:
           $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bitmap.Save($env:SCREEN_FILE)
 
-      - name: Stop screen recording
-        if: ${{ always() && steps.recording.outcome == 'success' }}
-        continue-on-error: true
-        working-directory: .
-        run: |
-          $id = [int](Get-Content (Join-Path $env:RUNNER_TEMP 'ffmpeg.pid'))
-          if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
-            Write-Host '::warning::ffmpeg exited before the tests finished, the recording is incomplete'
-            exit 0
-          }
-          Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
-          Wait-Process -Id $id -Timeout 30 -ErrorAction SilentlyContinue
-
-      - name: Upload screen recording
-        if: ${{ always() && steps.recording.outcome == 'success' }}
+      - name: Upload screen recordings
+        if: ${{ always() && env.FFMPEG_EXE != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: Recording from ${{ matrix.os }}
