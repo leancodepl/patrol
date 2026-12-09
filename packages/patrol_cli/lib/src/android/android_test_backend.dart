@@ -943,6 +943,9 @@ allprojects { project ->
             )
             ..disposedBy(scope);
 
+      final logcatDone = Completer<void>();
+      late final StreamSubscription<void> logcatOutput;
+      scope.addDispose(logcatDone.maybeComplete);
       final path = generateTestReportPath(
         rootPath: _rootDirectory.path,
         buildMode: options.flutter.buildMode,
@@ -954,7 +957,16 @@ allprojects { project ->
 
       final patrolLogReader =
           PatrolLogReader(
-              listenStdOut: processLogcat.listenStdOut,
+              listenStdOut: (onData, {onError, onDone, cancelOnError}) =>
+                  logcatOutput = processLogcat.listenStdOut(
+                    onData,
+                    onError: onError,
+                    onDone: () {
+                      onDone?.call();
+                      logcatDone.maybeComplete();
+                    },
+                    cancelOnError: cancelOnError,
+                  ),
               scope: scope,
               log: log,
               reportPath: reportPath,
@@ -1022,6 +1034,14 @@ allprojects { project ->
       }
       patrolLogReader.stopTimer();
       processLogcat.kill();
+      if (recorder != null) {
+        // Drain buffered test events, even if adb is slow to close stdout.
+        await logcatDone.future.timeout(
+          const Duration(seconds: 2),
+          onTimeout: logcatOutput.cancel,
+        );
+        await recorder.dispose();
+      }
       if (participant == null) {
         log(patrolLogReader.summary);
       }
