@@ -934,6 +934,8 @@ void main() {
     late int plutilExitCode;
     late int plistBuddyExitCode;
     late List<List<String>> plistBuddyCalls;
+    late FakeLogger logger;
+    String? plutilStdout;
 
     const products = 'build/ios_integ/Build/Products';
     const xctestrun = '$products/Runner_iphonesimulator26.4-arm64.xctestrun';
@@ -948,13 +950,15 @@ void main() {
       plutilExitCode = 0;
       plistBuddyExitCode = 0;
       plistBuddyCalls = [];
+      logger = FakeLogger();
+      plutilStdout = null;
       iosTestBackend = IOSTestBackend(
         processManager: processManager,
         platform: FakePlatform(),
         fs: fs,
         rootDirectory: fs.currentDirectory,
         parentDisposeScope: DisposeScope(),
-        logger: FakeLogger(),
+        logger: logger,
       );
 
       when(
@@ -963,7 +967,8 @@ void main() {
         final args = (invocation.positionalArguments.first as List)
             .cast<String>();
         if (args.first == 'plutil') {
-          return ProcessResult(0, plutilExitCode, jsonEncode(plist), '');
+          final stdout = plutilStdout ?? jsonEncode(plist);
+          return ProcessResult(0, plutilExitCode, stdout, '');
         }
         plistBuddyCalls.add(args);
         return ProcessResult(0, plistBuddyExitCode, '', '');
@@ -1066,14 +1071,25 @@ void main() {
       expect(await write(), isNull);
       expect(plistBuddyCalls, isEmpty);
       expect(fs.file(copy).existsSync(), isFalse);
+      expect(logger.warnings.single, contains('Could not find RunnerUITests'));
     });
 
-    test('writes no copy when the xctestrun cannot be read', () async {
+    test('writes no copy when plutil fails', () async {
       plist = {};
       plutilExitCode = 1;
 
       expect(await write(), isNull);
       expect(plistBuddyCalls, isEmpty);
+      expect(logger.warnings.single, contains('Could not read the xctestrun'));
+    });
+
+    test('writes no copy when plutil prints no JSON', () async {
+      plist = {};
+      plutilStdout = 'not json';
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(logger.warnings.single, contains('Could not read the xctestrun'));
     });
 
     test('returns null instead of throwing when the copy fails', () async {
@@ -1108,6 +1124,129 @@ void main() {
       );
 
       expect(fs.path.normalize(found), fs.file(xctestrun).absolute.path);
+    });
+  });
+
+  group('IOSTestBackend.iosMajorVersion', () {
+    test('reads simulator runtimes and device versions', () {
+      expect(
+        IOSTestBackend.iosMajorVersion(
+          'com.apple.CoreSimulator.SimRuntime.iOS-16-2',
+        ),
+        16,
+      );
+      expect(IOSTestBackend.iosMajorVersion('iOS 26.3 23D127'), 26);
+      expect(IOSTestBackend.iosMajorVersion('iOS 12.1'), 12);
+      expect(IOSTestBackend.iosMajorVersion('iOS unknown version'), isNull);
+      expect(IOSTestBackend.iosMajorVersion(null), isNull);
+    });
+  });
+
+  group('IOSTestBackend.iosVideoSource', () {
+    late IOSTestBackend iosTestBackend;
+    late MockProcessManager processManager;
+    late FakeLogger logger;
+    late String xcodeVersion;
+
+    const xcode15 = 'Xcode 15.4\nBuild version 15F31d';
+    const ios16Simulator = 'com.apple.CoreSimulator.SimRuntime.iOS-16-2';
+    const ios17Simulator = 'com.apple.CoreSimulator.SimRuntime.iOS-17-0';
+    const ios16Device = 'iOS 16.7 20H19';
+
+    Device device({required bool real, String? sdk}) => Device(
+      name: 'iPhone',
+      id: 'UDID',
+      targetPlatform: TargetPlatform.iOS,
+      real: real,
+      sdk: sdk,
+    );
+
+    setUp(() {
+      processManager = MockProcessManager();
+      logger = FakeLogger();
+      xcodeVersion = 'Xcode 26.4\nBuild version 17E192';
+      iosTestBackend = IOSTestBackend(
+        processManager: processManager,
+        platform: FakePlatform(),
+        fs: MemoryFileSystem.test(),
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
+        parentDisposeScope: DisposeScope(),
+        logger: logger,
+      );
+      when(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      ).thenAnswer((_) async => ProcessResult(0, 0, xcodeVersion, ''));
+    });
+
+    Future<IOSVideoSource?> sourceFor(
+      Device device, {
+      bool interruptible = false,
+    }) => iosTestBackend.iosVideoSource(device, interruptible: interruptible);
+
+    test('takes videos from the .xcresult on Xcode 16+ and iOS 17+', () async {
+      expect(
+        await sourceFor(device(real: false, sdk: ios17Simulator)),
+        IOSVideoSource.xcresult,
+      );
+      expect(
+        await sourceFor(device(real: true, sdk: 'iOS 26.3 23D127')),
+        IOSVideoSource.xcresult,
+      );
+      expect(
+        await sourceFor(device(real: true)),
+        IOSVideoSource.xcresult,
+        reason: 'an unknown iOS version is treated as current',
+      );
+      expect(logger.warnings, isEmpty);
+    });
+
+    test('records an iOS 16 simulator with simctl', () async {
+      expect(
+        await sourceFor(device(real: false, sdk: ios16Simulator)),
+        IOSVideoSource.simctl,
+      );
+      expect(logger.warnings, isEmpty);
+      verifyNever(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      );
+    });
+
+    test('records a simulator with simctl on Xcode older than 16', () async {
+      xcodeVersion = xcode15;
+
+      expect(
+        await sourceFor(device(real: false, sdk: ios17Simulator)),
+        IOSVideoSource.simctl,
+      );
+      expect(logger.warnings, isEmpty);
+    });
+
+    test('warns that an iOS 16 physical device needs iOS 17', () async {
+      expect(await sourceFor(device(real: true, sdk: ios16Device)), isNull);
+      expect(logger.warnings.single, contains('requires iOS 17 or newer'));
+      verifyNever(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      );
+    });
+
+    test('warns that a physical device needs Xcode 16', () async {
+      xcodeVersion = xcode15;
+
+      expect(await sourceFor(device(real: true, sdk: 'iOS 26.3')), isNull);
+      expect(logger.warnings.single, contains('requires Xcode 16 or newer'));
+    });
+
+    test('records with simctl in patrol develop', () async {
+      expect(
+        await sourceFor(
+          device(real: false, sdk: ios17Simulator),
+          interruptible: true,
+        ),
+        IOSVideoSource.simctl,
+      );
+      verifyNever(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      );
     });
   });
 
@@ -1227,9 +1366,10 @@ void main() {
     Future<void> execute({
       VideoRecordingConfig? videoConfig,
       bool interruptible = false,
+      Device target = device,
     }) => iosTestBackend.execute(
       options,
-      device,
+      target,
       interruptible: interruptible,
       showFlutterLogs: false,
       hideTestSteps: true,
@@ -1303,6 +1443,21 @@ void main() {
       verifyXcTestRunUntouched();
     });
 
+    test('leaves the xctestrun alone on a physical iOS 16 device', () async {
+      await execute(
+        videoConfig: recordVideo,
+        target: const Device(
+          name: 'iPhone',
+          id: 'UDID',
+          targetPlatform: TargetPlatform.iOS,
+          real: true,
+          sdk: 'iOS 16.7 20H19',
+        ),
+      );
+
+      verifyXcTestRunUntouched();
+    });
+
     test('leaves the xctestrun alone with Xcode older than 16', () async {
       xcodeVersion = 'Xcode 15.4\nBuild version 15F31d';
 
@@ -1339,12 +1494,14 @@ class FakeLogger extends Fake implements Logger {
   @override
   void info(String? message, {String? Function(String?)? style}) {}
 
+  final warnings = <String>[];
+
   @override
   void warn(
     String? message, {
     String tag = 'WARN',
     String? Function(String?)? style,
-  }) {}
+  }) => warnings.add(message ?? '');
 }
 
 class FakeProgressTask extends Fake implements ProgressTask {

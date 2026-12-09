@@ -532,7 +532,7 @@ abstract class PatrolCommand extends Command<int> {
             'Record a video of each test case. Android: emulators, and '
             'physical devices depending on the vendor. iOS: simulators and '
             'physical devices; `patrol test` takes the recordings from the '
-            '`.xcresult` after the run (Xcode 16 or newer; older Xcode records '
+            '`.xcresult` after the run (Xcode 16 and iOS 17 or newer; otherwise '
             'simulators only), `patrol develop` records simulators only.',
       )
       ..addOption(

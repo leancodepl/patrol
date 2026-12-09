@@ -63,6 +63,15 @@ enum BuildMode {
   }
 }
 
+/// Where iOS `--record-video` gets the videos from.
+enum IOSVideoSource {
+  /// XCTest's own recordings in the `.xcresult` (Xcode 16+, iOS 17+).
+  xcresult,
+
+  /// `xcrun simctl io recordVideo` per test (simulators only).
+  simctl,
+}
+
 class IOSTestBackend {
   IOSTestBackend({
     required ProcessManager processManager,
@@ -380,6 +389,47 @@ class IOSTestBackend {
     _logger.info('Generated $count static XCTest method(s) → ${output.path}');
   }
 
+  /// Major iOS version in a `flutter devices` [sdk] string, or `null` when
+  /// there is none (same pattern as flutter_tools).
+  @visibleForTesting
+  static int? iosMajorVersion(String? sdk) {
+    final match = RegExp(r'iOS[ -](\d+)').firstMatch(sdk ?? '');
+    return match == null ? null : int.parse(match.group(1)!);
+  }
+
+  /// Where `--record-video` gets the videos for [device] from, or `null` (with
+  /// a warning) when it can't record them.
+  ///
+  /// `patrol test` takes XCTest's own per-test recordings out of the
+  /// .xcresult, on simulators and physical devices alike. `patrol develop`
+  /// kills the session before XCTest finalizes them, Xcode < 16 can't export
+  /// them and XCTest records the screen on iOS 17+ only, so those record with
+  /// simctl instead, which works on simulators only.
+  @visibleForTesting
+  Future<IOSVideoSource?> iosVideoSource(
+    Device device, {
+    required bool interruptible,
+  }) async {
+    if (interruptible) {
+      return IOSVideoSource.simctl;
+    }
+    // Unknown version: assume a current iOS.
+    final recordsScreen = (iosMajorVersion(device.sdk) ?? 17) >= 17;
+    if (recordsScreen && await _canExportAttachments()) {
+      return IOSVideoSource.xcresult;
+    }
+    if (!device.real) {
+      return IOSVideoSource.simctl;
+    }
+    _logger.warn(
+      recordsScreen
+          ? 'Video recording on physical iOS devices requires Xcode 16 or '
+                'newer.'
+          : 'Video recording on physical iOS devices requires iOS 17 or newer.',
+    );
+    return null;
+  }
+
   /// Extracts the Dart VM service URL from a device log line. Returns null
   /// unless [line] is the engine's "The Dart VM service is listening on"
   /// message.
@@ -416,20 +466,12 @@ class IOSTestBackend {
         : _generatedClassSelectors();
     await _disposeScope.run((scope) async {
       final recordVideo = videoConfig?.enabled ?? false;
-
-      // `patrol test` takes XCTest's own per-test recordings out of the
-      // .xcresult after the run (simulators and physical devices alike).
-      // `patrol develop` kills the session before XCTest finalizes them, and
-      // Xcode < 16 can't export them, so those record with simctl instead;
-      // that only works on simulators.
-      final videosFromXcresult =
-          recordVideo && !interruptible && await _canExportAttachments();
+      final videoSource = recordVideo
+          ? await iosVideoSource(device, interruptible: interruptible)
+          : null;
+      final videosFromXcresult = videoSource == IOSVideoSource.xcresult;
       IOSVideoRecordingManager? videoRecordingManager;
-      if (recordVideo && !videosFromXcresult && !interruptible && device.real) {
-        _logger.warn(
-          'Video recording on physical iOS devices requires Xcode 16 or newer.',
-        );
-      } else if (recordVideo && !videosFromXcresult) {
+      if (videoSource == IOSVideoSource.simctl) {
         videoRecordingManager = IOSVideoRecordingManager(
           processManager: _processManager,
           rootDirectory: _rootDirectory,
@@ -874,7 +916,14 @@ class IOSTestBackend {
     String xctestRunPath, {
     required int timestamp,
   }) async {
-    final targets = _runnerTargets(await _readPlist(xctestRunPath));
+    final plist = await _readPlist(xctestRunPath);
+    if (plist == null) {
+      _logger.warn(
+        'Could not read the xctestrun; only failing tests will have a video.',
+      );
+      return null;
+    }
+    final targets = _runnerTargets(plist);
     if (targets.isEmpty) {
       _logger.warn(
         'Could not find $_runnerTarget in the xctestrun; only failing tests '
