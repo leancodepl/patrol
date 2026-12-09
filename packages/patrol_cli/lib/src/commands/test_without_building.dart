@@ -4,6 +4,7 @@ import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
@@ -158,6 +159,16 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     try {
       switch (device.targetPlatform) {
         case TargetPlatform.android:
+          final videoConfig = boolArg('record-video') && !device.real
+              ? VideoRecordingConfig(
+                  enabled: true,
+                  outputDirectory:
+                      stringArg('video-output-dir') ??
+                      '${config.testDirectory}/videos',
+                  size: stringArg('video-size'),
+                  bitRate: intArg('video-bit-rate'),
+                )
+              : null;
           await _androidTestBackend.executeWithoutBuilding(
             AndroidAppOptions(
               flutter: flutterOpts,
@@ -174,6 +185,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
             hideTestSteps: hideTestSteps,
             clearTestSteps: clearTestSteps,
             onlyTests: onlyTests,
+            videoConfig: videoConfig,
           );
         case TargetPlatform.iOS:
           await _iosTestBackend.execute(

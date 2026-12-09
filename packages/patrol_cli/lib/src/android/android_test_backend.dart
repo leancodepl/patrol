@@ -886,6 +886,7 @@ allprojects { project ->
     required bool clearTestSteps,
     List<String> onlyTests = const [],
     void Function(Entry entry)? onLogEntry,
+    VideoRecordingConfig? videoConfig,
     ({String name, MultiDeviceCoordinator coordinator})? participant,
   }) async {
     final packageName = options.packageName;
