@@ -924,6 +924,17 @@ allprojects { project ->
       participant == null ? message : '[${participant.name}] $message',
     );
     Future<void> run(String selector) => _disposeScope.run((scope) async {
+      final recorder = videoConfig != null && videoConfig.enabled
+          ? AndroidVideoRecordingManager(
+              processManager: _processManager,
+              adb: _adb,
+              rootDirectory: _rootDirectory,
+              logger: _logger,
+              config: videoConfig,
+              device: device,
+              scope: scope,
+            )
+          : null;
       final processLogcat =
           await _adb.logcat(
               device: device.id,
@@ -950,7 +961,10 @@ allprojects { project ->
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
-              onLogEntry: onLogEntry,
+              onLogEntry: composeLogEntryCallback(
+                onLogEntry: onLogEntry,
+                videoRecordingManager: recorder,
+              ),
             )
             ..listen()
             ..startTimer();
