@@ -16,6 +16,7 @@ import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
+import 'package:patrol_cli/src/crossplatform/kernel_assembler.dart';
 import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest_generator.dart';
@@ -177,6 +178,19 @@ class AndroidTestBackend {
         throw Exception(cause);
       }
     });
+  }
+
+  /// Compiles only the Dart kernel the APK built from [options] would hold,
+  /// without Gradle.
+  Future<File> buildKernel(AndroidAppOptions options) {
+    final outputDir = kernelOutputDirectory(_rootDirectory, 'android');
+    return assembleKernel(
+      options.toKernelAssembleInvocation(outputDir: outputDir.path),
+      outputDir: outputDir,
+      rootDirectory: _rootDirectory,
+      processManager: _processManager,
+      logger: _logger,
+    );
   }
 
   /// Where `patrol build android` puts the `androidTestUtil` APKs, so that

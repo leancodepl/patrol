@@ -6,6 +6,7 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' show join;
+import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/commands/build_ios.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
@@ -375,6 +376,78 @@ void main() {
             'false',
           ),
         );
+      });
+
+      group('--kernel-only', () {
+        setUp(() {
+          when(
+            () => mockIosTestBackend.buildKernel(
+              any(),
+              dartDefines: any(named: 'dartDefines'),
+              appVersion: any(named: 'appVersion'),
+            ),
+          ).thenAnswer((_) async => MemoryFileSystem().file('app.dill'));
+          when(() => mockPubspecReader.getAppVersion()).thenReturn('1.0.0+1');
+        });
+
+        test(
+          'compiles the kernel of the same build instead of the app',
+          () async {
+            when(
+              () => mockDartDefinesReader.extractDartDefineConfigJsonMap(any()),
+            ).thenReturn({'FROM_FILE': 'file', 'CUSTOM_KEY': 'from_file'});
+            when(
+              () => mockDartDefinesReader.fromCli(args: any(named: 'args')),
+            ).thenReturn({'CUSTOM_KEY': 'custom_value'});
+
+            final result = await runCommand([
+              '--kernel-only',
+              '--no-emit-test-manifest',
+              '--simulator',
+              '--dart-define',
+              'CUSTOM_KEY=custom_value',
+              '--dart-define-from-file',
+              'defines.json',
+            ]);
+
+            expect(result, equals(0));
+            verifyNever(() => mockIosTestBackend.build(any()));
+            final dartDefines =
+                verify(
+                      () => mockIosTestBackend.buildKernel(
+                        any(),
+                        dartDefines: captureAny(named: 'dartDefines'),
+                        appVersion: '1.0.0+1',
+                      ),
+                    ).captured.single
+                    as Map<String, String>;
+            expect(dartDefines, containsPair('FROM_FILE', 'file'));
+            expect(dartDefines, containsPair('CUSTOM_KEY', 'custom_value'));
+            expect(
+              dartDefines,
+              containsPair('PATROL_TEST_SERVER_PORT', '8081'),
+            );
+          },
+        );
+
+        for (final args in [
+          ['--release', '--no-emit-test-manifest'],
+          ['--emit-test-manifest'],
+        ]) {
+          test('fails with ${args.join(' ')}', () async {
+            await expectLater(
+              runCommand(['--kernel-only', ...args]),
+              throwsA(isA<ToolExit>()),
+            );
+            verifyNever(
+              () => mockIosTestBackend.buildKernel(
+                any(),
+                dartDefines: any(named: 'dartDefines'),
+                appVersion: any(named: 'appVersion'),
+              ),
+            );
+          });
+        }
       });
 
       test('builds iOS app with specific test targets', () async {

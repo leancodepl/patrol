@@ -167,6 +167,32 @@ develop` — edit the test (or Dart app code), press `r`, repeat. Also works fro
   still require a new build. Android only.
 </Info>
 
+### Compiling only the Dart kernel
+
+With `--kernel-only`, `patrol build android` and `patrol build ios` compile only
+the test bundle's Dart kernel, without Gradle or Xcode, so they also run on
+Linux:
+
+```
+patrol build android --kernel-only --no-emit-test-manifest --target patrol_test/example_test.dart
+```
+
+It writes `build/patrol/kernel/<android|ios>/app.dill`, the same file a debug
+`patrol build` with the same options puts in the app as `kernel_blob.bin`. Swap
+it in to change the tests of that build without rebuilding it. Run `flutter pub
+get` first, and use the Flutter version of that build.
+
+`--kernel-only` needs runtime discovery (`--no-emit-test-manifest`, or
+`emit_test_manifest: false` in the pubspec), as does the build you swap it into:
+with build-time discovery, the build's native test runner holds its own list of
+tests.
+
+<Info>
+  On iOS the kernel matches only when the pubspec sets no
+  `flutter: default-flavor`, the Xcode scheme is named as `--flavor`, and no
+  Flutter feature flag the app reads at runtime is on (master channel only).
+</Info>
+
 ### Under the hood
 
 The `patrol build` command walks through hierarchy of the `patrol_test`

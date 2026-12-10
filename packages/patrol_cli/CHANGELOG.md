@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Add `--kernel-only` to `patrol build android` and `patrol build ios`. It compiles only the test
+  bundle's Dart kernel, without Gradle or Xcode, to swap into a debug build with runtime discovery.
+  See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel). (#3484)
 - Android: `flutter build apk --config-only` now gets the build mode. Without it Flutter assumed
   release and left dev-dependency plugins, `patrol` included, out of the app's
   `GeneratedPluginRegistrant`, so `PatrolPlugin` was never registered in debug test builds. (#3476)
