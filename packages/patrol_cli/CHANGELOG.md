@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Add `--web-connect-ws-endpoint`, `--web-connect-headers` and `--web-connect-expose-network` to
+  `patrol test` to run web tests on a remote Playwright browser, such as `npx playwright run-server`
+  or a hosted grid, and skip installing a local browser when one is used. Requires `patrol` with the
+  matching web runner change. See the
+  [docs](https://patrol.leancode.co/documentation/web#running-tests-on-a-remote-browser). (#3406)
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it

@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Allow web tests to run on a remote browser: when `PATROL_WEB_CONNECT_WS_ENDPOINT` is set, the web
+  runner connects to that Playwright server, including for test discovery, instead of launching a
+  local browser. `PATROL_WEB_CONNECT_HEADERS` adds headers to the connection, and
+  `PATROL_WEB_CONNECT_EXPOSE_NETWORK` (default `<loopback>`, empty to turn it off) lets the remote
+  browser reach the app served on localhost. `PATROL_WEB_BROWSER_TIMEOUT` also limits connecting. A
+  remote browser runs headless by default. (#3406)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
   skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
