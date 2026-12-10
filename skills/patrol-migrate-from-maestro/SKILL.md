@@ -176,14 +176,21 @@ it in the report.
    `onFlowComplete` into a `patrolTearDown` registered in `main()`. A `runScript` in
    the middle of a flow stays at its position, as a Dart call; values it passes on
    (`output.x`) become local variables. Write the JS HTTP calls in Dart, reusing the
-   app's own repositories or API clients when they already do the call. Cleanup must
-   succeed when there is nothing to delete, and must wait for data the app wrote
+   app's own repositories or API clients when they already do the call. On a
+   self-hosted machine, a script that needs a database or secrets can stay on the host
+   as an HTTP helper instead, reached from an emulator through `adb reverse`. Cleanup
+   must succeed when there is nothing to delete, and must wait for data the app wrote
    through its own SDK: the test can see it in the app before the backend has it.
    `patrolTearDown` has no `$`: native calls there go through an automator built with
    a config, `PlatformAutomator(config: PlatformAutomatorConfig.defaultConfig())`. With
    no config every call throws `UnimplementedError`.
 5. Put assertions where the flow has them; the final `assertVisible` becomes a
-   `waitUntilVisible()` at the end.
+   `waitUntilVisible()` at the end. A widget that is on screen but not hit-testable
+   (in some apps the text of a read-only field) never counts as visible, and
+   `waitUntilExists()` alone passes off-screen too. Bring its hit-testable keyed
+   parent on screen first, then check the widget inside it:
+   `await $(keys.form.idField).scrollTo();` and
+   `await $(keys.form.idField).$(expectedId).waitUntilExists();`.
 6. Run the test until it is green (see *Running tests*).
 7. If the project uses modules, move the new code into them and rerun.
 
@@ -219,6 +226,17 @@ Patrol MCP `native-tree` tool to read the native UI and pick selectors:
   `$.platform.mobile.tap(MobileSelector(...))`, `$.platform.mobile.waitUntilVisible(...)`.
   On iOS, native queries search the app under test unless given another app's bundle
   id: `$.platform.tap(selector, appId: 'com.apple.mobilesafari')`.
+- Text in a WebView or another app — on Android pass
+  `keyboardBehavior: KeyboardBehavior.alternative` to `$.platform.mobile.enterText` and
+  `enterTextByIndex`, so they only set the text. The default taps the field, sets the
+  text and presses back at once to hide the keyboard. The keyboard comes up later, so
+  back can reach the page instead (a browser goes back a page, a web app may log out),
+  or the keyboard stays open over the next button. For the same reason never
+  `pressBack()` to hide a keyboard there.
+- A browser opened by `openLink` on a self-hosted emulator — Chrome's first-run
+  screens and notification prompt can cover the page. Start from clean Chrome data,
+  pass `--disable-fre --no-first-run` in `/data/local/tmp/chrome-command-line`, and
+  grant it `POST_NOTIFICATIONS` before the test.
 
 A tap that opens a native dialog, a WebView, a map, a camera preview or anything that
 keeps animating needs `tap(settlePolicy: SettlePolicy.noSettle)`, otherwise the tap
@@ -237,10 +255,15 @@ waits for a frame that never settles.
   the app.
 - **Proof of a green test is a `patrol test` run**: it builds and installs the app,
   and on Android clears its data before every test (on iOS see the clean-state note
-  in step 3). Finish with the full suite, twice.
+  in step 3). Finish with the full suite, twice. A test that types or taps in a
+  WebView or another app needs three green runs in a row: a race with the keyboard
+  there can pass every other run.
 - **On a shared machine**, check that no other test run is using the device before a
   suite run. Another app's instrumentation on the same device kills yours midway and
-  the summary silently lists fewer tests.
+  the summary silently lists fewer tests. The same goes for a backend test account:
+  when another suite (often the Maestro one, still in CI) uses the same login, the two
+  reset each other's data. Run them one at a time, for example with one CI lock per
+  account.
 
 ## 5. Report
 
@@ -270,8 +293,12 @@ When all flows are done, give the user:
 - **Text matches nothing but Maestro found it.** Maestro matches accessibility labels,
   which merge the text of a whole subtree and include `Semantics` labels and tooltips.
   Find the widget and key it.
-- **Test hangs after a tap.** The next screen never settles — use
-  `SettlePolicy.noSettle` on that tap.
+- **Every step takes about 10 seconds, or a tap stalls.** The screen never settles: a
+  native dialog, a WebView, a looping animation, or a custom PIN input whose cursor
+  blinks on a timer. With the default `SettlePolicy.trySettle` each action waits the
+  whole `settleTimeout` (10 s) and then goes on without failing; with
+  `SettlePolicy.settle` it throws when the timeout runs out. Pass `settlePolicy: SettlePolicy.noSettle` to
+  the taps on that screen.
 - **Network errors from the app only in tests.** Check DNS on the device.
 - **Passes alone, fails in the suite.** State leaked from another test or the backend;
   check the teardown.

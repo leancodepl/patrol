@@ -13,6 +13,11 @@
   `DeviceFarmCoverage:`. (#3476)
 - List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
   web. (#3500)
+- Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
+  when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
+  skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
+  `setUpAll` that throws is reported as failed. (#3460)
+- Agent skills: `patrol-write-test` now covers what a new session resets. (#3472)
 
 ## 5.0.0-dev.2
 
