@@ -60,9 +60,9 @@ void _test(Platform platform) {
       final imports = testBundler.generateImports(testDirectory, tests);
 
       /// then
-      expect(imports, '''
-import 'example_test.dart' as example_test;
-import 'example/example_test.dart' as example__example_test;''');
+      expect(imports, r'''
+import 'example_test.dart' as example_test$;
+import 'example/example_test.dart' as example__example_test$;''');
     });
 
     test(
@@ -82,8 +82,8 @@ import 'example/example_test.dart' as example__example_test;''');
         final groupsCode = testBundler.generateGroupsCode(testDirectory, tests);
 
         // then
-        expect(imports, "import 'example_test.dart' as example_test;");
-        expect(groupsCode, "group('example_test', example_test.main);");
+        expect(imports, r"import 'example_test.dart' as example_test$;");
+        expect(groupsCode, r"group('example_test', example_test$.main);");
       },
     );
 
@@ -108,9 +108,9 @@ import 'example/example_test.dart' as example__example_test;''');
       final imports = testBundler.generateImports(testDirectory, tests);
 
       /// then
-      expect(imports, '''
-import 'example_test.dart' as example_test;
-import 'example/example_test.dart' as example__example_test;''');
+      expect(imports, r'''
+import 'example_test.dart' as example_test$;
+import 'example/example_test.dart' as example__example_test$;''');
     });
 
     test('generates clean imports from non-native path forms (#1428)', () {
@@ -128,7 +128,7 @@ import 'example/example_test.dart' as example__example_test;''');
       final forwardSlashAbsolute = absoluteNative.replaceAll(r'\', '/');
       expect(
         testBundler.generateImports(testDirectory, [forwardSlashAbsolute]),
-        "import 'example_test.dart' as example_test;",
+        r"import 'example_test.dart' as example_test$;",
       );
 
       // `.\`-prefixed relative path.
@@ -137,7 +137,7 @@ import 'example/example_test.dart' as example__example_test;''');
           '${fs.path.join('patrol_test', 'example_test.dart')}';
       expect(
         testBundler.generateImports(testDirectory, [dotSlashRelative]),
-        "import 'example_test.dart' as example_test;",
+        r"import 'example_test.dart' as example_test$;",
       );
     });
 
@@ -164,7 +164,7 @@ import 'example/example_test.dart' as example__example_test;''');
         expect(
           imports,
           "import '../integration_test/example_test.dart' "
-          'as integration_test__example_test;',
+          r'as integration_test__example_test$;',
         );
       },
     );
@@ -187,7 +187,7 @@ import 'example/example_test.dart' as example__example_test;''');
       expect(
         groupsCode,
         "group('integration_test.example_test', "
-        'integration_test__example_test.main);',
+        r'integration_test__example_test$.main);',
       );
     });
 
@@ -206,7 +206,7 @@ import 'example/example_test.dart' as example__example_test;''');
       // then
       expect(
         imports,
-        "import 'my-feature/some-test.dart' as my_feature__some_test;",
+        r"import 'my-feature/some-test.dart' as my_feature__some_test$;",
       );
     });
 
@@ -214,14 +214,18 @@ import 'example/example_test.dart' as example__example_test;''');
       'escapes import aliases that clash with Dart keywords or bundle names',
       () {
         // given
-        // A test file named after a keyword, or after a name the generated
-        // bundle uses (e.g. `main.dart` with `test_file_suffix: .dart`), must
-        // not break the bundle. Group names stay unchanged.
+        // A test file named after a keyword, or after a name or type the
+        // generated bundle uses (`main.dart` or `Future.dart` with
+        // `test_file_suffix: .dart`), must not break the bundle. Group names
+        // stay unchanged.
         // See https://github.com/leancodepl/patrol/issues/2222
         final tests = [
           fs.path.join('patrol_test', 'main.dart'),
           fs.path.join('patrol_test', 'class.dart'),
           fs.path.join('patrol_test', 'test.dart'),
+          fs.path.join('patrol_test', 'Future.dart'),
+          fs.path.join('patrol_test', 'Completer.dart'),
+          fs.path.join('patrol_test', 'String.dart'),
           fs.path.join('patrol_test', 'flows', 'main.dart'),
         ];
 
@@ -234,12 +238,18 @@ import 'example/example_test.dart' as example__example_test;''');
 import 'main.dart' as main$;
 import 'class.dart' as class$;
 import 'test.dart' as test$;
-import 'flows/main.dart' as flows__main;''');
+import 'Future.dart' as Future$;
+import 'Completer.dart' as Completer$;
+import 'String.dart' as String$;
+import 'flows/main.dart' as flows__main$;''');
         expect(groupsCode, r'''
 group('main', main$.main);
 group('class', class$.main);
 group('test', test$.main);
-group('flows.main', flows__main.main);''');
+group('Future', Future$.main);
+group('Completer', Completer$.main);
+group('String', String$.main);
+group('flows.main', flows__main$.main);''');
       },
     );
 
@@ -254,9 +264,9 @@ group('flows.main', flows__main.main);''');
       final groupsCode = testBundler.generateGroupsCode(testDirectory, tests);
 
       /// then
-      expect(groupsCode, '''
-group('example_test', example_test.main);
-group('example.example_test', example__example_test.main);''');
+      expect(groupsCode, r'''
+group('example_test', example_test$.main);
+group('example.example_test', example__example_test$.main);''');
     });
 
     test('generates groups from absolute paths', () {
@@ -280,9 +290,9 @@ group('example.example_test', example__example_test.main);''');
       final groupsCode = testBundler.generateGroupsCode(testDirectory, tests);
 
       /// then
-      expect(groupsCode, '''
-group('example_test', example_test.main);
-group('example.example_test', example__example_test.main);''');
+      expect(groupsCode, r'''
+group('example_test', example_test$.main);
+group('example.example_test', example__example_test$.main);''');
     });
 
     test('uses correct test directory', () {
@@ -340,9 +350,9 @@ group('example.example_test', example__example_test.main);''');
       );
 
       /// then
-      expect(imports, '''
-import 'patrol_test/web/my_test.dart' as web__my_test;
-import 'patrol_test/example/example_test.dart' as example__example_test;''');
+      expect(imports, r'''
+import 'patrol_test/web/my_test.dart' as web__my_test$;
+import 'patrol_test/example/example_test.dart' as example__example_test$;''');
     });
 
     test('generates web groups with test directory prefix', () {
@@ -356,9 +366,9 @@ import 'patrol_test/example/example_test.dart' as example__example_test;''');
       final groupsCode = testBundler.generateGroupsCode(testDirectory, tests);
 
       /// then
-      expect(groupsCode, '''
-group('web.my_test', web__my_test.main);
-group('example.example_test', example__example_test.main);''');
+      expect(groupsCode, r'''
+group('web.my_test', web__my_test$.main);
+group('example.example_test', example__example_test$.main);''');
     });
 
     test('deletes proxy entrypoint and directory when empty', () {

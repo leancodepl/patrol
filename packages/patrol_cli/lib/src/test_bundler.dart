@@ -19,29 +19,6 @@ class TestBundler {
   static const _devtoolsEntrypointDirectory = 'integration_test';
   static const _devtoolsEntrypointFileName = 'patrol_test_bundle.dart';
 
-  /// Names that can't be used as the import alias of a test file in the
-  /// generated bundle: Dart reserved words and built-in identifiers, and the
-  /// names the bundle itself declares or references where the generated
-  /// `group()` calls are placed.
-  static const _reservedImportAliases = {
-    // Reserved words.
-    'assert', 'break', 'case', 'catch', 'class', 'const', 'continue',
-    'default', 'do', 'else', 'enum', 'extends', 'false', 'final', 'finally',
-    'for', 'if', 'in', 'is', 'new', 'null', 'rethrow', 'return', 'super',
-    'switch', 'this', 'throw', 'true', 'try', 'var', 'void', 'while', 'with',
-    // Built-in identifiers, and identifiers reserved in async functions.
-    'abstract', 'as', 'covariant', 'deferred', 'dynamic', 'export',
-    'extension', 'external', 'factory', 'Function', 'get', 'implements',
-    'import', 'interface', 'late', 'library', 'mixin', 'operator', 'part',
-    'required', 'set', 'static', 'typedef', 'await', 'yield',
-    // Names declared or referenced by the bundle templates.
-    'main', 'constants', 'test', 'group', 'print', 'jsonEncode',
-    'testExplorationCompleter', 'platformAutomator', 'binding',
-    'dartTestGroup', 'appService', 'createDartTestGroup',
-    'writeTestManifest', 'reportGroupStructure', 'runAppService',
-    'debugDefaultTargetPlatformOverride',
-  };
-
   final Directory _projectRoot;
   final FileSystem _fs;
   final Logger _logger;
@@ -297,9 +274,9 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
   /// Output:
   /// ```dart
   /// '''
-  /// import 'example_test.dart' as example_test;
-  /// import 'permissions/permissions_location_test.dart' as permissions__permissions_location_test;
-  /// import '../integration_test/app_test.dart' as integration_test__app_test;
+  /// import 'example_test.dart' as example_test$;
+  /// import 'permissions/permissions_location_test.dart' as permissions__permissions_location_test$;
+  /// import '../integration_test/app_test.dart' as integration_test__app_test$;
   /// '''
   /// ```
   @visibleForTesting
@@ -335,8 +312,8 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
   ///
   /// ```dart
   /// '''
-  /// group('permissions.permissions_location_test', permissions_location_test.main);
-  /// group('example_test', example_test.main);
+  /// group('permissions.permissions_location_test', permissions__permissions_location_test$.main);
+  /// group('example_test', example_test$.main);
   /// '''
   /// ```
   @visibleForTesting
@@ -380,19 +357,14 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
 
   /// Returns the import alias of the test file named [testName].
   ///
-  /// [testName] is used as is, unless it is one of [_reservedImportAliases]
-  /// (e.g. for a test file named `main.dart`), which wouldn't compile. Then a
-  /// `$` is appended, which [_createTestName] never produces, so the alias
-  /// can't clash with the one of another test file.
-  String _createImportAlias(String testName) {
-    if (_reservedImportAliases.contains(testName)) {
-      return '$testName\$';
-    }
-    return testName;
-  }
+  /// A `$` is appended, so that the alias can't clash with a Dart keyword or a
+  /// name the bundle uses. [_createTestName] never produces a `$`, so aliases
+  /// of different test files stay different.
+  String _createImportAlias(String testName) => '$testName\$';
 
-  /// Builds a valid Dart identifier used as the import alias (and, after
-  /// replacing `__` with `.`, the group name) for [testFilePath].
+  /// Builds a valid Dart identifier used for the import alias (see
+  /// [_createImportAlias]) and, after replacing `__` with `.`, the group name
+  /// of [testFilePath].
   ///
   /// The name is derived from the path of the test file relative to the
   /// configured [testDirectory]. Any character that is not allowed in a Dart
