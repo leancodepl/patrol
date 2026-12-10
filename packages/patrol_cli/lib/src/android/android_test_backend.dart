@@ -365,6 +365,9 @@ allprojects { project ->
   /// Execute `flutter build apk --config-only` to generate the gradlew file.
   ///
   /// This fix issue: https://github.com/leancodepl/patrol/issues/1668
+  ///
+  /// Without the build mode Flutter assumes release and leaves dev-dependency
+  /// plugins (Patrol itself) out of `GeneratedPluginRegistrant`.
   Future<void> buildApkConfigOnly(FlutterAppOptions options) async {
     await _disposeScope.run((scope) async {
       final process =
@@ -374,6 +377,7 @@ allprojects { project ->
               'build',
               'apk',
               '--config-only',
+              '--${options.buildMode.name}',
               if (options.buildName case final buildName?) ...[
                 '--build-name',
                 buildName,

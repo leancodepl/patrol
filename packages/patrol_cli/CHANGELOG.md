@@ -3,6 +3,15 @@
 - Add `--kernel-only` to `patrol build android` and `patrol build ios`. It compiles only the test
   bundle's Dart kernel, without Gradle or Xcode, to swap into a debug build with runtime discovery.
   See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel). (#3484)
+- Android: `flutter build apk --config-only` now gets the build mode. Without it Flutter assumed
+  release and left dev-dependency plugins, `patrol` included, out of the app's
+  `GeneratedPluginRegistrant`, so `PatrolPlugin` was never registered in debug test builds. (#3476)
+- `patrol coverage pull` reads the gzipped Dart coverage that `patrol` 5.0 writes, next to the plain
+  format of older versions. A gzipped run that was cut off fails instead of giving a partial LCOV.
+  (#3476)
+- `patrol coverage pull`: a coverage file cut off while it was written fails with a parse error
+  that names it, instead of a `RangeError`. With `clearPackageData:true` it also rejects a
+  `:patrolTest` file that holds only the runner's direct runs. (#3476)
 - `patrol mcp`'s `run` switches a running session to another test file of the project with a hot
   restart instead of refusing it, so trying another file needs no rebuild. A file that does not
   compile, the running one included, returns the compiler output at once and leaves the session on

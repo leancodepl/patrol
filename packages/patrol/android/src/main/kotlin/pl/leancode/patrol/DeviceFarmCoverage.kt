@@ -8,46 +8,42 @@ import android.os.Process
 import android.system.ErrnoException
 import android.system.Os
 import androidx.test.uiautomator.Configurator
+import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.util.zip.GZIPOutputStream
 
 /**
  * Bridges Dart coverage (gathered on-device by patrol's Dart side) into the
- * JaCoCo `.ec` file that BrowserStack's coverage pipeline picks up.
+ * JaCoCo `.ec` file that the device farm picks up.
  *
  * Strategy: patrol's Dart side writes one LCOV file per app process into
  * `<filesDir>/patrol_coverage/` (cumulative within a process; a new file when
  * the orchestrator or the app itself restarts the process). After the JaCoCo
  * agent finishes its own dump, we read every file there, merge them into one
- * cumulative LCOV (see [mergeLcov]), base64-chunk the bytes to fit the
+ * cumulative LCOV (see [mergeLcov]), gzip it, base64-chunk the bytes to fit the
  * 65535-byte cap on JaCoCo UTF strings, and append a series of `SessionInfo`
  * blocks to the existing `coverage.ec`. The header is left
  * untouched (JaCoCo wrote it). `<filesDir>` outlives a process restart only
  * without `clearPackageData`; with it, each test appends its own run (see
  * [appendViaShell]).
  *
+ * With the `:patrolTest` layout the runner is another process, so it asks the
+ * app for both over the app service and appends one run per app process.
+ *
  * Each appended block uses the id format:
  *   `PATROL_DART_COV:[<runId>:]<sequence>:<total>:<base64_chunk>`
  * which `patrol coverage pull` reassembles on the host side, per `runId`.
- * The runId is only written in shell-append mode, so a single-run file stays
- * readable by `patrol_cli` releases that predate it.
+ * The runId is written whenever one file can hold several runs (shell append,
+ * `:patrolTest`); runs written directly get a `d` prefix.
  */
-internal object BrowserStackCoverage {
-    private const val TAG = "BrowserStackCoverage"
+internal object DeviceFarmCoverage {
+    private const val TAG = "DeviceFarmCoverage"
 
-    // JaCoCo binary format constants (see ExecutionDataWriter).
-    private const val BLOCK_SESSIONINFO: Byte = 0x10
-
-    // DataOutputStream.writeUTF uses a 2-byte length prefix → max 65535 bytes
-    // for the modified-UTF-8 encoding. Base64 expands ~4/3, and we add a
-    // ~30-byte id prefix. Chunk raw payload to keep encoded length comfortably
-    // below the limit: 48_000 raw bytes → ~64_000 b64 chars + prefix.
-    private const val MAX_CHUNK_BYTES = 48_000
-
-    const val ID_PREFIX = "PATROL_DART_COV:"
-
-    // Read by bs_coverage.dart; set in the app process before Flutter starts.
+    // Read by device_farm_coverage.dart; set in the app process before Flutter starts.
     const val DART_COVERAGE_DIR_ENV = "PATROL_COVERAGE_DIR"
 
     fun dartCoverageDir(context: Context): File = File(context.filesDir, "patrol_coverage")
@@ -107,30 +103,32 @@ internal object BrowserStackCoverage {
                 "read $rawChars chars, merged to ${merged.length}"
         )
 
-        val payload = merged.toByteArray(Charsets.UTF_8)
-        val chunks = chunkBytes(payload, MAX_CHUNK_BYTES)
-        Logger.i("$TAG: t+${android.os.SystemClock.elapsedRealtime() - t0}ms chunked ${chunks.size} (${payload.size} bytes)")
-
         FileOutputStream(coverageFile, /* append = */ true).use { fos ->
             DataOutputStream(fos).use { out ->
-                val now = System.currentTimeMillis()
-                val runPrefix = if (runId == null) "" else "$runId:"
-                chunks.forEachIndexed { index, chunk ->
-                    val b64 = android.util.Base64.encodeToString(
-                        chunk,
-                        android.util.Base64.NO_WRAP
-                    )
-                    val id = "$ID_PREFIX$runPrefix${index + 1}:${chunks.size}:$b64"
-                    out.writeByte(BLOCK_SESSIONINFO.toInt())
-                    out.writeUTF(id)
-                    out.writeLong(now)
-                    out.writeLong(now)
-                }
+                val chunks = writeDartCoverageChunks(out, merged, runId, ::encodeBase64)
+                Logger.i("$TAG: t+${android.os.SystemClock.elapsedRealtime() - t0}ms wrote $chunks chunk(s)")
                 out.flush()
                 fos.fd.sync()
             }
         }
         Logger.i("$TAG: t+${android.os.SystemClock.elapsedRealtime() - t0}ms append complete, file now ${coverageFile.length()} bytes")
+    }
+
+    private fun encodeBase64(bytes: ByteArray): String =
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+
+    /** JaCoCo execution data of this process, null when the app isn't instrumented. */
+    fun jacocoExecutionData(): ByteArray? = try {
+        // org.jacoco.agent.rt.RT is added by AGP when testCoverageEnabled=true.
+        val agent = Class.forName("org.jacoco.agent.rt.RT").getMethod("getAgent").invoke(null)
+        agent.javaClass
+            .getMethod("getExecutionData", Boolean::class.javaPrimitiveType)
+            .invoke(agent, false) as ByteArray
+    } catch (e: ClassNotFoundException) {
+        null
+    } catch (t: Throwable) {
+        Logger.e("$TAG: reading JaCoCo execution data failed", t)
+        null
     }
 
     /** Deletes LCOV already handed off, so the next append in this process doesn't repeat it. */
@@ -191,18 +189,127 @@ internal object BrowserStackCoverage {
     private fun runShell(automation: android.app.UiAutomation, command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
             .use { it.readBytes().toString(Charsets.UTF_8) }
+}
 
-    private fun chunkBytes(bytes: ByteArray, chunkSize: Int): List<ByteArray> {
-        if (bytes.isEmpty()) return emptyList()
-        val out = ArrayList<ByteArray>((bytes.size + chunkSize - 1) / chunkSize)
-        var offset = 0
-        while (offset < bytes.size) {
-            val end = minOf(offset + chunkSize, bytes.size)
-            out += bytes.copyOfRange(offset, end)
-            offset = end
-        }
-        return out
+internal const val DART_COVERAGE_ID_PREFIX = "PATROL_DART_COV:"
+
+// Marks a run written directly by the runner, not appended by the shell user.
+// Must match directRunIdPrefix in patrol_cli's coverage_splitter.dart.
+internal const val DIRECT_RUN_ID_PREFIX = "d"
+
+/**
+ * Whether a new direct run replaces the same app process's earlier one. A run
+ * without Dart LCOV (collection failed) doesn't replace one that had it.
+ */
+internal fun replacesEarlierRun(sameProcess: Boolean, earlierHadDart: Boolean, hasDart: Boolean): Boolean =
+    sameProcess && (hasDart || !earlierHadDart)
+
+/** One appendable run: a JaCoCo dump followed by its Dart LCOV, tagged with [runId]. */
+internal fun buildCoverageRun(
+    jacoco: ByteArray,
+    dartLcov: String?,
+    runId: String,
+    encodeBase64: (ByteArray) -> String
+): ByteArray {
+    val bytes = ByteArrayOutputStream(jacoco.size + (dartLcov?.length ?: 0) * 4 / 3)
+    bytes.write(jacoco)
+    if (!dartLcov.isNullOrEmpty()) {
+        DataOutputStream(bytes).use { writeDartCoverageChunks(it, dartLcov, runId, encodeBase64) }
     }
+    return bytes.toByteArray()
+}
+
+/**
+ * Writes the run [bytes] to the end of [file] and returns the offset it starts
+ * at. [replaceFrom] cuts the file back to that offset first, so an app
+ * process's newer snapshot replaces its earlier one.
+ */
+@Throws(IOException::class)
+internal fun appendCoverageRun(file: File, bytes: ByteArray, replaceFrom: Long?): Long {
+    file.parentFile?.mkdirs()
+    val length = if (file.exists()) file.length() else 0L
+
+    if (replaceFrom != null && replaceFrom >= 0 && replaceFrom < length) {
+        val staging = File(file.path + ".patrol-staging")
+        try {
+            FileOutputStream(staging, /* append = */ false).use { out ->
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var left = replaceFrom
+                    while (left > 0) {
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        left -= read
+                    }
+                }
+                out.write(bytes)
+                out.fd.sync()
+            }
+            if (staging.renameTo(file)) {
+                return replaceFrom
+            }
+        } catch (e: IOException) {
+            // Staging can't be written (no permission, disk full): append below.
+        }
+        // Appending instead only costs size: duplicate runs merge correctly.
+        staging.delete()
+    }
+
+    try {
+        FileOutputStream(file, /* append = */ true).use { out ->
+            out.write(bytes)
+            out.fd.sync()
+        }
+    } catch (e: IOException) {
+        // Cut a torn run back off, so the earlier ones stay readable.
+        if (file.exists() && file.length() > length) {
+            RandomAccessFile(file, "rw").use { it.setLength(length) }
+        }
+        throw e
+    }
+    return length
+}
+
+// JaCoCo binary format constant (see ExecutionDataWriter).
+private const val BLOCK_SESSIONINFO = 0x10
+
+// DataOutputStream.writeUTF uses a 2-byte length prefix → max 65535 bytes
+// for the modified-UTF-8 encoding. Base64 expands ~4/3, and we add a
+// ~30-byte id prefix. Chunk raw payload to keep encoded length comfortably
+// below the limit: 48_000 raw bytes → ~64_000 b64 chars + prefix.
+private const val MAX_CHUNK_BYTES = 48_000
+
+/**
+ * Writes [lcov], gzipped, to [out] as JaCoCo session blocks the host
+ * reassembles (see [DeviceFarmCoverage]). Returns the number of blocks
+ * written. [runId] tags the chunks when one file holds several runs; no ':'
+ * allowed, the host splits the id on it.
+ */
+internal fun writeDartCoverageChunks(
+    out: DataOutputStream,
+    lcov: String,
+    runId: String?,
+    encodeBase64: (ByteArray) -> String
+): Int {
+    require(runId?.contains(':') != true) { "runId must not contain ':': $runId" }
+    if (lcov.isEmpty()) return 0
+    // LCOV is repetitive text: gzip cuts it about 5x, and a farm caps the file size.
+    val payload = ByteArrayOutputStream().also { bytes ->
+        GZIPOutputStream(bytes).use { it.write(lcov.toByteArray(Charsets.UTF_8)) }
+    }.toByteArray()
+    val total = (payload.size + MAX_CHUNK_BYTES - 1) / MAX_CHUNK_BYTES
+    val now = System.currentTimeMillis()
+    val runPrefix = if (runId == null) "" else "$runId:"
+    for (index in 0 until total) {
+        val start = index * MAX_CHUNK_BYTES
+        val chunk = payload.copyOfRange(start, minOf(start + MAX_CHUNK_BYTES, payload.size))
+        out.writeByte(BLOCK_SESSIONINFO)
+        out.writeUTF("$DART_COVERAGE_ID_PREFIX$runPrefix${index + 1}:$total:${encodeBase64(chunk)}")
+        out.writeLong(now)
+        out.writeLong(now)
+    }
+    return total
 }
 
 /**

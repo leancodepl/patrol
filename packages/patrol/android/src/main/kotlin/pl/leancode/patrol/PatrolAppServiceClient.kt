@@ -59,6 +59,12 @@ class PatrolAppServiceClient {
         return client.runDartTest(Contracts.RunDartTestRequest(name, phaseIndex))
     }
 
+    @Throws(PatrolAppServiceClientException::class)
+    fun collectCoverage(): Contracts.CollectCoverageResponse {
+        Logger.i("PatrolAppServiceClient.collectCoverage()")
+        return client.collectCoverage()
+    }
+
     fun close() {
         client.close()
     }

@@ -35,9 +35,19 @@ class RunDartTestResponse {
   String? nextPhaseLaunchUrl;
 }
 
+class CollectCoverageResponse {
+  // Identifies the app process the coverage comes from.
+  late String processId;
+  // Dart LCOV gathered in this app process so far.
+  String? dartLcov;
+  // Base64 JaCoCo execution data of this app process (Android).
+  String? jacocoExecutionData;
+}
+
 abstract class PatrolAppService<IOSClient, AndroidClient, DartServer> {
   ListDartTestsResponse listDartTests();
   RunDartTestResponse runDartTest(RunDartTestRequest request);
+  CollectCoverageResponse collectCoverage();
 }
 
 class ConfigureRequest {

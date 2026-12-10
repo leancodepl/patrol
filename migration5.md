@@ -336,8 +336,8 @@ the Inbox before 5.0.0 is released.
   `<appId>.patrol_test`, reports under `build/patrolTest/reports`, generated classes under
   `android/patrolTest/src/main`, and apply `patrol_test.gradle` from `:patrol_android_test`
   (defaults `clearPackageData`; farms can still pass the runtime flag, which Patrol maps to
-  app-data clear). Projects that keep `app/src/androidTest` need no change. Dart/JaCoCo
-  coverage still needs the in-app layout. In `:patrolTest` the host must call `setUp()` with no
+  app-data clear). Projects that keep `app/src/androidTest` need no change. Device-farm
+  coverage works in this layout too (#3476). In `:patrolTest` the host must call `setUp()` with no
   activity class (`MainActivity.class` is not on the test APK). Update `patrol` and
   `patrol_cli` together.
 - #3282, `patrol`: multi-phase `phases([...])` tests are unsupported with `patrol test --coverage`
@@ -377,3 +377,14 @@ the Inbox before 5.0.0 is released.
   packages (for example `patrol_axe`) have to use the same switch, or they fail to build without
   the CLI with `cannot find type 'PatrolServerExtension' in scope`. See "Keep the extension out of
   release builds" in `docs/documentation/native/extension-packages.mdx`. Apps need no change.
+- #3476, `patrol_cli` (Android): `flutter build apk --config-only` now gets the build mode, so debug
+  test builds keep dev-dependency plugins (`patrol` included) in `GeneratedPluginRegistrant`, as
+  `flutter run` does. Device-farm coverage with the `:patrolTest` layout needs it. Apps need no
+  change.
+- #3476, `patrol` / `patrol_cli` (Android): the Dart coverage that `patrol` 5.0 embeds in a
+  device farm's `.ec` file is gzipped. Run `patrol coverage pull` from `patrol_cli` 5.0 or newer; an
+  older CLI fails to parse such a file.
+- #3476, `patrol` (Android): the coverage dart-defines are now `PATROL_FARM_COVERAGE`,
+  `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE`. The `PATROL_BS_COVERAGE*`
+  names still work; switch when convenient. Coverage log lines now start with `DeviceFarmCoverage:`
+  instead of `BrowserStackCoverage:` / `BS coverage:`, so update scripts that grep the device log.
