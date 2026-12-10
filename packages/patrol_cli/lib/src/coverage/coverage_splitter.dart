@@ -48,6 +48,10 @@ class CoverageSplitResult {
   int get shellAppendedDartRuns => taggedDartRuns - directDartRuns;
 }
 
+/// Run id prefix of runs the `:patrolTest` runner writes directly. Must match
+/// `DIRECT_RUN_ID_PREFIX` in the Android runner's `DeviceFarmCoverage.kt`.
+const directRunIdPrefix = 'd';
+
 /// JaCoCo .exec splitter. Reads the binary block stream and partitions it into
 /// "standard" blocks (kept verbatim) and patrol-appended Dart chunks (decoded
 /// back to LCOV). Accepts concatenated dumps (a header per appended run), as
@@ -174,7 +178,9 @@ CoverageSplitResult splitJacocoExec(Uint8List bytes) {
     dartChunks: totalDartChunks,
     dartRuns: runs.length,
     taggedDartRuns: runs.keys.where((runId) => runId.isNotEmpty).length,
-    directDartRuns: runs.keys.where((runId) => runId.startsWith('d')).length,
+    directDartRuns: runs.keys
+        .where((runId) => runId.startsWith(directRunIdPrefix))
+        .length,
   );
 }
 

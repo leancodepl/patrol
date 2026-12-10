@@ -219,6 +219,7 @@ internal object DeviceFarmCoverage {
 internal const val DART_COVERAGE_ID_PREFIX = "PATROL_DART_COV:"
 
 // Marks a run written directly by the runner, not appended by the shell user.
+// Must match directRunIdPrefix in patrol_cli's coverage_splitter.dart.
 internal const val DIRECT_RUN_ID_PREFIX = "d"
 
 /**
@@ -240,22 +241,26 @@ internal fun appendCoverageRun(file: File, bytes: ByteArray, replaceFrom: Long?)
 
     if (replaceFrom != null && replaceFrom >= 0 && replaceFrom < length) {
         val staging = File(file.path + ".patrol-staging")
-        FileOutputStream(staging, /* append = */ false).use { out ->
-            file.inputStream().use { input ->
-                val buffer = ByteArray(64 * 1024)
-                var left = replaceFrom
-                while (left > 0) {
-                    val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-                    if (read < 0) break
-                    out.write(buffer, 0, read)
-                    left -= read
+        try {
+            FileOutputStream(staging, /* append = */ false).use { out ->
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var left = replaceFrom
+                    while (left > 0) {
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        left -= read
+                    }
                 }
+                out.write(bytes)
+                out.fd.sync()
             }
-            out.write(bytes)
-            out.fd.sync()
-        }
-        if (staging.renameTo(file)) {
-            return replaceFrom
+            if (staging.renameTo(file)) {
+                return replaceFrom
+            }
+        } catch (e: IOException) {
+            // Staging can't be written (no permission, disk full): append below.
         }
         // Appending instead only costs size: duplicate runs merge correctly.
         staging.delete()

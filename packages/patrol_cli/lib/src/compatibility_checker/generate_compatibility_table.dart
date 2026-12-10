@@ -131,6 +131,7 @@ separately here:
 | Foldable iOS simulators (experimental) — `$.platform.ios.setFoldPosture`, `$.platform.ios.setHingeAngle` | 4.9.0 | 4.11.0 |
 | Dart coverage on Android device farms — `PATROL_FARM_COVERAGE` (`PATROL_BS_COVERAGE` before 5.0), [`patrol coverage pull`](/cli-commands/coverage) | 4.9.0 | 4.11.0 |
 | [Dart coverage with `clearPackageData:true`](/documentation/integrations/browserstack#dart-code-coverage-android) — per-test runs on Android 12+, merged by `patrol coverage pull` | 4.10.0 | 4.12.0 |
+| [Dart coverage with the `:patrolTest` layout](/documentation/integrations/browserstack#dart-code-coverage-android) — `phases()` included; Dart LCOV is gzipped in both layouts, so older `patrol coverage pull` can't read it | Unreleased | Unreleased |
 
 The two build-time discovery rows are alternatives, not a range: the runner macro
 changed in the second one, so `patrol_cli` 4.8.0 and newer no longer accept the

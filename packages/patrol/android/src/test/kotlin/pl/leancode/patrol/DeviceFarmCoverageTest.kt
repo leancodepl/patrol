@@ -210,6 +210,20 @@ class AppendCoverageRunTest {
     }
 
     @Test
+    fun `appends when the staging file can't be written`() {
+        val file = tempFile()
+        appendCoverageRun(file, "one".toByteArray(), null)
+        val start = appendCoverageRun(file, "two".toByteArray(), null)
+        // A directory in its place makes opening the staging file fail.
+        java.io.File(file.path + ".patrol-staging").mkdirs()
+
+        val written = appendCoverageRun(file, "two-bigger".toByteArray(), start)
+
+        assertEquals(6L, written)
+        assertEquals("onetwotwo-bigger", file.readText())
+    }
+
+    @Test
     fun `replaces a run that starts the file`() {
         val file = tempFile()
         val start = appendCoverageRun(file, "one".toByteArray(), null)
