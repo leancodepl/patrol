@@ -275,6 +275,11 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
 
   final DevtoolsServiceExtensions _serviceExtensions;
 
+  /// The exception flutter_test last passed to [reportExceptionNoticed] in
+  /// develop mode. `patrolTest` clears it when a test starts.
+  @internal
+  FlutterErrorDetails? developException;
+
   /// Temporary workaround for DevTools extension changing this value and not
   /// resetting it.
   ///
@@ -454,6 +459,7 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       return;
     }
 
+    developException = exception;
     FlutterError.dumpErrorToConsole(exception, forceReport: true);
   }
 }

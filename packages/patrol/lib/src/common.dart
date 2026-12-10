@@ -212,6 +212,36 @@ void patrolTest(
         );
       }
 
+      var bodyFailed = false;
+      if (constants.hotRestartEnabled) {
+        final testName = global_state.currentTestFullName;
+        patrolBinding.developException = null;
+        // Reports a test that flutter_test failed on an error nothing awaits:
+        // the body carries on after it, so the catch below never sees it.
+        addTearDown(() {
+          if (bodyFailed || global_state.isCurrentTestPassing) {
+            return;
+          }
+          if (patrolBinding.developException case final details?) {
+            // Details first: patrol_mcp stops collecting them at the failure
+            // entry.
+            '${details.exceptionAsString()}\n${details.stack ?? ''}'
+                .trimRight()
+                .split('\n')
+                .forEach((line) => patrolLog.log(ErrorEntry(message: line)));
+          }
+          patrolLog.log(
+            TestEntry(
+              name: testName,
+              status: TestEntryStatus.failure,
+              error:
+                  'flutter_test failed this test on an error its body did not '
+                  'throw, for example one from a timer or an unawaited future.',
+            ),
+          );
+        });
+      }
+
       try {
         var callbackToRun = callback;
         var phaseIndex = 0;
@@ -251,6 +281,7 @@ void patrolTest(
           await patrolTester.takeNativeScreenshot('failure');
         }
         if (constants.hotRestartEnabled) {
+          bodyFailed = true;
           final details = switch (err) {
             TestFailure(:final message?) => message,
             _ => '$err\n$st',

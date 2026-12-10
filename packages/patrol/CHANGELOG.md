@@ -13,6 +13,8 @@
   `DeviceFarmCoverage:`. (#3476)
 - List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
   web. (#3500)
+- `patrol develop` reports a test as failed when flutter_test fails it on an error the test body
+  did not throw, such as one from a timer or an unawaited future. (#3493)
 
 ## 5.0.0-dev.2
 
