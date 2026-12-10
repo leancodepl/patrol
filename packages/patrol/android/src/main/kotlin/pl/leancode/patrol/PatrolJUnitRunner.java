@@ -51,12 +51,8 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     private Map<String, Boolean> dartTestCaseSkipMap = new HashMap<>();
     private String coverageFilePath;
     private boolean coverageEnabled;
-    // clearPackageData mode: each test's coverage is appended by the shell user.
-    private boolean shellAppendCoverage;
-    // :patrolTest layout: the app process last collected from and its run's offset.
-    private String coveredAppProcessId;
-    private long coveredAppRunStart = -1;
-    private boolean coveredAppRunHadDart;
+    // Holds the shell-append mode (clearPackageData) and the :patrolTest collection.
+    private AppCoverageCollector appCoverage;
     private boolean generatedSetUpDone = false;
 
     /** Simple name of the class written by build-time test discovery (`patrol build android --emit-test-manifest`). */
@@ -85,6 +81,8 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 "DeviceFarmCoverage: taking over JaCoCo dump → " + coverageFilePath
             );
             arguments.putString("coverage", "false");
+            appCoverage = new AppCoverageCollector(
+                new AndroidCoverageDevice(this), canShellAppendCoverage(), this::resolveCoverageFile);
             if (isSelfInstrumenting()) {
                 // The app is another process: its coverage is asked for over
                 // the app service instead (see collectAppCoverage).
@@ -96,7 +94,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             // farm may strip this one. `patrol coverage pull` checks too.
             if ("true".equalsIgnoreCase(arguments.getString("clearPackageData"))) {
                 if (canShellAppendCoverage()) {
-                    switchToShellAppend("clearPackageData=true, appending each test via shell");
+                    appCoverage.switchToShellAppend("clearPackageData=true, appending each test via shell");
                 } else {
                     Logger.INSTANCE.e(
                         "DeviceFarmCoverage: clearPackageData=true needs Android 12+ (API 31) "
@@ -199,7 +197,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 .getMethod("getExecutionData", boolean.class)
                 .invoke(agent, false);
 
-            if (shellAppendCoverage) {
+            if (appCoverage.getShellAppend()) {
                 appendCoverageViaShell(covFile, data, agent);
                 return;
             }
@@ -257,51 +255,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
      */
     private void collectAppCoverage() {
         if (!coverageEnabled) return;
-        try {
-            Contracts.CollectCoverageResponse coverage = patrolAppServiceClient.collectCoverage();
-            String jacoco = coverage.getJacocoExecutionData();
-            if (jacoco == null) {
-                // Without a JaCoCo dump the file has no header and is unreadable.
-                Logger.INSTANCE.e(
-                    "DeviceFarmCoverage: the app returned no JaCoCo data, no coverage collected. "
-                        + "Set `enableAndroidTestCoverage true` (AGP 8+) or "
-                        + "`testCoverageEnabled true` (AGP 7) on the app's debug "
-                        + "build type, and build the app with a patrol_cli that "
-                        + "matches this patrol version.",
-                    null
-                );
-                return;
-            }
-            byte[] jacocoBytes = android.util.Base64.decode(jacoco, android.util.Base64.DEFAULT);
-            String dartLcov = coverage.getDartLcov();
-            boolean hasDart = dartLcov != null && !dartLcov.isEmpty();
-            File covFile = resolveCoverageFile();
-            if (!shellAppendCoverage) {
-                // Coverage is cumulative per app process: when the same one
-                // answers again, its new run replaces the earlier one.
-                boolean replace = DeviceFarmCoverageKt.replacesEarlierRun(
-                    coverage.getProcessId().equals(coveredAppProcessId) && coveredAppRunStart >= 0,
-                    coveredAppRunHadDart, hasDart);
-                // Direct runs are marked, so `patrol coverage pull` can tell them from shell ones.
-                byte[] run = DeviceFarmCoverage.INSTANCE.buildRun(
-                    jacocoBytes, dartLcov, DeviceFarmCoverage.INSTANCE.newDirectRunId());
-                try {
-                    coveredAppRunStart = DeviceFarmCoverage.INSTANCE.appendDirect(
-                        covFile, run, replace ? coveredAppRunStart : null);
-                    coveredAppProcessId = coverage.getProcessId();
-                    coveredAppRunHadDart = hasDart;
-                    return;
-                } catch (IOException e) {
-                    if (!canShellAppendCoverage()) throw e;
-                    switchToShellAppend("direct write failed (" + e.getMessage() + "), appending via shell");
-                }
-            }
-            byte[] run = DeviceFarmCoverage.INSTANCE.buildRun(
-                jacocoBytes, dartLcov, DeviceFarmCoverage.INSTANCE.newRunId());
-            DeviceFarmCoverage.INSTANCE.appendViaShell(this, covFile.getAbsolutePath(), run);
-        } catch (Throwable t) {
-            Logger.INSTANCE.e("DeviceFarmCoverage: collecting from the app failed " + t.getMessage(), t);
-        }
+        appCoverage.collect(() -> patrolAppServiceClient.collectCoverage());
     }
 
     /** The shell user can write a shared-storage coverageFile, not app-internal storage. */
@@ -309,11 +263,6 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         return coverageFilePath != null && !coverageFilePath.isEmpty()
             && !coverageFilePath.startsWith("/data/")
             && DeviceFarmCoverage.INSTANCE.canAppendViaShell();
-    }
-
-    private void switchToShellAppend(String reason) {
-        shellAppendCoverage = true;
-        Logger.INSTANCE.i("DeviceFarmCoverage: " + reason);
     }
 
     /**

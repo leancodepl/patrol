@@ -131,28 +131,6 @@ internal object DeviceFarmCoverage {
         null
     }
 
-    /** One appendable run: a JaCoCo dump followed by its Dart LCOV, tagged with [runId]. */
-    fun buildRun(jacoco: ByteArray, dartLcov: String?, runId: String): ByteArray {
-        val bytes = ByteArrayOutputStream(jacoco.size + (dartLcov?.length ?: 0) * 4 / 3)
-        bytes.write(jacoco)
-        if (!dartLcov.isNullOrEmpty()) {
-            DataOutputStream(bytes).use { writeDartCoverageChunks(it, dartLcov, runId, ::encodeBase64) }
-        }
-        return bytes.toByteArray()
-    }
-
-    /** [appendCoverageRun] as this process, logged. */
-    @Throws(IOException::class)
-    fun appendDirect(file: File, bytes: ByteArray, replaceFrom: Long?): Long {
-        val before = if (file.exists()) file.length() else 0L
-        val start = appendCoverageRun(file, bytes, replaceFrom)
-        Logger.i(
-            "$TAG: wrote ${bytes.size} bytes to ${file.absolutePath} at $start " +
-                "($before -> ${file.length()})"
-        )
-        return start
-    }
-
     /** Deletes LCOV already handed off, so the next append in this process doesn't repeat it. */
     fun clearDartCoverage(context: Context) {
         dartCoverageDir(context).listFiles()?.forEach { it.delete() }
@@ -163,9 +141,6 @@ internal object DeviceFarmCoverage {
 
     /** A run id unique per append: wall clock plus this process's pid. */
     fun newRunId(): String = "${System.currentTimeMillis()}-${Process.myPid()}"
-
-    /** [newRunId] for a run written directly; `patrol coverage pull` counts these apart. */
-    fun newDirectRunId(): String = DIRECT_RUN_ID_PREFIX + newRunId()
 
     /**
      * Appends [bytes] to [path] as the `shell` user. Unlike the app, `shell`
@@ -228,6 +203,21 @@ internal const val DIRECT_RUN_ID_PREFIX = "d"
  */
 internal fun replacesEarlierRun(sameProcess: Boolean, earlierHadDart: Boolean, hasDart: Boolean): Boolean =
     sameProcess && (hasDart || !earlierHadDart)
+
+/** One appendable run: a JaCoCo dump followed by its Dart LCOV, tagged with [runId]. */
+internal fun buildCoverageRun(
+    jacoco: ByteArray,
+    dartLcov: String?,
+    runId: String,
+    encodeBase64: (ByteArray) -> String
+): ByteArray {
+    val bytes = ByteArrayOutputStream(jacoco.size + (dartLcov?.length ?: 0) * 4 / 3)
+    bytes.write(jacoco)
+    if (!dartLcov.isNullOrEmpty()) {
+        DataOutputStream(bytes).use { writeDartCoverageChunks(it, dartLcov, runId, encodeBase64) }
+    }
+    return bytes.toByteArray()
+}
 
 /**
  * Writes the run [bytes] to the end of [file] and returns the offset it starts
