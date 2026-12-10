@@ -93,6 +93,30 @@ void main() {
       );
     });
 
+    test('returns the first device when stdin ends before a choice', () {
+      final stdin = MockStdin();
+      when(() => stdin.hasTerminal).thenReturn(true);
+      when(stdin.readLineSync).thenReturn(null);
+      final interactiveFinder = DeviceFinder(
+        processManager: processManager,
+        parentDisposeScope: DisposeScope(),
+        logger: MockLogger(),
+        isCI: () => false,
+      );
+
+      expect(
+        IOOverrides.runZoned(
+          () => interactiveFinder.findDevicesToUse(
+            attachedDevices: [androidDevice, iosDevice],
+            wantDevices: [],
+          ),
+          stdin: () => stdin,
+        ),
+        [androidDevice],
+      );
+      verify(stdin.readLineSync).called(1);
+    });
+
     test(
       'returns the device when 1 device is attached and it is also wanted',
       () {
@@ -258,5 +282,30 @@ void main() {
         ]);
       },
     );
+
+    test('reads output that arrives after the exit code', () async {
+      final process = _ExitsBeforeOutput();
+      when(
+        () => processManager.start(any(), runInShell: any(named: 'runInShell')),
+      ).thenAnswer((_) async {
+        Timer(const Duration(milliseconds: 10), () {
+          process
+            ..writeStdout(machineOutput.replaceAll('\n', ' '))
+            ..exit(0);
+        });
+        return process;
+      });
+
+      final devices = await deviceFinder.getAttachedDevices(
+        flutterCommand: const FlutterCommand('flutter'),
+      );
+
+      expect(devices.map((d) => d.id), contains('emulator-5554'));
+    });
   });
+}
+
+class _ExitsBeforeOutput extends FakeProcess {
+  @override
+  Future<int> get exitCode => Future.value(0);
 }

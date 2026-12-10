@@ -23,6 +23,12 @@
 - Fix `patrol develop` and `patrol mcp` on the iOS simulator sometimes never attaching for hot
   restart, when the app printed its Dart VM service URL before `flutter logs` started. `q` also
   quits a session that has not attached yet. (#3451)
+- Fix `patrol test`, `test-without-building` and `develop` repeating "Please enter a valid
+  option." forever when several devices are attached, `--device` is not passed and stdin ends
+  before a choice (on macOS Dart treats `/dev/null` as a terminal). They now use the first device,
+  as without a terminal. (#3503)
+- Fix device discovery failing with `FormatException: Unexpected end of input` when `flutter
+  devices` exits before patrol has read its output. (#3503)
 
 ## 5.0.0-dev.2
 

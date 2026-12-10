@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -16,13 +17,16 @@ class DeviceFinder {
     required this._processManager,
     required DisposeScope parentDisposeScope,
     required this._logger,
-  }) : _disposeScope = DisposeScope() {
+    bool Function()? isCI,
+  }) : _disposeScope = DisposeScope(),
+       _isCI = isCI ?? (() => ci.isCI) {
     _disposeScope.disposedBy(parentDisposeScope);
   }
 
   final ProcessManager _processManager;
   final DisposeScope _disposeScope;
   final Logger _logger;
+  final bool Function() _isCI;
 
   Future<List<Device>> getAttachedDevices({
     required FlutterCommand flutterCommand,
@@ -120,12 +124,7 @@ class DeviceFinder {
         return [selectedDevice];
       }
 
-      // Default behavior: use first device
-      final firstDevice = candidates.first;
-      _logger.info(
-        'No device specified, using the first one (${firstDevice.name})',
-      );
-      return [firstDevice];
+      return [_useFirst(candidates)];
     }
 
     if (wantDevices.contains('all')) {
@@ -160,7 +159,7 @@ class DeviceFinder {
   Future<String> _getCommandOutput({
     required FlutterCommand flutterCommand,
   }) async {
-    var flutterKilled = false;
+    final killed = Completer<void>();
     final process = await _processManager.start([
       flutterCommand.executable,
       ...flutterCommand.arguments,
@@ -170,13 +169,25 @@ class DeviceFinder {
       '--machine',
     ], runInShell: true);
     // `flutter` has exit code 0 on SIGINT.
-    process.disposedByTree(_disposeScope, onKill: () => flutterKilled = true);
+    process.disposedByTree(_disposeScope, onKill: killed.complete);
 
     var output = '';
     final errors = <String>[];
-    process.listenStdOut((line) => output += line).disposedBy(_disposeScope);
-    process.listenStdErr(errors.add).disposedBy(_disposeScope);
+    final stdoutDone = Completer<void>();
+    final stderrDone = Completer<void>();
+    process
+        .listenStdOut((line) => output += line, onDone: stdoutDone.complete)
+        .disposedBy(_disposeScope);
+    process
+        .listenStdErr(errors.add, onDone: stderrDone.complete)
+        .disposedBy(_disposeScope);
+    // The exit code can arrive before the last of the output. A kill cancels
+    // both listeners, so their done callbacks never run.
     final exitCode = await process.exitCode;
+    await Future.any([
+      Future.wait([stdoutDone.future, stderrDone.future]),
+      killed.future,
+    ]);
     if (exitCode != 0) {
       throwToolExit(
         [
@@ -184,7 +195,7 @@ class DeviceFinder {
           ...errors,
         ].join('\n'),
       );
-    } else if (flutterKilled) {
+    } else if (killed.isCompleted) {
       throwToolInterrupted('`$flutterCommand devices` was interrupted');
     } else {
       return output;
@@ -197,7 +208,15 @@ class DeviceFinder {
   /// - We have a terminal (stdin.hasTerminal)
   /// - Not running in CI environment
   bool _shouldShowInteractiveSelection() {
-    return io.stdin.hasTerminal && !ci.isCI;
+    return io.stdin.hasTerminal && !_isCI();
+  }
+
+  Device _useFirst(List<Device> candidates) {
+    final firstDevice = candidates.first;
+    _logger.info(
+      'No device specified, using the first one (${firstDevice.name})',
+    );
+    return firstDevice;
   }
 
   /// Prompts the user to select a device from the list of attached devices.
@@ -223,6 +242,9 @@ class DeviceFinder {
         'Selected device: ${selectedDevice.name} (${selectedDevice.id})',
       );
       return selectedDevice;
+    } on NoInputException {
+      // On macOS Dart reports /dev/null as a terminal.
+      return _useFirst(attachedDevices);
     } catch (err) {
       _logger.detail('Interactive device selection failed: $err');
       return null;
