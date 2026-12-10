@@ -221,6 +221,7 @@ class AppendCoverageRunTest {
 
         assertEquals(6L, written)
         assertEquals("onetwotwo-bigger", file.readText())
+        assertFalse(java.io.File(file.path + ".patrol-staging").exists())
     }
 
     @Test

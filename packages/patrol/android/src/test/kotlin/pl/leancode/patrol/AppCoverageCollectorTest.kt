@@ -93,9 +93,13 @@ class AppCoverageCollectorTest {
         collector.collect(response("1", "J3", lcov))
 
         val written = text(file.readBytes())
+        val dartOf = { run: Int -> written.indexOf("${DART_COVERAGE_ID_PREFIX}${DIRECT_RUN_ID_PREFIX}r$run:") }
         assertTrue(written.startsWith("J1"))
         assertFalse(written.contains("J2"))
-        assertTrue(written.contains("J3"))
+        // J1's Dart LCOV survives, and J3 with its own comes after it.
+        assertTrue(dartOf(1) > 0)
+        assertTrue(written.indexOf("J3") > dartOf(1))
+        assertTrue(dartOf(3) > written.indexOf("J3"))
     }
 
     @Test
