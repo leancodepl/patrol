@@ -4,7 +4,7 @@ import 'package:args/command_runner.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/commands/coverage_pull.dart';
-import 'package:patrol_cli/src/coverage/bs_coverage_splitter.dart';
+import 'package:patrol_cli/src/coverage/coverage_splitter.dart';
 import 'package:test/test.dart';
 
 import '../src/jacoco_exec_writer.dart';
@@ -107,6 +107,18 @@ void main() {
 
       expect(code, 1);
       verify(() => logger.err(any(that: contains('broken.ec')))).called(1);
+    });
+
+    test('fails on a file cut off inside a block', () async {
+      final full = _ec(lcov: 'SF:package:app/a.dart\nDA:1,1\nend_of_record\n');
+      writeFile('out/torn.ec', full.sublist(0, full.length - 5));
+
+      final code = await runner.run(['pull', '--input', 'out']);
+
+      expect(code, 1);
+      verify(
+        () => logger.err(any(that: contains('ends inside a block'))),
+      ).called(1);
     });
 
     test('fails when the directory has no .ec files', () async {
