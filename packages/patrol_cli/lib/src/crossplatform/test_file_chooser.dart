@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:collection/collection.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/base/terminal.dart';
 import 'package:patrol_cli/src/crossplatform/restart_failure.dart';
 
 /// What `t` in a develop session needs to switch the test file it runs.
@@ -34,34 +35,17 @@ class TestFileChooser {
     this._logger, {
     bool? interactive,
     TerminalSize Function()? terminalSize,
-  }) : _interactive = interactive ?? _hasInteractiveTerminal,
-       _terminalSize = terminalSize ?? _stdoutSize;
-
-  static bool get _hasInteractiveTerminal =>
-      io.stdin.hasTerminal &&
-      io.stdout.hasTerminal &&
-      io.stdout.supportsAnsiEscapes;
-
-  static TerminalSize _stdoutSize() {
-    try {
-      return (
-        lines: io.stdout.terminalLines,
-        columns: io.stdout.terminalColumns,
-      );
-    } on io.StdoutException {
-      return (lines: 24, columns: 80);
-    }
-  }
+  }) : _interactive = interactive ?? Terminal(_logger).isInteractive,
+       _screen = TreeScreen(_logger, terminalSize: terminalSize);
 
   final Logger _logger;
   final bool _interactive;
-  final TerminalSize Function() _terminalSize;
+  final TreeScreen _screen;
 
   TestSwitcher? _switcher;
   TestTree? _tree;
   List<String>? _numbered;
   var _typed = '';
-  var _drawnLines = 0;
 
   /// Whether keys go to the choice instead of the session.
   bool get isChoosing => _switcher != null;
@@ -76,9 +60,7 @@ class TestFileChooser {
     final tree = TestTree(testFiles, current: switcher.currentTest?.call());
     if (_interactive) {
       _tree = tree;
-      _drawnLines = 0;
-      _logger.hold();
-      _draw();
+      _screen.draw(tree);
     } else {
       _numbered = tree.files;
       _typed = '';
@@ -115,7 +97,7 @@ class TestFileChooser {
     final tree = _tree!;
     switch (tree.onKey(key)) {
       case TreeOutcome.redraw:
-        _draw();
+        _screen.draw(tree);
       case TreeOutcome.cancelled:
         _close();
         _logger.info('Test switch cancelled.');
@@ -173,26 +155,6 @@ class TestFileChooser {
 
   static String _firstLine(String text) => text.split('\n').first;
 
-  void _draw() {
-    final size = _terminalSize();
-    // The redraw reaches only lines still on screen, and the cursor waits on
-    // the line below the tree. Some terminals wrap a line that fills the last
-    // column.
-    final lines = _tree!.render(
-      height: size.lines - 1,
-      width: size.columns - 1,
-    );
-    final out = StringBuffer();
-    if (_drawnLines == 0) {
-      out.write(_hideCursor);
-    } else {
-      out.write('\x1b[${_drawnLines}A\r\x1b[J');
-    }
-    out.write('${lines.join('\n')}\n');
-    _drawnLines = lines.length;
-    _logger.writeThrough(out.toString());
-  }
-
   /// Ends a choice in progress. The tree hides the terminal cursor until it
   /// closes, so a session that ends with it open calls this.
   void dismiss() {
@@ -204,12 +166,61 @@ class TestFileChooser {
   }
 
   void _close() {
-    _logger
-      ..writeThrough('\x1b[${_drawnLines}A\r\x1b[J$_showCursor')
-      ..release();
-    _drawnLines = 0;
+    _screen.close();
     _tree = null;
     _switcher = null;
+  }
+}
+
+/// Draws a [TestTree] in place in the terminal. Until [close] the cursor stays
+/// hidden and the logger holds its other output, so nothing scrolls the tree
+/// out of the redraw's reach.
+class TreeScreen {
+  TreeScreen(this._logger, {TerminalSize Function()? terminalSize})
+    : _terminalSize = terminalSize ?? _stdoutSize;
+
+  static TerminalSize _stdoutSize() {
+    try {
+      return (
+        lines: io.stdout.terminalLines,
+        columns: io.stdout.terminalColumns,
+      );
+    } on io.StdoutException {
+      return (lines: 24, columns: 80);
+    }
+  }
+
+  final Logger _logger;
+  final TerminalSize Function() _terminalSize;
+  var _drawnLines = 0;
+
+  /// Draws [tree] over what the previous call drew.
+  void draw(TestTree tree) {
+    final size = _terminalSize();
+    // The redraw reaches only lines still on screen, and the cursor waits on
+    // the line below the tree. Some terminals wrap a line that fills the last
+    // column.
+    final lines = tree.render(height: size.lines - 1, width: size.columns - 1);
+    final out = StringBuffer();
+    if (_drawnLines == 0) {
+      _logger.hold();
+      out.write(_hideCursor);
+    } else {
+      out.write('\x1b[${_drawnLines}A\r\x1b[J');
+    }
+    out.write('${lines.join('\n')}\n');
+    _drawnLines = lines.length;
+    _logger.writeThrough(out.toString());
+  }
+
+  /// Clears what [draw] drew and shows the cursor again.
+  void close() {
+    // A cursor move by 0 lines moves it by 1.
+    final clear = _drawnLines == 0 ? '' : '\x1b[${_drawnLines}A\r\x1b[J';
+    _logger
+      ..writeThrough('$clear$_showCursor')
+      ..release();
+    _drawnLines = 0;
   }
 
   static const _hideCursor = '\x1b[?25l';
@@ -225,6 +236,10 @@ enum TreeKey {
   left,
   right,
   enter,
+
+  /// Space. Marks a test file in a tree that runs several, and acts as
+  /// [enter] in one that picks a single file.
+  mark,
   cancel,
   other;
 
@@ -256,7 +271,8 @@ enum TreeKey {
         continue;
       }
       keys.add(switch (String.fromCharCode(byte)) {
-        '\r' || '\n' || ' ' => enter,
+        '\r' || '\n' => enter,
+        ' ' => mark,
         'k' => up,
         'j' => down,
         'h' => left,
@@ -292,8 +308,12 @@ class _Directory {
 
 /// The test files of a project as a tree of directories that fold, with a
 /// cursor on one row.
+///
+/// A [multiSelect] tree marks test files with Space and runs the marked ones
+/// with Enter.
 class TestTree {
-  TestTree(List<String> testFiles, {String? current}) : _current = current {
+  TestTree(List<String> testFiles, {String? current, this.multiSelect = false})
+    : _current = current {
     var root = _Directory('', null);
     for (final file in testFiles) {
       final segments = _segments(file);
@@ -324,18 +344,28 @@ class TestTree {
     _cursor = max(0, currentRow);
   }
 
+  final bool multiSelect;
   late final _Directory _root;
   final String? _current;
   final _expanded = <_Directory>{};
+  final _marked = <String>{};
   var _cursor = 0;
   var _scroll = 0;
 
-  /// The test file picked with Enter.
+  /// The test file picked with Enter on its row.
   String? chosen;
 
+  /// The test files picked with Enter: the marked ones, or else [chosen].
+  List<String> chosenFiles = const [];
+
+  /// The marked test files, in the order the tree lists them.
+  List<String> get marked => files.where(_marked.contains).toList();
+
   /// Every test file, in the order the tree lists them.
-  List<String> get files => [
-    for (final row in _allRows(_root, 0, expandAll: true))
+  List<String> get files => _filesIn(_root);
+
+  List<String> _filesIn(_Directory directory) => [
+    for (final row in _allRows(directory, 0, expandAll: true))
       if (row.node case final String file) file,
   ];
 
@@ -404,9 +434,22 @@ class TestTree {
         if (parentRow != -1) {
           _cursor = parentRow;
         }
+      case TreeKey.mark when !multiSelect:
+        return onKey(TreeKey.enter);
+      case TreeKey.mark:
+        final files = node is _Directory ? _filesIn(node) : [node as String];
+        if (files.every(_marked.contains)) {
+          _marked.removeAll(files);
+        } else {
+          _marked.addAll(files);
+        }
+      case TreeKey.enter when _marked.isNotEmpty:
+        chosenFiles = marked;
+        return TreeOutcome.chosen;
       case TreeKey.enter:
         if (node is String) {
           chosen = node;
+          chosenFiles = [node];
           return TreeOutcome.chosen;
         }
         final directory = node as _Directory;
@@ -446,15 +489,18 @@ class TestTree {
     final visible = rows.skip(_scroll).take(maxRows);
 
     final lines = [
-      if (showTitle)
-        styleBold.wrap(
-          _root.path.isEmpty ? 'Switch test file' : '${_root.path}/',
-        )!,
+      if (showTitle) styleBold.wrap(_title)!,
       if (showMore && _scroll > 0) darkGray.wrap('  ↑ $_scroll more')!,
       for (final (i, row) in visible.indexed) _renderRow(row, _scroll + i),
       if (showMore && _scroll + maxRows < rows.length)
         darkGray.wrap('  ↓ ${rows.length - _scroll - maxRows} more')!,
-      if (showKeys) darkGray.wrap('↑↓ move  ←→ fold  Enter run  Esc cancel')!,
+      if (showKeys)
+        darkGray.wrap(
+          multiSelect
+              ? '↑↓ move  ←→ fold  Space mark  Enter run  Esc cancel  ·  '
+                    '${_marked.length} marked'
+              : '↑↓ move  ←→ fold  Enter run  Esc cancel',
+        )!,
     ];
     if (width == null) {
       return lines;
@@ -492,19 +538,40 @@ class TestTree {
     return out.toString();
   }
 
+  String get _title => switch ((multiSelect, _root.path)) {
+    (false, '') => 'Switch test file',
+    (false, final path) => '$path/',
+    (true, '') => 'Choose test files to run',
+    (true, final path) => 'Choose test files to run from $path/',
+  };
+
   String _renderRow(_Row row, int index) {
     final indent = '  ' * row.depth;
     final label = switch (row.node) {
       final _Directory directory =>
-        '${_expanded.contains(directory) ? '▾' : '▸'} ${directory.name}/',
+        '${_expanded.contains(directory) ? '▾' : '▸'} '
+            '${_markOf(_filesIn(directory))}${directory.name}/',
       final String file =>
-        '  ${_name(file)}${file == _current ? darkGray.wrap(' (running)') : ''}',
+        '  ${_markOf([file])}${_name(file)}'
+            '${file == _current ? darkGray.wrap(' (running)') : ''}',
       _ => '',
     };
     if (index == _cursor) {
       return '${lightCyan.wrap('❯')} $indent${styleBold.wrap(label)}';
     }
     return '  $indent$label';
+  }
+
+  /// Whether none, some or all of [files] are marked, as the start of a row.
+  String _markOf(List<String> files) {
+    if (!multiSelect) {
+      return '';
+    }
+    final marked = files.where(_marked.contains).length;
+    if (marked == 0) {
+      return '○ ';
+    }
+    return marked == files.length ? '${lightGreen.wrap('◉')} ' : '◐ ';
   }
 
   static String _name(String file) => _segments(file).last;

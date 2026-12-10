@@ -16,6 +16,7 @@ import 'package:patrol_cli/src/base/constants.dart' as constants;
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
+import 'package:patrol_cli/src/base/terminal.dart';
 import 'package:patrol_cli/src/commands/build.dart';
 import 'package:patrol_cli/src/commands/coverage.dart';
 import 'package:patrol_cli/src/commands/develop.dart';
@@ -30,12 +31,14 @@ import 'package:patrol_cli/src/compatibility_checker/version_compatibility.dart'
 import 'package:patrol_cli/src/coverage/coverage_tool.dart';
 import 'package:patrol_cli/src/coverage/web_coverage_tool.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
+import 'package:patrol_cli/src/crossplatform/test_target_picker.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
+import 'package:patrol_cli/src/runner/bare_target.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart' show addGlobalFlags;
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -279,6 +282,12 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
           rootDirectory: rootDirectory,
           logger: _logger,
         ),
+        testTargetPicker: TestTargetPicker(
+          stdin: stdin,
+          terminal: Terminal(_logger),
+          parentDisposeScope: _disposeScope,
+          logger: _logger,
+        ),
         analytics: _analytics,
         logger: _logger,
       ),
@@ -412,7 +421,7 @@ To install a specific version of Patrol CLI, run:
         _handleFirstRun();
       }
 
-      final topLevelResults = parse(args);
+      final topLevelResults = parse(markBareTargets(args.toList(), argParser));
       verbose = topLevelResults['verbose'] == true;
 
       if (verbose) {

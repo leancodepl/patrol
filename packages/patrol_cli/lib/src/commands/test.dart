@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show File, FileMode;
 
 import 'package:glob/glob.dart';
+import 'package:path/path.dart' as p;
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/android/android_test_layout.dart';
@@ -15,6 +16,7 @@ import 'package:patrol_cli/src/coverage/coverage_tool.dart';
 import 'package:patrol_cli/src/coverage/web_coverage_tool.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
+import 'package:patrol_cli/src/crossplatform/test_target_picker.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
@@ -22,6 +24,7 @@ import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
+import 'package:patrol_cli/src/runner/bare_target.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -46,10 +49,11 @@ class TestCommand extends PatrolCommand {
     required this._linuxTestBackend,
     required this._coverageTool,
     required this._webCoverageTool,
+    required this._testTargetPicker,
     required this._analytics,
     required this._logger,
   }) : _macosTestBackend = macOSTestBackend {
-    usesTargetOption();
+    usesTargetOption(pickable: true);
     usesDeviceOption();
     usesBuildModeOption();
     usesFlavorOption();
@@ -104,6 +108,7 @@ class TestCommand extends PatrolCommand {
   final LinuxTestBackend _linuxTestBackend;
   final CoverageTool _coverageTool;
   final WebCoverageTool _webCoverageTool;
+  final TestTargetPicker _testTargetPicker;
 
   final Analytics _analytics;
   final Logger _logger;
@@ -127,7 +132,17 @@ class TestCommand extends PatrolCommand {
     final testFinder = _testFinderFactory.create(testDirectory);
     final excludes = stringsArg('exclude').toSet();
 
-    final target = stringsArg('target');
+    final target = [
+      ...stringsArg('target'),
+      if (boolArg(pickTargetsFlag))
+        ...await _testTargetPicker.pick([
+          for (final testFile in testFinder.findAllTests(
+            excludes: excludes,
+            testFileSuffix: testFileSuffix,
+          ))
+            p.relative(testFile),
+        ]),
+    ];
     final targets = target.isNotEmpty
         ? testFinder.findTests(target, testFileSuffix, excludes)
         : testFinder.findAllTests(

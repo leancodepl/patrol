@@ -218,7 +218,143 @@ void main() {
     });
   });
 
+  group('TestTree with multiSelect', () {
+    test('titles the tree for a run and marks no file at first', () {
+      final tree = TestTree(_testFiles, multiSelect: true);
+      final lines = _plain(tree.render(height: 20));
+
+      expect(lines.first, 'Choose test files to run from patrol_test/');
+      expect(_rows(tree), [
+        '❯ ▸ ○ internal/',
+        '  ▸ ○ web/',
+        '    ○ example_test.dart',
+      ]);
+      expect(
+        lines.last,
+        '↑↓ move  ←→ fold  Space mark  Enter run  Esc cancel  ·  0 marked',
+      );
+    });
+
+    test('Space marks the file under the cursor, and unmarks it again', () {
+      final tree = TestTree(_testFiles, multiSelect: true)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.down);
+
+      expect(tree.onKey(TreeKey.mark), TreeOutcome.redraw);
+      expect(_rows(tree).last, '❯   ◉ example_test.dart');
+      expect(_plain(tree.render(height: 20)).last, endsWith('·  1 marked'));
+      expect(tree.marked, ['patrol_test/example_test.dart']);
+
+      tree.onKey(TreeKey.mark);
+      expect(_rows(tree).last, '❯   ○ example_test.dart');
+      expect(tree.marked, isEmpty);
+    });
+
+    test('Space on a directory marks every test file under it', () {
+      final tree = TestTree(_testFiles, multiSelect: true)..onKey(TreeKey.mark);
+
+      expect(tree.marked, [
+        'patrol_test/internal/deep/x_test.dart',
+        'patrol_test/internal/group_test.dart',
+      ]);
+      tree.onKey(TreeKey.right);
+      expect(_rows(tree).take(3), [
+        '❯ ▾ ◉ internal/',
+        '    ▸ ◉ deep/',
+        '      ◉ group_test.dart',
+      ]);
+    });
+
+    test('shows a directory with some of its files marked', () {
+      final tree = TestTree(_testFiles, multiSelect: true)
+        ..onKey(TreeKey.right)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.mark);
+
+      expect(_rows(tree).take(3), [
+        '  ▾ ◐ internal/',
+        '    ▸ ○ deep/',
+        '❯     ◉ group_test.dart',
+      ]);
+    });
+
+    test('Space on a partly marked directory marks the rest of it', () {
+      final tree = TestTree(_testFiles, multiSelect: true)
+        ..onKey(TreeKey.right)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.mark)
+        ..onKey(TreeKey.left)
+        ..onKey(TreeKey.mark);
+
+      expect(tree.marked, hasLength(2));
+
+      tree.onKey(TreeKey.mark);
+      expect(tree.marked, isEmpty);
+    });
+
+    test('Enter runs the marked files wherever the cursor is', () {
+      final tree = TestTree(_testFiles, multiSelect: true)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.mark)
+        ..onKey(TreeKey.up)
+        ..onKey(TreeKey.mark)
+        ..onKey(TreeKey.up);
+
+      expect(tree.onKey(TreeKey.enter), TreeOutcome.chosen);
+      expect(tree.chosenFiles, [
+        'patrol_test/web/web_test.dart',
+        'patrol_test/example_test.dart',
+      ]);
+    });
+
+    test('Enter with nothing marked runs the file under the cursor', () {
+      final tree = TestTree(_testFiles, multiSelect: true)
+        ..onKey(TreeKey.up)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.down)
+        ..onKey(TreeKey.down);
+
+      expect(tree.onKey(TreeKey.enter), TreeOutcome.chosen);
+      expect(tree.chosenFiles, ['patrol_test/example_test.dart']);
+    });
+
+    test('Enter with nothing marked folds and unfolds a directory', () {
+      final tree = TestTree(_testFiles, multiSelect: true);
+
+      expect(tree.onKey(TreeKey.enter), TreeOutcome.redraw);
+      expect(_rows(tree).first, '❯ ▾ ○ internal/');
+      expect(tree.onKey(TreeKey.enter), TreeOutcome.redraw);
+      expect(_rows(tree).first, '❯ ▸ ○ internal/');
+    });
+  });
+
+  group('TestTree without multiSelect', () {
+    test('Space picks the file under the cursor like Enter', () {
+      final tree = TestTree(
+        _testFiles,
+        current: 'patrol_test/internal/group_test.dart',
+      );
+
+      expect(tree.onKey(TreeKey.mark), TreeOutcome.chosen);
+      expect(tree.chosen, 'patrol_test/internal/group_test.dart');
+      expect(tree.marked, isEmpty);
+    });
+
+    test('Space folds a directory like Enter', () {
+      final tree = TestTree(_testFiles)..onKey(TreeKey.mark);
+
+      expect(_rows(tree).first, '❯ ▾ internal/');
+    });
+  });
+
   group('TreeKey.parse', () {
+    test('reads Space as mark', () {
+      expect(TreeKey.parse(' '.codeUnits), [TreeKey.mark]);
+    });
+
     test('reads arrow keys, Enter and a lone Esc', () {
       expect(TreeKey.parse('\x1b[A\x1b[B\x1bOC\x1b[D\r\x1b'.codeUnits), [
         TreeKey.up,
@@ -337,6 +473,14 @@ void main() {
       await chooser.onKeys('\r'.codeUnits);
 
       expect(switchedTo, ['patrol_test/web/web_test.dart']);
+      expect(chooser.isChoosing, isFalse);
+    });
+
+    test('switches to the test file under the cursor on Space', () async {
+      chooser.offer(switcher);
+      await chooser.onKeys(' '.codeUnits);
+
+      expect(switchedTo, ['patrol_test/example_test.dart']);
       expect(chooser.isChoosing, isFalse);
     });
 

@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/runner/bare_target.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 
 /// Adds global CLI flags (e.g. `--verbose`, `--flutter-command`) to [parser].
@@ -46,14 +47,19 @@ abstract class PatrolCommand extends Command<int> {
 
   /// Defines common inputs for commands that build.
   ///
-  /// A command that expects only one target but got more should throw.
-  void usesTargetOption() {
+  /// A command that expects only one target but got more should throw. A
+  /// [pickable] target given no value lets the user choose test files, and
+  /// sets the hidden [pickTargetsFlag] (see [markBareTargets]).
+  void usesTargetOption({bool pickable = false}) {
     argParser
       ..addMultiOption(
         'target',
         aliases: ['targets'],
         abbr: 't',
-        help: 'Integration test target to use as entrypoint.',
+        help: pickable
+            ? 'Integration test target to use as entrypoint. Without a value, '
+                  'opens a tree of the test files to choose from in a terminal.'
+            : 'Integration test target to use as entrypoint.',
         valueHelp: 'patrol_test/app_test.dart',
       )
       ..addMultiOption(
@@ -67,6 +73,9 @@ abstract class PatrolCommand extends Command<int> {
         defaultsTo: true,
         help: 'Whether to generate a bundled Dart test file.',
       );
+    if (pickable) {
+      argParser.addFlag(pickTargetsFlag, hide: true, negatable: false);
+    }
   }
 
   /// A command that expects only one device but got more should throw.
