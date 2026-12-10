@@ -72,9 +72,7 @@ class UpdateCommand extends PatrolCommand {
 
     final ProcessResult result;
     try {
-      // Pin the version, so that pub fails and explains why when it can't be
-      // activated (e.g. it requires a newer Dart SDK), instead of silently
-      // activating an older version.
+      // Pinned, so pub fails with its reason when this version can't be activated.
       result = await _pubUpdater.update(
         packageName: _cli,
         versionConstraint: newVersion,
