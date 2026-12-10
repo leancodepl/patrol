@@ -1,5 +1,10 @@
 ## Unreleased
 
+- Show the last lines of Playwright's output when `patrol test` on web fails without a failed test
+  in the summary, e.g. an unsupported `--web-channel`, an error in global setup or an invalid
+  `PATROL_WEB_*` value. Before, only `Playwright process exited unexpectedly with code 1` was
+  printed, and the cause was hidden even with `--verbose` when Playwright printed it to stdout.
+  (#3410)
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it
