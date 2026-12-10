@@ -1,0 +1,165 @@
+---
+title: Developer Device Platform
+---
+
+[Developer Device Platform] (DDP) is Google's successor to Firebase Test Lab.
+Its Device Run service runs Android instrumentation tests on virtual and
+physical devices, and iOS XCTests on physical iPhones. Patrol tests need no
+special support there: build them with `patrol build` and submit them with
+[gcloud].
+
+<Warning>
+  DDP is in preview and needs a Google Cloud project with billing enabled. On
+  iOS, the `xctest` command is still in alpha.
+</Warning>
+
+<Info>
+  Before you proceed, make sure that you've completed the [native setup] guide.
+</Info>
+
+## Running tests on Android
+
+Device Run commands are in the `beta` component of gcloud:
+
+```bash
+gcloud components install beta
+```
+
+Build the app and the test app:
+
+```bash
+patrol build android --target patrol_test/example_test.dart
+```
+
+Submit them to a device:
+
+```bash
+gcloud beta device-run sessions submit instrumentation \
+  --device=mediumphone-arm-34 \
+  --target-app=build/app/outputs/apk/debug/app-debug.apk \
+  --test=build/patrolTest/outputs/apk/debug/patrolTest-debug.apk \
+  --orchestrator-version=auto \
+  --instrumentation-timeout=30m \
+  --orientation=portrait
+```
+
+- `gcloud beta device-run devices list` lists the device IDs. A device ID
+  includes the API level, for example `mediumphone-arm-34`.
+- `--orchestrator-version=auto` is the counterpart of `--use-orchestrator` on
+  Firebase Test Lab.
+- `--instrumentation-timeout` covers the whole run and defaults to 5 minutes.
+- The command waits until the session finishes. Add `--async` to return right
+  away.
+- The command exits with 0 even when tests fail. In CI, check the result it
+  prints (`finished with result [PASSED]`) or
+  `sessions describe <session-id> --full --format='value(sessionReport.result.resultType)'`.
+
+## Running tests on iOS
+
+iOS sessions use the `alpha` component of gcloud:
+
+```bash
+gcloud components install alpha
+```
+
+Build the app for physical devices and zip it with the `.xctestrun` file:
+
+```bash
+patrol build ios --target patrol_test/example_test.dart --release
+```
+
+```bash
+cd build/ios_integ/Build/Products
+zip -r ios_tests.zip Release-iphoneos *.xctestrun
+```
+
+Submit the archive:
+
+```bash
+gcloud alpha device-run sessions submit xctest \
+  --device=iphone16pro-18-3 \
+  --test=build/ios_integ/Build/Products/ios_tests.zip \
+  --xctest-timeout=30m \
+  --video=on-failure
+```
+
+- `--xctest-timeout` defaults to 5 minutes, at most 1 hour.
+- `--video=on-failure` keeps a video of each failed test at
+  `job-000/execution-000/testcases/<class>/<method>/video.mp4`. It needs iOS 17
+  or later.
+- DDP doesn't upload the `.xcresult` bundle, so Patrol's failure screenshots
+  aren't available on iOS. The video and the Dart error in `junit.xml` show what
+  failed.
+- Unlike on Firebase Test Lab, you don't have to rename the `.xctestrun` file to
+  match the iOS version of the device.
+- Results land in the same bucket layout as on Android (see below), with
+  `system.log` instead of `logcat.txt`.
+
+## Results
+
+DDP has no results view in the Google Cloud console yet. Results are files in a
+Cloud Storage bucket, `gs://<project-id>-devicerun` unless you pass
+`--bucket-name`:
+
+```
+automation/sessions/<session-id>/job-000/
+  junit.xml
+  execution-000/
+    junit.xml
+    logcat.txt
+    instrument.log
+```
+
+Each Dart test is a separate test case in `junit.xml`. To see the status of a
+session and the paths of its files, run:
+
+```bash
+gcloud beta device-run sessions describe <session-id> --full
+```
+
+## Failure screenshots and video (Android)
+
+To collect Patrol's native failure screenshots (set
+`screenshot_on_failure: true` in your `pubspec.yaml`) and a video of failed
+runs, add:
+
+```bash
+  --paths-to-pull=/sdcard/Download/screenshots \
+  --video=on-failure
+```
+
+Both land in `job-000/execution-000/` of the session folder: the video as
+`video.mov` or `video-1.webm`, the screenshots under
+`artifacts/sdcard/Download/screenshots/<class>/<method>/<timestamp>_failure.png`.
+
+## Location (Android)
+
+Lab devices usually have no SIM card and may not get a location fix in time. If
+your tests wait for the device location, set a mock location:
+
+```bash
+  --coordinates=52.2297,21.0122
+```
+
+## Migrating from Firebase Test Lab
+
+| Firebase Test Lab                                         | DDP                                                      |
+| --------------------------------------------------------- | -------------------------------------------------------- |
+| `gcloud firebase test android run --type instrumentation` | `gcloud beta device-run sessions submit instrumentation` |
+| `gcloud firebase test ios run`                            | `gcloud alpha device-run sessions submit xctest`         |
+| `--app`                                                   | `--target-app`                                           |
+| `--device model=MediumPhone.arm,version=34`               | `--device=mediumphone-arm-34`                            |
+| `--use-orchestrator`                                      | `--orchestrator-version=auto`                            |
+| `--timeout`                                               | `--instrumentation-timeout`                              |
+| `--directories-to-pull`                                   | `--paths-to-pull`                                        |
+| `--record-video`                                          | `--video=always` or `--video=on-failure`                 |
+
+See Google's [flag translation guide][flag_translation] for the other flags. DDP
+doesn't support `--results-dir`, so the [Dart code coverage] recipe for Firebase
+Test Lab doesn't carry over as is. Coverage on DDP hasn't been verified yet.
+
+[developer device platform]: https://docs.cloud.google.com/developer-device-platform/device-run
+[gcloud]: https://cloud.google.com/sdk/gcloud/reference/beta/device-run/sessions/submit/instrumentation
+[native setup]: /documentation
+[flag_translation]: https://docs.cloud.google.com/developer-device-platform/device-run/migrate/flag-command-translation
+[dart code coverage]: /documentation/integrations/firebase-test-lab#dart-code-coverage-android
