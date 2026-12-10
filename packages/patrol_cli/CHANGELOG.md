@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fix test names not being shortened, and their file path not being shown, in `patrol test` and `patrol test-without-building` output when `patrol.test_file_suffix` is overridden in `pubspec.yaml`. (#3171)
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it

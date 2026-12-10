@@ -1,3 +1,7 @@
+## Unreleased
+
+- Recognize test file prefixes for projects that override `patrol.test_file_suffix`. `PatrolLogReader` takes the suffix as `testFileSuffix` and uses it both to print a finished test with its file path and to match a finish entry to its start entry. `TestEntry.pretty` takes an optional `testFileSuffix`, and `TestEntry.nameWithPathFor` and `PatrolSingleTestEntry.nameWithPathFor` are added. (#3171)
+
 ## 0.10.2
 
 - Allow `equatable` 3.x by widening the constraint to `>=2.1.0 <4.0.0`. Apps still on `equatable` 2.x keep resolving. (#3322)
