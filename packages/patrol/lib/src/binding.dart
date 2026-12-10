@@ -13,6 +13,7 @@ import 'package:patrol/src/develop_generation.dart';
 import 'package:patrol/src/develop_view_assertion.dart';
 import 'package:patrol/src/devtools_service_extensions/devtools_service_extensions.dart';
 import 'package:patrol/src/global_state.dart' as global_state;
+import 'package:patrol_log/patrol_log.dart';
 
 import 'constants.dart' as constants;
 
@@ -76,6 +77,35 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       _currentDartTest = global_state.currentTestFullName;
     });
 
+    if (_isDevelopMode) {
+      // The last patrolTest that runs reports the end of a develop run and
+      // keeps the app alive for Hot Restart. This does both when no test did:
+      // every test was skipped, or the last one is not a patrolTest. A failed
+      // setUpAll skips the tests of its group but still runs this.
+      tearDownAll(() async {
+        if (global_state.isDevelopRunOutcomeReported) {
+          return;
+        }
+        if (global_state.anyTestRuns && !global_state.didDevelopTestRun) {
+          PatrolLogWriter().log(
+            TestEntry(
+              name: '(setUpAll)',
+              status: TestEntryStatus.failure,
+              error: 'a setUpAll failed, so its tests did not run',
+            ),
+          );
+          global_state.markDevelopRunOutcomeReported();
+          return;
+        }
+        logDevelopRunEnd(PatrolLogWriter());
+        // A web hot restart leaves this binding alive; stop once it's stale.
+        while (!_isStaleGeneration) {
+          global_state.heartbeat();
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      });
+    }
+
     tearDown(() async {
       // _wrapTestBodyWithExceptionGatherer() intentionally leaves its
       // FlutterError.onError override installed past the end of the test
@@ -91,6 +121,12 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       // we're done reading _testResults, right before returning.
       try {
         if (_isDevelopMode) {
+          if (!global_state.isInternalTestExplorer(
+            global_state.currentTestIndividualName,
+          )) {
+            global_state.markDevelopTestRan();
+          }
+          _reportUnreportedDevelopFailure();
           // Sending results ends the test, which we don't want for Hot Restart
           return;
         }
@@ -274,6 +310,25 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
   void Function() _stopGatheringExceptions = () {};
 
   final DevtoolsServiceExtensions _serviceExtensions;
+
+  /// Logs the failure of a test whose body did not log it, such as one whose
+  /// `setUp` threw: `patrol mcp` ends a develop run on a failure entry.
+  void _reportUnreportedDevelopFailure() {
+    if (global_state.isInternalTestExplorer(
+          global_state.currentTestIndividualName,
+        ) ||
+        !global_state.isCurrentTestFailureUnreported) {
+      return;
+    }
+    PatrolLogWriter().log(
+      TestEntry(
+        name: global_state.currentTestFullName,
+        status: TestEntryStatus.failure,
+        error: global_state.currentTestErrors.join('\n'),
+      ),
+    );
+    global_state.markCurrentTestFailureReported();
+  }
 
   /// Temporary workaround for DevTools extension changing this value and not
   /// resetting it.
