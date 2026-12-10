@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Support device emulation in web tests, set by `patrol test --web-device` and the related options in `patrol_cli`:
+  the web runner applies a Playwright device (user agent, viewport, screen, device pixel ratio, mobile mode, touch) to
+  the tests and to test discovery. When the user agent is a phone's, `navigator.platform` now matches it, so
+  `defaultTargetPlatform` is Android or iOS on any host; this also applies to a phone user agent set with
+  `--web-user-agent`. In mobile mode the app's page gets Flutter's viewport meta tag before it loads, which avoids a
+  "ViewInsets cannot be negative" assertion while a debug build starts. (#3405)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
   skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a

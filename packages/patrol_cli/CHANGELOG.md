@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Add `--web-device` to `patrol test` to emulate a phone or tablet from Playwright's device list on web, and
+  `--web-device-scale-factor`, `--web-is-mobile` and `--web-has-touch` to set or override single values. Needs a
+  `patrol` release that includes the matching web runner change. See the
+  [docs](https://patrol.leancode.co/documentation/web#emulating-mobile-devices). (#3405)
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it
