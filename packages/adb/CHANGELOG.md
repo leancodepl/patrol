@@ -1,3 +1,9 @@
+## Unreleased
+
+- `Adb.uninstall` gains an optional `timeout`. When it elapses, the `adb` process is killed and
+  `AdbTimeout` is thrown, instead of leaving a stalled `adb uninstall` running after the caller
+  stopped waiting. (#3458)
+
 ## 0.6.2
 
 - Waiting for the ADB server or a device's package and activity services gives up after 2 minutes
