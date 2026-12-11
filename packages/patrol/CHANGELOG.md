@@ -4,6 +4,9 @@
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
   skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
   `setUpAll` that throws is reported as failed. (#3460)
+- Fix iOS and macOS tests failing with "app likely crashed" when the Mac has a system proxy: the
+  runner's calls to the app on `localhost` now always bypass the proxy. Restores the fix from
+  #2235, which a regeneration of the native contracts had dropped. (#3512)
 - Fix web test discovery failing with `page.goto: Timeout 30000ms exceeded` when a debug web build
   takes longer than 30 s to load, for example on a small CI runner. The setup navigation now waits
   up to 300 s, like the runner's other waits for the app. (#3389)
