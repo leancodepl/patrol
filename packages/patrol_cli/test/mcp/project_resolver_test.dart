@@ -501,6 +501,118 @@ void main() {
       expect(rootsCalls, 1);
     });
 
+    group('pinned', () {
+      ProjectResolver pinned({
+        Map<String, String> env = const {},
+        String? projectRootOverride,
+      }) => ProjectResolver(
+        readRoots: () async => [tmp.path],
+        projectRootOverride: projectRootOverride,
+        pinned: true,
+        environment: env,
+        currentDirectory: () => tmp.path,
+      );
+
+      Matcher refused(String part) => throwsA(
+        isA<ProjectResolutionException>().having(
+          (err) => '$err',
+          'message',
+          contains(part),
+        ),
+      );
+
+      test('serves the configured project and its test files', () async {
+        final app = project('repo/app');
+        testFile(app, 'patrol_test/login_test.dart');
+        final r = pinned(env: {'PROJECT_ROOT': app});
+
+        final resolved = await r.resolve(
+          testFile: 'patrol_test/login_test.dart',
+        );
+        expect(resolved.root, app);
+        expect(resolved.testFile, 'patrol_test/login_test.dart');
+        expect(
+          await r
+              .resolve(
+                testFile: p.join(app, 'patrol_test/login_test.dart'),
+                requestedRoot: app,
+              )
+              .root,
+          app,
+        );
+        expect(await r.resolve().root, app);
+      });
+
+      test('prefers --project-root over PROJECT_ROOT', () async {
+        final flag = project('flag');
+        final env = project('env');
+
+        final root = await pinned(
+          projectRootOverride: flag,
+          env: {'PROJECT_ROOT': env},
+        ).resolve().root;
+
+        expect(root, flag);
+      });
+
+      test('refuses a projectRoot of another project', () async {
+        final app = project('app');
+        final other = project('other');
+        testFile(other, 'patrol_test/login_test.dart');
+
+        await expectLater(
+          pinned(env: {'PROJECT_ROOT': app}).resolve(
+            testFile: 'patrol_test/login_test.dart',
+            requestedRoot: other,
+          ),
+          refused('does not run in projectRoot'),
+        );
+      });
+
+      test('refuses a test file of another project', () async {
+        final app = project('app');
+        testFile(app, 'patrol_test/login_test.dart');
+        final other = project('other');
+        testFile(other, 'patrol_test/login_test.dart');
+        // A package nested in the project's tests is a project of its own.
+        final nested = project('app/patrol_test/nested');
+        testFile(nested, 'patrol_test/nested_test.dart');
+        // So is one a link in the project's tests leads to.
+        io.Link(p.join(app, 'patrol_test', 'linked')).createSync(other);
+        final r = pinned(env: {'PROJECT_ROOT': app});
+
+        for (final foreign in [
+          p.join(other, 'patrol_test/login_test.dart'),
+          '../other/patrol_test/login_test.dart',
+          'patrol_test/nested/patrol_test/nested_test.dart',
+          'patrol_test/linked/patrol_test/login_test.dart',
+          'patrol_test/missing_test.dart',
+        ]) {
+          await expectLater(
+            r.resolve(testFile: foreign),
+            refused('is not a file of that project'),
+            reason: foreign,
+          );
+        }
+        // A refused file leaves the server where it was.
+        expect(await r.resolve().root, app);
+      });
+
+      test('needs a configured project', () async {
+        final app = project('app');
+
+        await expectLater(
+          ProjectResolver(
+            readRoots: () async => [app],
+            pinned: true,
+            environment: {'CLAUDE_PROJECT_DIR': app},
+            currentDirectory: () => app,
+          ).resolve(),
+          refused('neither is set'),
+        );
+      });
+    });
+
     test('fails on an explicit root that has no project', () async {
       final r = ProjectResolver(
         readRoots: () async => const [],
