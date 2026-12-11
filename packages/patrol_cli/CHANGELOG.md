@@ -8,6 +8,11 @@
 - Add native screenshots on iOS, collected by `patrol test` from the `.xcresult` into
   `<test-directory>/screenshots`. Requires Xcode 16 or newer. See the
   [docs](https://patrol.leancode.co/cli-commands/test#on-ios). (#3271)
+- Add `--record-video` on physical iOS devices: `patrol test` takes each test's recording from the
+  `.xcresult`, named and placed like on Android, on simulators too. Requires Xcode 16 or newer and
+  iOS 17 or newer; otherwise simulators are still recorded with `simctl`. `patrol develop` still
+  records simulators only. (#3289)
+- Warn when `--video-size` or `--video-bit-rate` is passed on iOS, where they have no effect. (#3289)
 - `patrol test-without-building` on Android now installs the `androidTestUtil` APKs (orchestrator,
   test-services) from the last `patrol build android`, so tools that write through `TestStorage`,
   such as allure-android, work on a fresh device. (#3427)
