@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:dispose_scope/dispose_scope.dart';
 import 'package:glob/glob.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/multi_device_coordinator.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/commands/dart_define_utils.dart';
@@ -105,6 +107,15 @@ class TestCommand extends PatrolCommand {
 
   @override
   Future<int> run() async {
+    final scope = DisposeScope();
+    try {
+      return await _run(scope);
+    } finally {
+      await scope.dispose();
+    }
+  }
+
+  Future<int> _run(DisposeScope scope) async {
     unawaited(
       _analytics.sendCommand(FlutterVersion.fromCLI(flutterCommand), name),
     );
@@ -167,16 +178,48 @@ class TestCommand extends PatrolCommand {
       _ => null,
     };
 
-    final devices = bundledDevice != null
-        ? [bundledDevice]
-        : await _deviceFinder.find(wantDevices, flutterCommand: flutterCommand);
+    final List<Device> devices;
+    final Map<String, Device>? namedDevices;
+    if (bundledDevice != null) {
+      devices = [bundledDevice];
+      namedDevices = null;
+    } else {
+      final attached = await _deviceFinder.getAttachedDevices(
+        flutterCommand: flutterCommand,
+      );
+      namedDevices = resolveNamedDevices(wantDevices, attached);
+      devices =
+          namedDevices?.values.toList() ??
+          _deviceFinder.findDevicesToUse(
+            attachedDevices: attached,
+            wantDevices: wantDevices,
+          );
+    }
+
+    if (namedDevices != null) {
+      for (final entry in namedDevices.entries) {
+        _logger.detail('Selected device ${entry.key} (${entry.value.id})');
+      }
+      if (devices.any(
+        (device) => device.targetPlatform != TargetPlatform.android,
+      )) {
+        _logger.err('Named-device tests require Android devices.');
+        return 1;
+      }
+      if (boolArg('coverage') || boolArg('record-video')) {
+        _logger.err(
+          'Named-device tests do not support coverage or video recording.',
+        );
+        return 1;
+      }
+    }
 
     _logger.detail('Received ${devices.length} device(s) to run on');
     for (final device in devices) {
       _logger.detail('Received device: ${device.name} (${device.id})');
     }
 
-    if (devices.length > 1) {
+    if (namedDevices == null && devices.length > 1) {
       // TODO: Throw an error when running on more than 1 device
       _logger.warn('''
 Running on multiple devices is deprecated and will be removed in the future.
@@ -184,11 +227,12 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
 ''');
     }
 
-    final device = devices.single;
+    final device = namedDevices == null ? devices.single : devices.first;
     final isWeb = device.targetPlatform == TargetPlatform.web;
 
     final emitTestManifest =
-        optionalBoolArg('emit-test-manifest') ?? config.emitTestManifest;
+        namedDevices != null ||
+        (optionalBoolArg('emit-test-manifest') ?? config.emitTestManifest);
 
     // Validate that flavors are not used with web platform
     if (isWeb && stringArg('flavor') != null) {
@@ -283,7 +327,18 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       'COVERAGE_ENABLED': (coverageMode == CoverageMode.vm).toString(),
     }.withNullsRemoved();
 
-    final dartDefines = {...customDartDefines, ...internalDartDefines};
+    final coordinator = namedDevices == null
+        ? null
+        : await MultiDeviceCoordinator.start(namedDevices.keys);
+    if (coordinator != null) {
+      scope.addDispose(coordinator.close);
+    }
+    final dartDefines = {
+      ...customDartDefines,
+      ...internalDartDefines,
+      if (coordinator != null)
+        'PATROL_DEVICE_TEST_ENDPOINT': coordinator.endpoint,
+    };
 
     _logger.detail(
       'Received ${dartDefines.length} --dart-define(s) '
@@ -407,6 +462,46 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     // No need to build web app for testing. It's done in the execute method.
     if (device.targetPlatform != TargetPlatform.web) {
       await _build(androidOpts, iosOpts, macosOpts, webOpts, device);
+    }
+
+    if (namedDevices != null) {
+      await Future.wait(
+        devices.map(
+          (device) =>
+              _preExecute(androidOpts, iosOpts, macosOpts, device, uninstall),
+        ),
+      );
+      try {
+        await _androidTestBackend.executeOnDevices(
+          androidOpts,
+          namedDevices,
+          coordinator!,
+          showFlutterLogs: boolArg('show-flutter-logs'),
+          hideTestSteps: boolArg('hide-test-steps'),
+          clearTestSteps: boolArg('clear-test-steps'),
+        );
+        return 0;
+      } catch (error, stack) {
+        _logger
+          ..err('$error')
+          ..detail('$stack')
+          ..err(defaultFailureMessage);
+        return 1;
+      } finally {
+        final screenshots =
+            stringArg('screenshots-output-dir') ?? '$testDirectory/screenshots';
+        await Future.wait(
+          devices.map((device) async {
+            await _androidTestBackend.pullDeviceScreenshots(
+              device,
+              '$screenshots/device-${Uri.encodeComponent(device.id)}',
+            );
+            if (uninstall && packageName != null) {
+              await _androidTestBackend.uninstall(packageName, device);
+            }
+          }),
+        );
+      }
     }
 
     await _preExecute(androidOpts, iosOpts, macosOpts, device, uninstall);
