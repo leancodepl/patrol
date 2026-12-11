@@ -84,11 +84,10 @@ class McpCommand extends PatrolCommand {
         'pin-project',
         negatable: false,
         help:
-            'Serve only the project --project-root or PROJECT_ROOT names: '
-            'refuse a projectRoot on a request and a test file of another '
-            'project instead of moving the server there. For a client that '
-            'must not choose which project patrol builds, such as a sandboxed '
-            'agent.',
+            'Serve only the app package --project-root or PROJECT_ROOT '
+            'names: refuse a projectRoot on a request and a test target '
+            'outside that package instead of moving the server there. For a '
+            'client that must not choose which project patrol builds.',
       )
       ..addFlag(
         'show-terminal',
@@ -142,9 +141,18 @@ class McpCommand extends PatrolCommand {
   @override
   Future<int> run() async {
     final env = io.Platform.environment;
+    if (boolArg('pin-project') &&
+        (stringArg('project-root')?.trim() ?? '').isEmpty &&
+        (env['PROJECT_ROOT']?.trim() ?? '').isEmpty) {
+      usageException(
+        '--pin-project needs the project to serve: pass --project-root or '
+        'set PROJECT_ROOT.',
+      );
+    }
 
     final session = PatrolSession(
       resolveProjectRoot: _projectResolver.resolve,
+      targetRefusal: _projectResolver.pinnedTargetRefusal,
       listAttachedDevices: _deviceFinder.getAttachedDevices,
       processManager: _processManager,
       logger: _logger,

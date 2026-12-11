@@ -120,7 +120,7 @@ every configured signal, and moves the server once no session is running.
 | Option | What it does |
 | --- | --- |
 | `--project-root` | The project to work in, when the editor's signals don't point at it. |
-| `--pin-project` | Serves only the project `--project-root` or `PROJECT_ROOT` names. A `projectRoot` on a call, or a test file of another project, is refused instead of moving the server. Use it when the client must not choose which project patrol builds, for example an agent in a sandbox. |
+| `--pin-project` | Serves only the project `--project-root` or `PROJECT_ROOT` names, which must be the app package itself, not a repository or workspace root above it. A `projectRoot` on a call, or a test target outside that project (after links and `..` are resolved, or in a package nested in it), is refused instead of moving the server. Use it when the client must not choose which project patrol builds. It does not stop a client that can edit the project itself: the project's build files, dependencies and FVM pin still run on the host. |
 | `--log-file` | Where the session writes its log. |
 | `--show-terminal` | Opens a macOS Terminal window with the live log, once per log file for the server's lifetime. When it does not open, results carry `terminalWarning`. |
 | after `--` | Flags for `patrol develop`, e.g. `patrol mcp -- --flavor dev --verbose`. |

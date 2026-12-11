@@ -56,8 +56,10 @@ void main() {
       source: CliSource.global,
     ),
     List<String> suiteCommand = const ['false'],
+    TargetRefusal? targetRefusal,
   }) {
     final session = PatrolSession(
+      targetRefusal: targetRefusal,
       suiteCommand: suiteCommand,
       suiteStopGrace: const Duration(seconds: 5),
       cliOrigin: cliOrigin,
@@ -1922,6 +1924,27 @@ packages:
           File('${projectRoot.path}/suite_cwd').readAsStringSync().trim(),
           projectRoot.resolveSymbolicLinksSync(),
         );
+      });
+
+      test('refuses a suite when any target is refused', () async {
+        final checked = <String>[];
+        final session = sessionWith(
+          FakeDevelop(),
+          suiteCommand: recordingSuite(),
+          targetRefusal: (root, target) {
+            checked.add(target);
+            return target.contains('other') ? 'not a file of $root' : null;
+          },
+        );
+
+        final started = await session.startSuite(
+          targets: ['patrol_test/a_test.dart', '../other/b_test.dart'],
+          wait: const Duration(seconds: 10),
+        );
+
+        expect(started.refusal, 'not a file of ${projectRoot.path}');
+        expect(checked, ['patrol_test/a_test.dart', '../other/b_test.dart']);
+        expect(File('${projectRoot.path}/suite_args').existsSync(), isFalse);
       });
 
       test('is refused while a develop session runs', () async {

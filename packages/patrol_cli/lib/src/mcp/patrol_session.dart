@@ -291,9 +291,14 @@ typedef ProjectRootResolver =
       bool remember,
     });
 
+/// Why a suite target may not run in the project at `root`, or `null` when it
+/// may.
+typedef TargetRefusal = String? Function(String root, String target);
+
 final class PatrolSession {
   PatrolSession({
     required this._resolveProjectRoot,
+    this._targetRefusal,
     required this._listAttachedDevices,
     this._processManager = const LocalProcessManager(),
     NativePlatform? platform,
@@ -327,6 +332,10 @@ final class PatrolSession {
 
   final DateTime Function() _now;
   final ProjectRootResolver _resolveProjectRoot;
+
+  /// Checks every suite target, not only the first, which resolved the
+  /// project: a pinned server refuses a target of another project.
+  final TargetRefusal? _targetRefusal;
   final AttachedDevicesReader _listAttachedDevices;
   final ProcessManager _processManager;
   final NativePlatform _platform;
@@ -1889,6 +1898,13 @@ final class PatrolSession {
     final projectTargets = [
       for (final target in targets) _asProjectSees(target, first: first!),
     ];
+    if (_targetRefusal case final check?) {
+      for (final target in projectTargets) {
+        if (check(root, target) case final refusal?) {
+          return (suite: null, refusal: refusal);
+        }
+      }
+    }
     final flutterCommand = FlutterCommandResolver()
         .resolve(projectRoot: root)
         .command;

@@ -586,7 +586,6 @@ void main() {
           '../other/patrol_test/login_test.dart',
           'patrol_test/nested/patrol_test/nested_test.dart',
           'patrol_test/linked/patrol_test/login_test.dart',
-          'patrol_test/missing_test.dart',
         ]) {
           await expectLater(
             r.resolve(testFile: foreign),
@@ -596,6 +595,86 @@ void main() {
         }
         // A refused file leaves the server where it was.
         expect(await r.resolve().root, app);
+      });
+
+      test('refuses a file reached past the project with no pubspec', () async {
+        final app = project('repo/app');
+        testFile(app, 'patrol_test/login_test.dart');
+        // Neither target has a pubspec of its own, so walking up from the path
+        // as written would end in the pinned project.
+        final loose = io.Directory(p.join(tmp.path, 'repo', 'loose'))
+          ..createSync(recursive: true);
+        io.File(p.join(loose.path, 'evil_test.dart')).writeAsStringSync('');
+        io.File(p.join(tmp.path, 'repo', 'up_test.dart')).writeAsStringSync('');
+        io.Link(p.join(app, 'patrol_test', 'linked')).createSync(loose.path);
+        final r = pinned(env: {'PROJECT_ROOT': app});
+
+        for (final foreign in [
+          '../up_test.dart',
+          '../loose/evil_test.dart',
+          'patrol_test/../../up_test.dart',
+          'patrol_test/linked/evil_test.dart',
+          'patrol_test/linked',
+        ]) {
+          await expectLater(
+            r.resolve(testFile: foreign),
+            refused('is not a file of that project'),
+            reason: foreign,
+          );
+        }
+      });
+
+      test('says a missing test file is missing', () async {
+        final app = project('app');
+        await expectLater(
+          pinned(
+            env: {'PROJECT_ROOT': app},
+          ).resolve(testFile: 'patrol_test/missing_test.dart'),
+          refused('does not exist'),
+        );
+      });
+
+      test('checks targets only when pinned', () {
+        final app = project('app');
+        final other = project('other');
+        testFile(app, 'patrol_test/a_test.dart');
+        testFile(other, 'patrol_test/b_test.dart');
+        final r = pinned(env: {'PROJECT_ROOT': app});
+
+        expect(r.pinnedTargetRefusal(app, 'patrol_test/a_test.dart'), isNull);
+        expect(r.pinnedTargetRefusal(app, 'patrol_test'), isNull);
+        expect(
+          r.pinnedTargetRefusal(app, '../other/patrol_test/b_test.dart'),
+          contains('is not a file of that project'),
+        );
+        expect(
+          resolver(
+            env: {'PROJECT_ROOT': app},
+          ).pinnedTargetRefusal(app, '../other/patrol_test/b_test.dart'),
+          isNull,
+        );
+      });
+
+      test('accepts a projectRoot that leads to the project', () async {
+        final app = project('app');
+        testFile(app, 'patrol_test/a_test.dart');
+
+        final root = await pinned(env: {'PROJECT_ROOT': app})
+            .resolve(
+              testFile: 'patrol_test/a_test.dart',
+              requestedRoot: p.join(app, 'patrol_test'),
+            )
+            .root;
+
+        expect(root, app);
+      });
+
+      test('names the configured path when it leads to no project', () async {
+        final missing = p.join(tmp.path, 'nowhere');
+        await expectLater(
+          pinned(env: {'PROJECT_ROOT': missing}).resolve(),
+          refused('PROJECT_ROOT=$missing'),
+        );
       });
 
       test('needs a configured project', () async {

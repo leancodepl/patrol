@@ -163,6 +163,33 @@ class ProjectResolver {
   /// The configured project, and [testFile] as it sees it, when the request
   /// stays in that project.
   ResolvedProject _resolvePinned({String? testFile, String? requestedRoot}) {
+    final root = _pinnedRoot();
+    if (requestedRoot != null) {
+      final requested = _path.normalize(
+        _path.join(_startDirectory, requestedRoot),
+      );
+      final project = _findPubspecDir(requested);
+      if (project == null || !_sameReal(project, root)) {
+        throw ProjectResolutionException.pinned(
+          'This server serves only the project at $root (--pin-project), so it '
+          'does not run in projectRoot $requestedRoot. Leave projectRoot out.',
+        );
+      }
+    }
+    if (testFile != null && testFile.trim().isNotEmpty) {
+      if (pinnedTargetRefusal(root, testFile) case final refusal?) {
+        throw ProjectResolutionException.pinned(refusal);
+      }
+    }
+    _cached = root;
+    return (
+      root: root,
+      testFile: _relativeTestFile(root, testFile, searchIn: const []),
+    );
+  }
+
+  /// The project `--project-root` or `PROJECT_ROOT` leads to.
+  String _pinnedRoot() {
     final (label, configured) = _projectRootOverride != null
         ? ('--project-root', _projectRootOverride)
         : ('PROJECT_ROOT', _envProjectRoot);
@@ -174,34 +201,62 @@ class ProjectResolver {
     }
     final project = _findPubspecDir(configured);
     if (project == null) {
-      throw ProjectResolutionException(['$label=$configured']);
-    }
-    final root = _path.canonicalize(project);
-    if (requestedRoot != null &&
-        !_path.equals(
-          _path.canonicalize(_path.join(_startDirectory, requestedRoot)),
-          root,
-        )) {
       throw ProjectResolutionException.pinned(
-        'This server serves only the project at $root (--pin-project), so it '
-        'does not run in projectRoot $requestedRoot. Leave projectRoot out.',
+        'No pubspec.yaml found at or above $label=$configured, the project '
+        'this server is pinned to (--pin-project). Point $label at the '
+        'Flutter app package.',
       );
     }
-    if (testFile != null && testFile.trim().isNotEmpty) {
-      final owner = _fromTestFile(root, testFile);
-      if (owner == null || !_path.equals(_path.canonicalize(owner), root)) {
-        throw ProjectResolutionException.pinned(
-          'This server serves only the project at $root (--pin-project), and '
-          'test file $testFile is not a file of that project. Name an existing '
-          'test file of it, relative to it.',
-        );
-      }
+    return _path.canonicalize(project);
+  }
+
+  /// Why [target], a test file or a directory of them, is not one a server
+  /// pinned to [root] may run, or `null` when it is, or when the resolver is
+  /// not pinned.
+  ///
+  /// The target counts once links and `..` are resolved: it has to exist, sit
+  /// inside [root], and belong to no package nested in it.
+  String? pinnedTargetRefusal(String root, String target) {
+    if (!_pinned) {
+      return null;
     }
-    _cached = root;
-    return (
-      root: root,
-      testFile: _relativeTestFile(root, testFile, searchIn: const []),
+    final candidate = _path.normalize(
+      _path.isAbsolute(target) ? target : _path.join(root, target),
     );
+    final String real;
+    final String realRoot;
+    try {
+      realRoot = _realPath(root);
+      real = _realPath(candidate);
+    } on FileSystemException {
+      return 'This server serves only the project at $root (--pin-project), '
+          'and test file $target does not exist in it. Name an existing test '
+          'file of it, relative to it.';
+    }
+    final owner = _findPubspecDir(
+      _fs.directory(real).existsSync() ? real : _path.dirname(real),
+    );
+    final inside =
+        _path.equals(realRoot, real) || _path.isWithin(realRoot, real);
+    if (!inside || owner == null || !_path.equals(owner, realRoot)) {
+      return 'This server serves only the project at $root (--pin-project), '
+          'and test file $target is not a file of that project. Name a test '
+          'file of it, relative to it.';
+    }
+    return null;
+  }
+
+  /// [path] with links and `..` resolved; throws when it does not exist.
+  String _realPath(String path) => _fs.directory(path).existsSync()
+      ? _fs.directory(path).resolveSymbolicLinksSync()
+      : _fs.file(path).resolveSymbolicLinksSync();
+
+  bool _sameReal(String a, String b) {
+    try {
+      return _path.equals(_realPath(a), _realPath(b));
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// [testFile] as [root] sees it: a caller naming a file against a workspace
