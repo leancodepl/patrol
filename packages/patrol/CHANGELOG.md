@@ -1,5 +1,6 @@
 ## Unreleased
 
+- `web_runner` launches the browser engine set by `patrol test --web-browser` (Chromium by default).
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
   skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
