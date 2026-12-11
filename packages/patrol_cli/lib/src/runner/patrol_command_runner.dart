@@ -345,6 +345,7 @@ To install a specific version of Patrol CLI, run:
 
       final topLevelResults = parse(_normalizeArgs(args));
       verbose = topLevelResults['verbose'] == true;
+      _startLogFile(topLevelResults.command?.name);
 
       if (verbose) {
         _logger
@@ -391,7 +392,38 @@ To install a specific version of Patrol CLI, run:
         ..err('$st');
     }
 
+    _finishLogFile(exitCode);
+
     return exitCode;
+  }
+
+  /// `patrol test` and `patrol develop` keep the full log of their last run in
+  /// the project's build directory, so a failed run can be reported without
+  /// rerunning it with `--verbose`.
+  void _startLogFile(String? commandName) {
+    if (commandName != 'test' && commandName != 'develop') {
+      return;
+    }
+
+    final rootDirectory = findRootDirectory(_fs);
+    if (rootDirectory == null) {
+      return;
+    }
+
+    _logger.startLogFile(
+      rootDirectory.childDirectory('build').childFile('patrol.log'),
+      header:
+          'patrol $commandName (patrol_cli v${constants.version}) '
+          'started at ${DateTime.now().toIso8601String()}',
+    );
+  }
+
+  void _finishLogFile(int exitCode) {
+    final logFile = _logger.logFile;
+    if (exitCode != 0 && logFile != null) {
+      _logger.info('The full log of this run is in ${logFile.path}');
+    }
+    _logger.stopLogFile();
   }
 
   /// Rewrites the deprecated `--web-headless=<value>` and
@@ -495,6 +527,14 @@ To install a specific version of Patrol CLI, run:
   @visibleForTesting
   bool testWantsUpdateCheck(String? commandName) =>
       _wantsUpdateCheck(commandName);
+
+  /// For testing purposes only
+  @visibleForTesting
+  void testStartLogFile(String? commandName) => _startLogFile(commandName);
+
+  /// For testing purposes only
+  @visibleForTesting
+  void testFinishLogFile(int exitCode) => _finishLogFile(exitCode);
 
   /// For testing purposes only
   @visibleForTesting
