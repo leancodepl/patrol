@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Add `--web-browser` to run web tests in Firefox or WebKit (the engine of Safari and every iOS
+  browser) instead of Chromium. Requires `patrol` with the matching `web_runner` change.
+  `--coverage`, `--web-channel` and `--web-chromium-sandbox` are rejected with Firefox and WebKit.
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it
