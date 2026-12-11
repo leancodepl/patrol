@@ -1,5 +1,9 @@
 ## Unreleased
 
+- `patrol mcp --pin-project` serves only the project `--project-root` or `PROJECT_ROOT` names. A
+  `run` or `test` that names another `projectRoot`, or a test file of another project, is refused
+  instead of moving the server there, so a client such as a sandboxed agent cannot choose which
+  project patrol builds and runs on the host.
 - Android: `flutter build apk --config-only` now gets the build mode. Without it Flutter assumed
   release and left dev-dependency plugins, `patrol` included, out of the app's
   `GeneratedPluginRegistrant`, so `PatrolPlugin` was never registered in debug test builds. (#3476)

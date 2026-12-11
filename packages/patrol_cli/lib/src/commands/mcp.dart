@@ -81,6 +81,16 @@ class McpCommand extends PatrolCommand {
         valueHelp: 'path',
       )
       ..addFlag(
+        'pin-project',
+        negatable: false,
+        help:
+            'Serve only the project --project-root or PROJECT_ROOT names: '
+            'refuse a projectRoot on a request and a test file of another '
+            'project instead of moving the server there. For a client that '
+            'must not choose which project patrol builds, such as a sandboxed '
+            'agent.',
+      )
+      ..addFlag(
         'show-terminal',
         help: 'Open a macOS Terminal tailing the session log.',
       );
@@ -126,6 +136,7 @@ class McpCommand extends PatrolCommand {
   late final ProjectResolver _projectResolver = ProjectResolver(
     readRoots: _clientRoots,
     projectRootOverride: stringArg('project-root'),
+    pinned: boolArg('pin-project'),
   );
 
   @override
