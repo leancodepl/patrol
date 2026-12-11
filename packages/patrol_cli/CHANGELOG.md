@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Use shared web coverage assets when supported by the installed `patrol` package. Convert captures
+  one at a time and skip scripts whose source maps contain none of the selected Dart packages.
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it

@@ -240,7 +240,9 @@ void main() {
           {
             'url': 'http://localhost:8080/packages/other_dep/util.dart.lib.js',
             'scriptId': '7',
-            'source': 'aaaa\n',
+            // There is no JS asset to read. Its source map should rule out
+            // the script before the converter requests that asset.
+            'sourceHash': 'a' * 64,
             'sourceMap': jsonEncode({
               'version': 3,
               'file': 'util.dart.lib.js',
@@ -275,7 +277,69 @@ void main() {
           any(that: contains('did not map back to any Dart sources')),
         ),
       ).called(1);
+      verifyNever(
+        () => logger.warn(any(that: contains('Skipping unreadable'))),
+      );
       expect(reportFs.file('coverage/patrol_lcov.info').existsSync(), isFalse);
+    });
+
+    test('merges captures that refer to the same source assets', () async {
+      writePackageConfig();
+      io.File('${tempDir.path}/lib/main.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('void main() {}\n');
+
+      final sourceHash = 'a' * 64;
+      final sourceMapHash = 'b' * 64;
+      final dir = await tool.prepareDataDirectory();
+      final assets = dir.childDirectory('assets')..createSync();
+      assets.childFile('$sourceHash.js').writeAsStringSync('aaaa\nbbbb\n');
+      assets
+          .childFile('$sourceMapHash.map')
+          .writeAsStringSync(
+            jsonEncode({
+              'version': 3,
+              'sources': ['org-dartlang-app:///lib/main.dart'],
+              'names': <String>[],
+              'mappings': 'AAAA;AACA',
+            }),
+          );
+
+      for (var test = 0; test < 2; test++) {
+        dir
+            .childFile('test-$test.json')
+            .writeAsStringSync(
+              jsonEncode({
+                'entries': [
+                  {
+                    'url': 'http://localhost:8080/main.dart.js',
+                    'scriptId': '$test',
+                    'sourceHash': sourceHash,
+                    'sourceMapHash': sourceMapHash,
+                    'functions': [
+                      {
+                        'ranges': [
+                          {'startOffset': 0, 'endOffset': 10, 'count': 1},
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              }),
+            );
+      }
+
+      await tool.run(
+        flutterPackageName: 'example_app',
+        packagesRegExps: {RegExp('example_app')},
+        ignoreGlobs: {},
+      );
+
+      final report = reportFs
+          .file('coverage/patrol_lcov.info')
+          .readAsStringSync();
+      expect(report, contains('DA:1,2'));
+      expect(report, contains('DA:2,2'));
     });
 
     test('prepareDataDirectory clears data from previous runs', () async {
