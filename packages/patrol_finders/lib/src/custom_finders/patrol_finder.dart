@@ -448,6 +448,29 @@ class PatrolFinder extends MatchFinder {
         tester.waitUntilExists(this, timeout: timeout, enablePatrolLog: false),
   );
 
+  /// Waits until this finder finds no widgets, for example until a dialog
+  /// closes or a loading indicator goes away.
+  ///
+  /// Throws a [WaitUntilGoneTimeoutException] if it still finds widgets when
+  /// the timeout passes.
+  ///
+  /// Timeout is globally set by [PatrolTesterConfig.existsTimeout] inside
+  /// [PatrolTester.config]. If you want to override this global setting, set
+  /// [timeout].
+  /// If [description] is provided, it replaces the auto-generated step text in
+  /// the patrol log and is included in the error message on failure.
+  Future<void> waitUntilGone({Duration? timeout, String? description}) =>
+      wrapWithPatrolLog(
+        action: 'waitUntilGone',
+        color: AnsiCodes.cyan,
+        description: description,
+        function: () => tester.waitUntilGone(
+          this,
+          timeout: timeout,
+          enablePatrolLog: false,
+        ),
+      );
+
   /// Waits until this finder finds at least one visible widget.
   ///
   /// Throws a [WaitUntilVisibleTimeoutException] if more time than specified by

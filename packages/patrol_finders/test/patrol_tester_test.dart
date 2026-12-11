@@ -1301,6 +1301,65 @@ void main() {
       });
     });
 
+    group('waitUntil()', () {
+      patrolWidgetTest('waits until the condition is true', ($) async {
+        await $.pumpWidget(const MaterialApp());
+        var calls = 0;
+
+        await $.waitUntil(() => ++calls == 3);
+
+        expect(calls, 3);
+      });
+
+      patrolWidgetTest('awaits an async condition', ($) async {
+        await $.pumpWidget(const MaterialApp());
+        var ready = false;
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 2), () => ready = true),
+        );
+
+        await $.waitUntil(() => Future.value(ready));
+
+        expect(ready, true);
+      });
+
+      patrolWidgetTest(
+        'throws TimeoutException when the condition stays false',
+        ($) async {
+          await $.pumpWidget(const MaterialApp());
+
+          await expectLater(
+            () => $.waitUntil(() => false, timeout: const Duration(seconds: 1)),
+            throwsA(isA<TimeoutException>()),
+          );
+        },
+      );
+
+      patrolWidgetTest(
+        'names the condition in the error when given a description',
+        ($) async {
+          await $.pumpWidget(const MaterialApp());
+
+          await expectLater(
+            () => $.waitUntil(
+              () => false,
+              timeout: const Duration(seconds: 1),
+              description: 'upload finished',
+            ),
+            throwsA(
+              isA<PatrolStepException>()
+                  .having(
+                    (e) => e.description,
+                    'description',
+                    'upload finished',
+                  )
+                  .having((e) => e.cause, 'cause', isA<TimeoutException>()),
+            ),
+          );
+        },
+      );
+    });
+
     group('pumpWidget()', () {
       patrolWidgetTest('advances the clock by the named duration', ($) async {
         final start = $.tester.binding.clock.now();
