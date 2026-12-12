@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fix `PatrolFinder.which()` counting nested matches twice and repeating the parent search for every candidate. (#3019)
+
 ## 3.7.1
 
 - Fix the duration in the timeout exception that `dragUntilExists()` and `dragUntilVisible()` throw after running out of iterations: it now reports the time spent dragging instead of `settleBetweenScrollsTimeout`. (#3300)
