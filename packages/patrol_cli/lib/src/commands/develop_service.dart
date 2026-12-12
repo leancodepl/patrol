@@ -381,30 +381,41 @@ class DevelopService {
     if (!uninstall) {
       return;
     }
-    _logger.detail('Will uninstall apps before running tests');
 
-    Future<void> Function()? action;
+    final Future<void> Function() action;
     switch (device.targetPlatform) {
       case TargetPlatform.android:
         final packageName = androidOpts.packageName;
-        if (packageName != null) {
-          action = () => _androidTestBackend.uninstall(packageName, device);
+        if (packageName == null) {
+          _logger.warn(
+            'Patrol will skip uninstalling the app before and after the run. '
+            'Set patrol.android.package_name in pubspec.yaml or pass --package-name.',
+          );
+          return;
         }
+        action = () => _androidTestBackend.uninstall(packageName, device);
       case TargetPlatform.iOS:
         final bundleId = iosOpts.bundleId;
-        if (bundleId != null) {
-          action = () => _iosTestBackend.uninstall(
-            appId: bundleId,
-            flavor: iosOpts.flutter.flavor,
-            device: device,
+        if (bundleId == null) {
+          _logger.warn(
+            'Patrol will skip uninstalling the app before and after the run. '
+            'Set patrol.ios.bundle_id in pubspec.yaml or pass --bundle-id.',
           );
+          return;
         }
+        action = () => _iosTestBackend.uninstall(
+          appId: bundleId,
+          flavor: iosOpts.flutter.flavor,
+          device: device,
+        );
       case TargetPlatform.macOS:
       case TargetPlatform.web:
+        return;
     }
 
+    _logger.detail('Will uninstall apps before running tests');
     try {
-      await action?.call();
+      await action();
     } catch (_) {
       // ignore any failures, we don't care
     }

@@ -379,6 +379,105 @@ void main() {
       expect((await built.future).emitTestManifest, isFalse);
     });
 
+    group('uninstall', () {
+      const withUninstall = DevelopOptions(
+        target: 'onboarding_test.dart',
+        flutterCommand: FlutterCommand('flutter'),
+        buildMode: BuildMode.debug,
+        testServerPort: 8081,
+        appServerPort: 8080,
+        generateBundle: false,
+        checkCompatibility: false,
+      );
+
+      setUp(() {
+        when(
+          () => androidTestBackend.execute(
+            any(),
+            androidDevice,
+            interruptible: true,
+            showFlutterLogs: false,
+            hideTestSteps: false,
+            clearTestSteps: true,
+          ),
+        ).thenAnswer((_) async {});
+        when(
+          () => flutterTool.attachForHotRestart(
+            flutterCommand: any(named: 'flutterCommand'),
+            deviceId: any(named: 'deviceId'),
+            target: any(named: 'target'),
+            appId: any(named: 'appId'),
+            dartDefines: any(named: 'dartDefines'),
+            openDevtools: false,
+            onQuit: any(named: 'onQuit'),
+          ),
+        ).thenAnswer((_) async {});
+      });
+
+      test('warns once when the Android package name is missing', () async {
+        await buildService().run(withUninstall);
+
+        verify(
+          () => logger.warn(any(that: contains('--package-name'))),
+        ).called(1);
+        verifyNever(() => androidTestBackend.uninstall(any(), any()));
+      });
+
+      test('warns once when the iOS bundle ID is missing', () async {
+        when(
+          () => deviceFinder.find(
+            any(),
+            flutterCommand: any(named: 'flutterCommand'),
+          ),
+        ).thenAnswer((_) async => [iosDevice]);
+        when(
+          () => iosTestBackend.getInstalledAppsEnvVariable(any()),
+        ).thenAnswer((_) async => '[]');
+        when(() => iosTestBackend.build(any())).thenAnswer((_) async {});
+        when(
+          () => iosTestBackend.execute(
+            any(),
+            iosDevice,
+            interruptible: true,
+            showFlutterLogs: false,
+            hideTestSteps: false,
+            clearTestSteps: true,
+          ),
+        ).thenAnswer((_) async {});
+
+        await buildService().run(withUninstall);
+
+        verify(() => logger.warn(any(that: contains('--bundle-id')))).called(1);
+      });
+
+      test('does not warn with --no-uninstall', () async {
+        await buildService().run(options);
+
+        verifyNever(() => logger.warn(any()));
+      });
+
+      test(
+        'uninstalls before and after the run with a configured ID',
+        () async {
+          const id = 'com.example.app';
+          when(pubspecReader.read).thenReturn(
+            PatrolPubspecConfig.empty(flutterPackageName: 'test_app')
+              ..android.packageName = id,
+          );
+          when(
+            () => androidTestBackend.uninstall(id, androidDevice),
+          ).thenAnswer((_) async {});
+
+          await buildService().run(withUninstall);
+
+          verify(
+            () => androidTestBackend.uninstall(id, androidDevice),
+          ).called(2);
+          verifyNever(() => logger.warn(any()));
+        },
+      );
+    });
+
     group('with prebuilt APKs', () {
       const prebuiltOptions = DevelopOptions(
         target: 'onboarding_test.dart',
