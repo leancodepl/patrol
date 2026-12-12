@@ -46,6 +46,8 @@ class IOSAutomatorConfig extends MobileAutomatorConfig {
     String? host,
     String? port,
     String? packageName,
+    String? iosInstalledApps,
+    String? bundleId,
     String? appName,
     Duration? connectionTimeout,
     Duration? findTimeout,
@@ -55,6 +57,8 @@ class IOSAutomatorConfig extends MobileAutomatorConfig {
     return IOSAutomatorConfig(
       host: host ?? this.host,
       port: port ?? this.port,
+      iosInstalledApps: iosInstalledApps ?? this.iosInstalledApps,
+      bundleId: bundleId ?? this.bundleId,
       appName: appName ?? this.appName,
       connectionTimeout: connectionTimeout ?? this.connectionTimeout,
       findTimeout: findTimeout ?? this.findTimeout,
