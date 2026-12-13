@@ -481,10 +481,10 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           clearTestSteps: boolArg('clear-test-steps'),
         );
         return 0;
-      } catch (error, stack) {
+      } catch (err, st) {
         _logger
-          ..err('$error')
-          ..detail('$stack')
+          ..err('$err')
+          ..detail('$st')
           ..err(defaultFailureMessage);
         return 1;
       } finally {

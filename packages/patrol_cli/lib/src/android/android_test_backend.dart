@@ -875,8 +875,8 @@ allprojects { project ->
   /// `patrol build android --emit-test-manifest`, whose generated JUnit classes
   /// make each Dart test an individually-addressable `<class>#<method>`.
   ///
-  /// [onlyTests] are Dart test names (as shown by discovery); empty runs the
-  /// whole generated class. Backs `patrol test-without-building [--only ...]`.
+  /// [onlyTests] selects Dart test names or files. An empty list runs every
+  /// method in manifest order, each in its own instrumentation process.
   Future<void> executeWithoutBuilding(
     AndroidAppOptions options,
     Device device, {
@@ -908,7 +908,7 @@ allprojects { project ->
       );
     }
 
-    final classArg = _resolveClassArg(generatedClassNames, onlyTests);
+    final selectors = _resolveSelectors(generatedClassNames.first, onlyTests);
 
     // `patrol build android` only ASSEMBLES the app + androidTest APKs; it does
     // not install them. Install both now so a clean device works with the
@@ -923,7 +923,63 @@ allprojects { project ->
     void log(String message) => _logger.info(
       participant == null ? message : '[${participant.name}] $message',
     );
-    Future<void> run(String selector) => _disposeScope.run((scope) async {
+
+    Future<bool> run(String selector) async {
+      _logger.detail('Running $selector');
+      // `am instrument -w` exits 0 even when tests fail, so detect failure from
+      // its textual output instead of the exit code.
+      var failed = false;
+      var ranTests = false;
+      final process =
+          await _adb.instrument(
+              packageName: instrumentPackage,
+              intentClass: instrumentRunner,
+              device: device.id,
+              arguments: {'class': selector},
+            )
+            ..disposedBy(_disposeScope);
+      final stdout = process.listenStdOut((l) {
+        if (RegExp(r'^OK \([1-9]\d* tests?\)$').hasMatch(l.trim())) {
+          ranTests = true;
+        }
+        if (l.contains('FAILURES!!!') ||
+            l.contains('INSTRUMENTATION_FAILED') ||
+            l.contains('Process crashed')) {
+          failed = true;
+        }
+        _logger.detail('\t: $l');
+      });
+      final drained = stdout.asFuture<void>();
+      process
+          .listenStdErr((l) => _logger.detail('\t$l'))
+          .disposedBy(_disposeScope);
+
+      final completed = process.exitCode.then((code) async {
+        await drained;
+        return code;
+      });
+      final exitCode = participant == null
+          ? await completed
+          : await Future.any<int?>([
+              completed,
+              participant.coordinator.aborted.then((_) => null),
+            ]);
+      if (exitCode == null) {
+        process.kill();
+        await _processManager.run([
+          'adb',
+          '-s',
+          device.id,
+          'shell',
+          'am',
+          'force-stop',
+          packageName,
+        ]);
+      }
+      return exitCode == 0 && !failed && ranTests;
+    }
+
+    await _disposeScope.run((scope) async {
       final recorder = videoConfig != null && videoConfig.enabled
           ? AndroidVideoRecordingManager(
               processManager: _processManager,
@@ -984,132 +1040,71 @@ allprojects { project ->
       final subject = '${options.description} on ${device.description}';
       final task = _logger.task('Executing tests of $subject (no build)');
 
-      // `am instrument -w` exits 0 even when tests fail, so detect failure from
-      // its textual output instead of the exit code.
-      var failed = false;
-      var ranTests = false;
-      final process =
-          await _adb.instrument(
-              packageName: instrumentPackage,
-              intentClass: instrumentRunner,
-              device: device.id,
-              arguments: {'class': selector},
-            )
-            ..disposedBy(scope);
-      final stdout = process.listenStdOut((l) {
-        if (RegExp(r'^OK \([1-9]\d* tests?\)$').hasMatch(l.trim())) {
-          ranTests = true;
+      // Direct instrumentation bypasses Android Test Orchestrator. The default
+      // PatrolAppService accepts just one test per process, even within a file.
+      final failures = <String>[];
+      try {
+        for (final selector in selectors) {
+          if (participant?.coordinator.failure case final failure?) {
+            throwToolExit(failure);
+          }
+          if (!await run(selector)) {
+            failures.add(selector);
+            // Coordinated devices must stop together. A regular suite can
+            // still run the remaining methods and report all failures.
+            if (participant != null) {
+              break;
+            }
+          }
         }
-        if (l.contains('FAILURES!!!') ||
-            l.contains('INSTRUMENTATION_FAILED') ||
-            l.contains('Process crashed')) {
-          failed = true;
+      } finally {
+        patrolLogReader.stopTimer();
+        processLogcat.kill();
+        if (recorder != null) {
+          // Drain buffered test events, even if adb is slow to close stdout.
+          await logcatDone.future.timeout(
+            const Duration(seconds: 2),
+            onTimeout: logcatOutput.cancel,
+          );
+          await recorder.dispose();
         }
-        _logger.detail('\t: $l');
-      });
-      final drained = stdout.asFuture<void>();
-      process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
-
-      final completed = process.exitCode.then((code) async {
-        await drained;
-        return code;
-      });
-      final exitCode = participant == null
-          ? await completed
-          : await Future.any<int?>([
-              completed,
-              participant.coordinator.aborted.then((_) => null),
-            ]);
-      if (exitCode == null) {
-        process.kill();
-        await _processManager.run([
-          'adb',
-          '-s',
-          device.id,
-          'shell',
-          'am',
-          'force-stop',
-          packageName,
-        ]);
-      }
-      patrolLogReader.stopTimer();
-      processLogcat.kill();
-      if (recorder != null) {
-        // Drain buffered test events, even if adb is slow to close stdout.
-        await logcatDone.future.timeout(
-          const Duration(seconds: 2),
-          onTimeout: logcatOutput.cancel,
-        );
-        await recorder.dispose();
-      }
-      if (participant == null) {
-        log(patrolLogReader.summary);
+        if (participant == null) {
+          log(patrolLogReader.summary);
+        }
       }
 
-      if (exitCode == 0 && !failed && (participant == null || ranTests)) {
-        task.complete('Completed executing $subject');
-      } else {
+      if (failures.isNotEmpty) {
         const cause = 'am instrument reported failing tests';
         task.fail('Failed to execute tests of $subject ($cause)');
-        throw Exception(cause);
+        throw Exception('$cause:\n${failures.join('\n')}');
       }
+      task.complete('Completed executing $subject');
     });
-
-    // Launch coordinated cases individually in manifest order so each device
-    // reaches the same test even when running without Gradle's orchestrator.
-    final selectors = participant == null
-        ? [classArg]
-        : _coordinatedSelectors(generatedClassNames.first);
-    for (final selector in selectors) {
-      if (participant?.coordinator.failure case final failure?) {
-        throwToolExit(failure);
-      }
-      await run(selector);
-    }
   }
 
-  List<String> _coordinatedSelectors(String generatedClass) {
+  List<String> _resolveSelectors(
+    String generatedClass,
+    List<String> onlyTests,
+  ) {
     final manifest = TestManifest.loadFromBuild(_rootDirectory);
     if (manifest == null || manifest.tests.isEmpty) {
       throwToolExit(
-        'Named-device tests require a nonempty build-time test manifest.',
+        'No tests found in the build-time manifest. Run `patrol build android '
+        '--emit-test-manifest` before `patrol test-without-building`.',
       );
     }
     final package = generatedClass.substring(
       0,
       generatedClass.lastIndexOf('.'),
     );
-    return [
-      for (final name in generatePerFileTestNames(manifest.tests))
-        '$package.${name.qualified}',
-    ];
-  }
-
-  /// Builds the `-e class` value for `am instrument`: the generated classes
-  /// ([generatedClassNames]) to run all of them, or a comma-separated selection mapped from the
-  /// requested [onlyTests] entries via the build-time manifest. A Dart test name
-  /// becomes `<class>#<method>`, a test file path becomes the bare `<class>` so
-  /// the whole file costs one entry.
-  String _resolveClassArg(
-    List<String> generatedClassNames,
-    List<String> onlyTests,
-  ) {
-    if (onlyTests.isEmpty) {
-      return generatedClassNames.join(',');
-    }
-    final package = generatedClassNames.first.substring(
-      0,
-      generatedClassNames.first.lastIndexOf('.'),
-    );
-    final manifest = TestManifest.loadFromBuild(_rootDirectory);
-    if (manifest == null) {
-      throwToolExit(
-        'No build-time test manifest found. Run `patrol build android '
-        '--emit-test-manifest` before `patrol test-without-building`.',
-      );
-    }
     final tests = manifest.tests;
-    final selection = resolveOnlySelection(tests, onlyTests);
+    if (onlyTests.isEmpty) {
+      return [
+        for (final name in generatePerFileTestNames(tests))
+          '$package.${name.qualified}',
+      ];
+    }
+    final selection = resolveOnlySelection(tests, onlyTests, expandFiles: true);
     if (selection.isEmpty) {
       throwToolExit(
         'None of the requested --only test(s) were found in the manifest.\n'
@@ -1123,10 +1118,7 @@ allprojects { project ->
         'or test file in the manifest.',
       );
     }
-    return [
-      ...selection.classNames.map((name) => '$package.$name'),
-      ...selection.tests.map((name) => '$package.${name.qualified}'),
-    ].join(',');
+    return [for (final name in selection.tests) '$package.${name.qualified}'];
   }
 
   /// Installs the app + androidTest APKs produced by `patrol build android`
