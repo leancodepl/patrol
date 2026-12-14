@@ -38,10 +38,15 @@ typedef ResolvedProject = ({String root, String? testFile});
 ///
 /// The result is cached until a caller names a different root, or until a test
 /// file turns out not to belong to it.
+///
+/// A `pinned` resolver serves only the project `--project-root` or
+/// `PROJECT_ROOT` leads to: a request naming another `projectRoot`, or a test
+/// file of another project, fails the resolution instead of moving the server.
 class ProjectResolver {
   ProjectResolver({
     required this._readRoots,
     String? projectRootOverride,
+    this._pinned = false,
     Map<String, String>? environment,
     String Function()? currentDirectory,
     FileSystem fileSystem = const LocalFileSystem(),
@@ -63,6 +68,9 @@ class ProjectResolver {
 
   final RootsReader _readRoots;
   final FileSystem _fs;
+
+  /// Whether only the configured project is served. See [ProjectResolver].
+  final bool _pinned;
 
   /// Paths follow [_fs]'s style, which need not be the host's.
   Context get _path => _fs.path;
@@ -93,6 +101,9 @@ class ProjectResolver {
     String? requestedRoot,
     bool remember = true,
   }) async {
+    if (_pinned) {
+      return _resolvePinned(testFile: testFile, requestedRoot: requestedRoot);
+    }
     // A root resolved without a test file can be a repository root above the
     // package, so a test file that does not sit in it is resolved again.
     if (_cached case final cached?
@@ -146,6 +157,50 @@ class ProjectResolver {
         testFile,
         searchIn: requested == null ? null : [requested],
       ),
+    );
+  }
+
+  /// The configured project, and [testFile] as it sees it, when the request
+  /// stays in that project.
+  ResolvedProject _resolvePinned({String? testFile, String? requestedRoot}) {
+    final (label, configured) = _projectRootOverride != null
+        ? ('--project-root', _projectRootOverride)
+        : ('PROJECT_ROOT', _envProjectRoot);
+    if (configured == null) {
+      throw ProjectResolutionException.pinned(
+        '--pin-project serves only the project --project-root or '
+        'PROJECT_ROOT names, and neither is set.',
+      );
+    }
+    final project = _findPubspecDir(configured);
+    if (project == null) {
+      throw ProjectResolutionException(['$label=$configured']);
+    }
+    final root = _path.canonicalize(project);
+    if (requestedRoot != null &&
+        !_path.equals(
+          _path.canonicalize(_path.join(_startDirectory, requestedRoot)),
+          root,
+        )) {
+      throw ProjectResolutionException.pinned(
+        'This server serves only the project at $root (--pin-project), so it '
+        'does not run in projectRoot $requestedRoot. Leave projectRoot out.',
+      );
+    }
+    if (testFile != null && testFile.trim().isNotEmpty) {
+      final owner = _fromTestFile(root, testFile);
+      if (owner == null || !_path.equals(_path.canonicalize(owner), root)) {
+        throw ProjectResolutionException.pinned(
+          'This server serves only the project at $root (--pin-project), and '
+          'test file $testFile is not a file of that project. Name an existing '
+          'test file of it, relative to it.',
+        );
+      }
+    }
+    _cached = root;
+    return (
+      root: root,
+      testFile: _relativeTestFile(root, testFile, searchIn: const []),
     );
   }
 
@@ -286,6 +341,11 @@ class ProjectResolver {
 /// Thrown when [ProjectResolver] cannot locate a Flutter project from any signal.
 class ProjectResolutionException implements Exception {
   ProjectResolutionException(this.attempts) : _message = null;
+
+  /// The request reached past the project a pinned server serves.
+  ProjectResolutionException.pinned(String message)
+    : attempts = const [],
+      _message = message;
 
   /// The request named a `projectRoot` and a test file of another project.
   ProjectResolutionException.outsideRoot({
