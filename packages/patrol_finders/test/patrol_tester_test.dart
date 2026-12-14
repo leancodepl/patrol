@@ -1,5 +1,5 @@
-// It's just a test. We can ignore this rule here.
-// ignore_for_file: avoid_single_child_in_multi_child_widgets
+// It's just a test. We can ignore these rules here.
+// ignore_for_file: leancode_lint/avoid_single_child_in_multi_child_widgets, leancode_lint/never_discard_build_context
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
