@@ -1,16 +1,9 @@
 ## 5.0.0-dev.3
 
-- Device-farm coverage (`coverage=true`, `PATROL_FARM_COVERAGE`) now works with the self-instrumenting
-  Android `:patrolTest` layout, phased tests included: the runner asks the app for its JaCoCo and
-  Dart coverage after every test and before every app kill. Requires `patrol_cli` 5.0.0-dev.3.
-  (#3476)
-- Device-farm coverage: the Dart LCOV embedded in the JaCoCo `.ec` file is now gzipped. On a large
-  app's coverage that takes the LCOV of one test from 1.64 MB to 0.29 MB. Reading such a file needs
-  `patrol coverage pull` from `patrol_cli` 5.0.0-dev.3. (#3476)
-- Device-farm coverage dart-defines are renamed to `PATROL_FARM_COVERAGE`,
-  `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE`, since they work on every
-  farm. The `PATROL_BS_COVERAGE*` names still work. Coverage log lines now start with
-  `DeviceFarmCoverage:`. (#3476)
+- Device-farm coverage works with the `:patrolTest` layout, `phases()` included. The Dart coverage
+  is now gzipped, about 5x smaller, which fixes coverage of long test runs on device farms. The
+  dart-defines are renamed to `PATROL_FARM_COVERAGE*`; the `PATROL_BS_COVERAGE*` names still work.
+  Requires `patrol_cli` 5.0.0-dev.3. (#3476)
 - List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
   web. (#3500)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
