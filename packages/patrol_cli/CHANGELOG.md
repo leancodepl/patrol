@@ -23,6 +23,11 @@
 - Fix `patrol develop` and `patrol mcp` on the iOS simulator sometimes never attaching for hot
   restart, when the app printed its Dart VM service URL before `flutter logs` started. `q` also
   quits a session that has not attached yet. (#3451)
+- Add `--record-video` on physical iOS devices: `patrol test` takes each test's recording from the
+  `.xcresult`, named and placed like on Android, on simulators too. Requires Xcode 16 or newer and
+  iOS 17 or newer; otherwise simulators are still recorded with `simctl`. `patrol develop` still
+  records simulators only. (#3289)
+- Warn when `--video-size` or `--video-bit-rate` is passed on iOS, where they have no effect. (#3289)
 
 ## 5.0.0-dev.2
 
