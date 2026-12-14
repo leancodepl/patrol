@@ -2,6 +2,10 @@
 // Its usage is necessary to provide backward compatibility for users relying on 'nativeAutomator'.
 // ignore_for_file: deprecated_member_use_from_same_package
 
+import 'package:meta/meta.dart';
+import 'package:patrol/src/custom_finders/patrol_device.dart';
+import 'package:patrol/src/device_test_session.dart';
+import 'package:patrol/src/global_state.dart' as global_state;
 import 'package:patrol/src/native/native.dart';
 import 'package:patrol/src/platform/platform_automator.dart';
 import 'package:patrol_finders/patrol_finders.dart' as finders;
@@ -22,6 +26,19 @@ class PatrolIntegrationTester extends finders.PatrolTester {
 
   /// The log for the patrol.
   final PatrolLogWriter _patrolLog;
+
+  DeviceTestSession? _deviceSession;
+
+  /// Addresses the Android device identified by [name] in the CLI's `--devices`.
+  PatrolDevice device(String name) {
+    _deviceSession ??= DeviceTestSession(global_state.currentTestFullName);
+
+    return PatrolDevice(name, this, _deviceSession!);
+  }
+
+  /// Signals that the test finished issuing device-scoped steps.
+  @internal
+  Future<void> finishDeviceSteps() async => _deviceSession?.finish();
 
   /// Platform automator that allows for interaction with the platform.
   ///

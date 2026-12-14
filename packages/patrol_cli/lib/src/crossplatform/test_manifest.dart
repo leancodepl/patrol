@@ -219,13 +219,15 @@ class OnlySelection {
 
 /// Resolves `--only` entries against [tests]. An entry is either the exact Dart
 /// test name (as printed during discovery) or the path of a test file, which
-/// selects that whole file - one class selector instead of one per test.
+/// selects that whole file. Set [expandFiles] for runners that need a separate
+/// invocation per method instead of a single class selector.
 ///
 /// A file always wins over its own tests: requesting both the file and one of
 /// its tests runs the file once, not the test twice.
 OnlySelection resolveOnlySelection(
   List<DiscoveredTest> tests,
   List<String> only, {
+  bool expandFiles = false,
   String classPrefix = 'PatrolGeneratedTests',
 }) {
   final names = generatePerFileTestNames(tests, classPrefix: classPrefix);
@@ -240,10 +242,10 @@ OnlySelection resolveOnlySelection(
     for (var i = 0; i < tests.length; i++) {
       final matchesFile =
           file != null && _isFileOf(file, tests[i].topLevelGroup);
-      if (matchesFile) {
+      if (matchesFile && !expandFiles) {
         classNames.add(names[i].className);
         matched = true;
-      } else if (tests[i].dartName == entry) {
+      } else if (matchesFile || tests[i].dartName == entry) {
         selected.add(i);
         matched = true;
       }

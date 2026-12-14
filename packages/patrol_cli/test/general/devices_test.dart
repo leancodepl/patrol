@@ -147,6 +147,54 @@ void main() {
     });
   });
 
+  group('resolveNamedDevices()', () {
+    const second = Device(
+      name: androidDeviceId,
+      id: 'emulator-5556',
+      targetPlatform: TargetPlatform.android,
+      real: false,
+    );
+    const attached = [second, androidDevice];
+
+    test('maps names to exact device IDs in argument order', () {
+      final devices = resolveNamedDevices([
+        'deviceA=$androidDeviceId',
+        'deviceB=${second.id}',
+      ], attached)!;
+      expect(devices, {'deviceA': androidDevice, 'deviceB': second});
+      expect(devices.keys, ['deviceA', 'deviceB']);
+    });
+
+    test('leaves single and unnamed selectors to the existing lookup', () {
+      expect(
+        resolveNamedDevices(['deviceA=$androidDeviceId'], attached),
+        isNull,
+      );
+      expect(
+        resolveNamedDevices([androidDeviceId, second.id], attached),
+        isNull,
+      );
+    });
+
+    for (final (selector, message) in [
+      ('deviceA=${second.id}', 'Duplicate device name "deviceA".'),
+      ('deviceB=$androidDeviceId', 'Duplicate device ID "$androidDeviceId".'),
+      ('deviceB=missing', 'Device missing is not attached'),
+      (second.id, 'Invalid device mapping "${second.id}". Use name=device-id.'),
+      ('deviceB=', 'Invalid device mapping "deviceB=". Use name=device-id.'),
+    ]) {
+      test('rejects $selector after deviceA=$androidDeviceId', () {
+        expect(
+          () => resolveNamedDevices([
+            'deviceA=$androidDeviceId',
+            selector,
+          ], attached),
+          throwsA(isA<ToolExit>().having((e) => e.message, 'message', message)),
+        );
+      });
+    }
+  });
+
   group('Device.bundledForTest()', () {
     test('returns a synthetic web device for chrome', () {
       final device = Device.bundledForTest('chrome');

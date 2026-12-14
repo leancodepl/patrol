@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' show ProcessResult;
 
 import 'package:dispose_scope/dispose_scope.dart';
@@ -5,6 +6,8 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_codegen.dart';
+import 'package:patrol_cli/src/android/multi_device_coordinator.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
@@ -17,6 +20,23 @@ import '../src/mocks.dart';
 
 void main() {
   group('AndroidTestBackend', () {
+    const prebuiltOptions = AndroidAppOptions(
+      flutter: FlutterAppOptions(
+        command: FlutterCommand('flutter'),
+        target: 'patrol_test/test_bundle.dart',
+        buildMode: BuildMode.debug,
+        flavor: null,
+        buildName: null,
+        buildNumber: null,
+        dartDefines: {},
+        dartDefineFromFilePaths: [],
+      ),
+      packageName: 'sample.app.dev',
+      appServerPort: 1,
+      testServerPort: 2,
+      uninstall: false,
+    );
+
     late AndroidTestBackend androidTestBackend;
     late MockAdb adb;
     late MockProcessManager processManager;
@@ -36,7 +56,7 @@ void main() {
       androidTestBackend = AndroidTestBackend(
         adb: adb,
         processManager: processManager,
-        platform: FakePlatform(),
+        platform: FakePlatform(operatingSystem: 'linux'),
         rootDirectory: rootDirectory,
         parentDisposeScope: DisposeScope(),
         logger: logger,
@@ -133,6 +153,276 @@ void main() {
           );
         },
       );
+    });
+
+    group('executeWithoutBuilding', () {
+      const manifestPath = '/build/patrol/patrol_test_manifest.json';
+      const first = 'sample.app.PatrolGeneratedTests_z_test#test_tap';
+      const second = 'sample.app.PatrolGeneratedTests_z_test#test_tap_1';
+      const third = 'sample.app.PatrolGeneratedTests_a_test#test_open';
+      late List<String> selectors;
+      late List<String> installs;
+      late Map<String, String> results;
+      late String instrumentation;
+
+      MockProcess testProcess(String output) {
+        final result = MockProcess();
+        when(
+          () => result.stdout,
+        ).thenAnswer((_) => Stream.value(utf8.encode(output)));
+        when(() => result.stderr).thenAnswer((_) => const Stream.empty());
+        when(() => result.exitCode).thenAnswer((_) async => 0);
+        return result;
+      }
+
+      Future<void> run({
+        List<String> only = const [],
+        MultiDeviceCoordinator? coordinator,
+        String? flavor,
+      }) => androidTestBackend.executeWithoutBuilding(
+        prebuiltOptions,
+        androidDevice,
+        flavor: flavor,
+        showFlutterLogs: false,
+        hideTestSteps: false,
+        clearTestSteps: false,
+        onlyTests: only,
+        participant: coordinator == null
+            ? null
+            : (name: 'A', coordinator: coordinator),
+      );
+
+      setUp(() {
+        selectors = [];
+        installs = [];
+        results = {};
+        instrumentation = '';
+        fs.file(manifestPath)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+{"group":{"entries":[
+  {"name":"z_test","type":"group","entries":[
+    {"name":"tap!","type":"test","skip":false},
+    {"name":"tap?","type":"test","skip":false}
+  ]},
+  {"name":"a_test","type":"group","entries":[
+    {"name":"open","type":"test","skip":false}
+  ]}
+]}}
+''');
+        fs.file(
+            '/android/app/src/androidTest/java/sample/app/MainActivityTest.java',
+          )
+          ..createSync(recursive: true)
+          ..writeAsStringSync('''
+package sample.app;
+import pl.leancode.patrol.PatrolJUnitRunner;
+public class MainActivityTest {}
+''');
+        AndroidTestCodegen(fs).generate(
+          manifestPath: manifestPath,
+          androidDir: fs.directory('/android'),
+        );
+        for (final apk in ['app.apk', 'app-androidTest.apk']) {
+          fs
+              .file('/build/app/outputs/apk/debug/$apk')
+              .createSync(recursive: true);
+        }
+        when(() => logger.task(any())).thenReturn(MockTask());
+        when(() => processManager.run(any(), runInShell: true)).thenAnswer((
+          call,
+        ) async {
+          final cmd = (call.positionalArguments.first as List).cast<String>();
+          if (cmd.contains('install')) {
+            installs.add(cmd.last);
+          } else if (cmd.last == 'instrumentation') {
+            return ProcessResult(0, 0, instrumentation, '');
+          }
+          return ProcessResult(0, 0, '', '');
+        });
+        when(() => process.kill()).thenReturn(true);
+        when(
+          () => adb.logcat(
+            device: androidDeviceId,
+            arguments: any(named: 'arguments'),
+            filter: any(named: 'filter'),
+          ),
+        ).thenAnswer((_) async => process);
+        when(
+          () => adb.instrument(
+            device: androidDeviceId,
+            packageName: 'sample.app.dev.test',
+            intentClass: 'pl.leancode.patrol.PatrolJUnitRunner',
+            arguments: any(named: 'arguments'),
+          ),
+        ).thenAnswer((call) async {
+          final args = call.namedArguments[#arguments] as Map<String, String>;
+          final selector = args['class']!;
+          selectors.add(selector);
+          return testProcess(results[selector] ?? 'OK (1 test)');
+        });
+      });
+
+      test(
+        'installs once and launches each method in manifest order',
+        () async {
+          await run();
+          expect(selectors, [first, second, third]);
+          expect(installs, [
+            '/build/app/outputs/apk/debug/app.apk',
+            '/build/app/outputs/apk/debug/app-androidTest.apk',
+          ]);
+          verify(
+            () => logger.info(any(that: contains('Test summary:'))),
+          ).called(1);
+        },
+      );
+
+      test(
+        'expands --only files without repeating overlapping methods',
+        () async {
+          await run(
+            only: ['patrol_test/z_test.dart', 'z_test tap!', 'missing'],
+          );
+          expect(selectors, [first, second]);
+          verify(() => logger.warn(any(that: contains('missing')))).called(1);
+        },
+      );
+
+      test(
+        'keeps generated method suffixes when selecting a single test',
+        () async {
+          await run(only: ['z_test tap?']);
+          expect(selectors, [second]);
+        },
+      );
+
+      test('rejects an unmatched selection before installing', () async {
+        await expectLater(run(only: ['missing']), throwsA(isA<ToolExit>()));
+        expect(installs, isEmpty);
+      });
+
+      test('rejects a missing manifest before installing', () async {
+        fs.file(manifestPath).deleteSync();
+        await expectLater(run(), throwsA(isA<ToolExit>()));
+        expect(installs, isEmpty);
+      });
+
+      test(
+        'helper APKs alone do not enable orchestration on older builds',
+        () async {
+          final dir = androidTestBackend.androidTestUtilDirectory;
+          dir.childFile('orchestrator-1.5.1.apk').createSync(recursive: true);
+          dir.childFile('test-services-1.5.0.apk').createSync();
+          await run(only: ['a_test open']);
+          expect(selectors, [third]);
+        },
+      );
+
+      group('Android Test Orchestrator', () {
+        late List<String> commands;
+        late String output;
+
+        void exportSettings(String variant, bool clearPackageData) {
+          final dir = androidTestBackend.androidTestUtilDirectory;
+          dir.childFile('$variant.orchestrator')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('$clearPackageData');
+        }
+
+        setUp(() {
+          commands = [];
+          output = 'OK (1 test)';
+          when(() => processManager.start(any())).thenAnswer((call) async {
+            final command = (call.positionalArguments.first as List)
+                .cast<String>();
+            expect(command.take(4), ['adb', '-s', androidDeviceId, 'shell']);
+            commands.add(command.last);
+            return testProcess(output);
+          });
+        });
+
+        test(
+          'runs the selected methods with the built flavor and device runner',
+          () async {
+            exportSettings('prodDebug', true);
+            exportSettings('debug', false);
+            instrumentation =
+                'instrumentation:custom.test/example.CustomRunner (target=sample.app.dev)';
+            for (final apk in ['app.apk', 'app-androidTest.apk']) {
+              fs
+                  .file('/build/app/outputs/apk/prod/debug/$apk')
+                  .createSync(recursive: true);
+            }
+            await run(
+              flavor: 'prod',
+              only: ['patrol_test/z_test.dart', 'z_test tap!'],
+            );
+            expect(commands, hasLength(2));
+            for (final (i, method) in [first, second].indexed) {
+              expect(
+                commands[i],
+                r'CLASSPATH=$(pm path androidx.test.services) app_process / '
+                'androidx.test.services.shellexecutor.ShellMain am instrument -w '
+                "-e targetInstrumentation 'custom.test/example.CustomRunner' "
+                '-e clearPackageData true '
+                "-e class '$method' "
+                'androidx.test.orchestrator/.AndroidTestOrchestrator',
+              );
+            }
+            expect(installs, hasLength(2));
+          },
+        );
+
+        test('keeps app data when clearing is disabled', () async {
+          exportSettings('debug', false);
+          await run(only: ['a_test open']);
+          expect(commands.single, contains('-e clearPackageData false'));
+          expect(commands.single, contains(third));
+        });
+
+        test(
+          'reports an orchestration failure without rerunning directly',
+          () async {
+            exportSettings('debug', true);
+            output = 'INSTRUMENTATION_FAILED';
+            await expectLater(
+              run(only: ['a_test open']),
+              throwsA(isA<Exception>()),
+            );
+            expect(commands, hasLength(1));
+            expect(selectors, isEmpty);
+          },
+        );
+      });
+
+      test('stops coordinated runs at the first failing method', () async {
+        final coordinator = await MultiDeviceCoordinator.start(['A', 'B']);
+        addTearDown(coordinator.close);
+        results[second] = 'FAILURES!!!';
+        await expectLater(
+          run(coordinator: coordinator),
+          throwsA(isA<Exception>()),
+        );
+        expect(selectors, [first, second]);
+      });
+
+      for (final output in ['FAILURES!!!', 'OK (0 tests)']) {
+        test('reports $output even if subsequent methods pass', () async {
+          results[first] = output;
+          await expectLater(
+            run(),
+            throwsA(
+              isA<Exception>().having(
+                (e) => e.toString(),
+                'message',
+                contains(first),
+              ),
+            ),
+          );
+          expect(selectors, [first, second, third]);
+        });
+      }
     });
 
     group('installTestUtilApks', () {
@@ -286,21 +576,7 @@ void main() {
           createTestUtilApks(['orchestrator-1.5.1.apk']);
 
           await androidTestBackend.installForRunWithoutBuilding(
-            const AndroidAppOptions(
-              flutter: FlutterAppOptions(
-                command: FlutterCommand('flutter'),
-                target: 'patrol_test/test_bundle.dart',
-                buildMode: BuildMode.debug,
-                flavor: null,
-                buildName: null,
-                buildNumber: null,
-                dartDefines: {},
-                dartDefineFromFilePaths: [],
-              ),
-              appServerPort: 1,
-              testServerPort: 2,
-              uninstall: false,
-            ),
+            prebuiltOptions,
             androidDevice,
           );
 

@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Honor Android Test Orchestrator and its `clearPackageData` setting in
+  `patrol test-without-building`. Rebuild once with `patrol build android --emit-test-manifest`
+  to export the settings for prebuilt runs.
+- Fix HTTP 500 errors after the first test in Android `patrol test-without-building` runs.
+  Each selected test now runs in a fresh instrumentation process using the same installed APKs.
+- Run coordinated Android tests with `patrol test --devices deviceA=ID1,deviceB=ID2`, using one build on all selected devices.
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
   bundled with `patrol`, the error now says to update `patrol` and, on Ubuntu, which
   `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` value works as a fallback. On an Ubuntu older than 20.04 it

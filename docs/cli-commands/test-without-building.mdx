@@ -16,9 +16,9 @@ To see all available options and flags, run
 ### Description
 
 This command runs the tests produced by a previous `patrol build`, reusing its
-artifacts. Nothing is bundled, compiled or reinstalled — it only asks the native
-test runner to execute tests, using `xcodebuild test-without-building` on iOS and
-`adb shell am instrument` on Android.
+artifacts. On Android, it installs the APKs once and runs each selected test
+in a separate instrumentation process, including tests in the same file.
+On iOS, it runs `xcodebuild test-without-building`.
 
 It requires [build-time test discovery][discovery]
 (`patrol.emit_test_manifest: true`), because selecting individual tests natively
@@ -46,9 +46,9 @@ patrol test-without-building
 patrol test-without-building --only "example_test tap counter increments"
 ```
 
-`--only` takes the **exact Dart test name**, as printed by discovery during
-`patrol build`. It can be repeated to run several tests. Omit it to run every
-built test.
+`--only` takes an **exact Dart test name** printed by discovery during
+`patrol build` or a **test file path** such as `patrol_test/example_test.dart`.
+Repeat it to select several tests or files. Omit it to run every built test.
 
 ### Discussion
 
@@ -63,4 +63,18 @@ On Android, the instrumentation to run is resolved from the device
 (`pm list instrumentation`), so a custom `testApplicationId` or a custom runner is
 picked up automatically once installed.
 
+### Android test isolation
+
+When your app uses `ANDROIDX_TEST_ORCHESTRATOR`, Patrol runs the prebuilt tests
+through [Android Test Orchestrator][orchestrator]. Set the instrumentation
+runner argument `clearPackageData` to `true` in Gradle to clear app data between
+tests. This also resets saved logins and runtime permissions. If you omit the
+argument or set it to `false`, app data persists.
+
+Run `patrol build android --emit-test-manifest` once after upgrading the CLI
+or changing the Gradle settings. Keep `build/patrol/android_test_util/` with the
+APKs when transferring a build. Builds made with an older CLI and projects
+without Orchestrator use direct instrumentation and retain app data.
+
+[orchestrator]: https://developer.android.com/training/testing/instrumented-tests/androidx-test-libraries/runner#using-android-test-orchestrator
 [discovery]: /documentation/ci/build-time-test-discovery
