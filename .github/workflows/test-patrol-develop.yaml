@@ -73,7 +73,9 @@ jobs:
           arch: x86_64
           ram-size: 3072M
           disk-size: 6G
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim
+          # The emulator's default software renderer crashes the whole emulator
+          # once a Flutter 3.50 app starts drawing with Impeller.
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: cd dev/cli_tests && dart pub get && dart patrol_develop_test.dart
 
   test-macos:
