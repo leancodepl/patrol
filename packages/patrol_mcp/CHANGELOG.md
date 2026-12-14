@@ -1,3 +1,7 @@
+## Unreleased
+
+- Move to `leancode_lint` 28, which runs as an analyzer plugin, enable its plugin lints, and fix their warnings. No behavior changes. (#PRNUM)
+
 ## 0.2.2
 
 - Fix the `devices` tool and device auto-selection in `run` on Windows (#3298).

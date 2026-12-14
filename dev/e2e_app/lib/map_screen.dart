@@ -1,3 +1,5 @@
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -48,11 +50,11 @@ class _MapScreenState extends State<MapScreen> {
     final permission = await Geolocator.requestPermission();
 
     if (permission == LocationPermission.denied) {
-      return Future.error('Location permissions are denied');
+      return await Future.error('Location permissions are denied');
     }
 
     if (permission == LocationPermission.deniedForever) {
-      return Future.error(
+      return await Future.error(
         'Location permissions are permanently denied, we cannot request permissions.',
       );
     }

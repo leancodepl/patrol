@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
 
     defaults:
@@ -70,7 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
 
     defaults:
@@ -139,7 +139,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26]
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
 
     defaults:
@@ -179,7 +179,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
 
     defaults:
@@ -203,20 +203,6 @@ jobs:
           rm -f pubspec_overrides.yaml
           flutter pub get
 
-      # custom_lint is a legacy analyzer plugin and crashes the analysis server
-      # without the overrides. Its rules run in the `Flutter <version>` job.
-      - name: Drop the custom_lint analyzer plugin
-        run: |
-          python3 - <<'EOF'
-          import re
-          path = 'analysis_options.yaml'
-          text = open(path).read()
-          stripped = re.sub(r'\n  plugins:\n(?:    - .*\n)+', '\n', text)
-          assert stripped != text, 'no plugins block in analysis_options.yaml'
-          open(path, 'w').write(stripped)
-          EOF
-          cat analysis_options.yaml
-
       # `--dry-run` runs this internally but discards the analyzer's stderr,
       # reporting an empty issue list. Running it here keeps the real output.
       - name: Analyze against the published dependencies
@@ -229,7 +215,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
 
     defaults:
@@ -261,9 +247,7 @@ jobs:
 
       - name: Run analyzer
         if: success() || failure()
-        run: |
-          flutter analyze
-          dart run custom_lint
+        run: flutter analyze
 
       - name: dart format
         if: success() || failure()

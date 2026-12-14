@@ -227,7 +227,7 @@ class CoverageTool {
           );
     await socket.close();
 
-    return coverage.HitMap.parseJson(
+    return await coverage.HitMap.parseJson(
       data['coverage'] as List<Map<String, dynamic>>,
     );
   }

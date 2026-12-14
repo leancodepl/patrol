@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:devtools_extensions/devtools_extensions.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:patrol_devtools_extension/api/patrol_service_extension_api.dart';
 import 'package:patrol_devtools_extension/native_inspector/native_inspector.dart';

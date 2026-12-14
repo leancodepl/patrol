@@ -75,11 +75,11 @@ abstract final class ScreenshotService {
       return CallToolResult(
         content: [ImageContent(data: base64Data, mimeType: 'image/png')],
       );
-    } catch (e) {
-      // Catches both Exception and Error (e.g. ArgumentError from
+    } catch (err) {
+      // Catches both Exception and Error (err.g. ArgumentError from
       // unsupported platform).
       return CallToolResult(
-        content: [TextContent(text: 'Failed to capture screenshot: $e')],
+        content: [TextContent(text: 'Failed to capture screenshot: $err')],
         isError: true,
       );
     }

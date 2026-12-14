@@ -8,11 +8,13 @@ import 'package:example/ui/style/colors.dart';
 import 'package:example/ui/style/test_style.dart';
 import 'package:example/ui/widgets/top_bar.dart';
 import 'package:example/ui/widgets/utils.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 Route<void> get questionRoute =>
-    MaterialPageRoute(builder: (_) => _QuestionsPage());
+    MaterialPageRoute(builder: (context) => _QuestionsPage());
 
 class _QuestionsPage extends StatefulWidget {
   @override

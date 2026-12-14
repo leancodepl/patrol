@@ -22,5 +22,5 @@ class ConfigEntry extends Entry {
   String toString() => 'ConfigEntry(${toJson()})';
 
   @override
-  List<Object?> get props => [config, timestamp, type];
+  List<Object?> get props => [config, ...super.props];
 }
