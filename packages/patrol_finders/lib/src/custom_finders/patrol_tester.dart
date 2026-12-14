@@ -1070,6 +1070,12 @@ class PatrolTester {
       enablePatrolLog: enablePatrolLog,
       description: description,
       function: () async {
+        // Already visible: don't require a Scrollable on screen (#3480).
+        final visibleFinder = finder.hitTestable(at: alignment);
+        if (visibleFinder.evaluate().isNotEmpty) {
+          return PatrolFinder(finder: visibleFinder.first, tester: this);
+        }
+
         final finderView = view ?? find.byType(Scrollable);
         final scrollablePatrolFinder = await PatrolFinder(
           finder: finderView,
