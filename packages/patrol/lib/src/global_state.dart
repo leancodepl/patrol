@@ -1,6 +1,7 @@
 // This file wraps the Invoker API, which is internal to package:test.
 
 import 'package:patrol/src/common.dart';
+
 /// We need [Group] to check test hierarchy.
 // ignore: implementation_imports
 import 'package:test_api/src/backend/group.dart';
