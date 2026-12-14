@@ -16,10 +16,9 @@ To see all available options and flags, run
 ### Description
 
 This command runs the tests produced by a previous `patrol build`, reusing its
-artifacts. On Android, it installs the APKs once and starts a separate
-`adb shell am instrument` process for each selected test, including tests in the
-same file. App data persists between tests. On iOS, it runs
-`xcodebuild test-without-building`.
+artifacts. On Android, it installs the APKs once and runs each selected test
+in a separate instrumentation process, including tests in the same file.
+On iOS, it runs `xcodebuild test-without-building`.
 
 It requires [build-time test discovery][discovery]
 (`patrol.emit_test_manifest: true`), because selecting individual tests natively
@@ -64,4 +63,18 @@ On Android, the instrumentation to run is resolved from the device
 (`pm list instrumentation`), so a custom `testApplicationId` or a custom runner is
 picked up automatically once installed.
 
+### Android test isolation
+
+When your app uses `ANDROIDX_TEST_ORCHESTRATOR`, Patrol runs the prebuilt tests
+through [Android Test Orchestrator][orchestrator]. Set the instrumentation
+runner argument `clearPackageData` to `true` in Gradle to clear app data between
+tests. This also resets saved logins and runtime permissions. If you omit the
+argument or set it to `false`, app data persists.
+
+Run `patrol build android --emit-test-manifest` once after upgrading the CLI
+or changing the Gradle settings. Keep `build/patrol/android_test_util/` with the
+APKs when transferring a build. Builds made with an older CLI and projects
+without Orchestrator use direct instrumentation and retain app data.
+
+[orchestrator]: https://developer.android.com/training/testing/instrumented-tests/androidx-test-libraries/runner#using-android-test-orchestrator
 [discovery]: /documentation/ci/build-time-test-discovery

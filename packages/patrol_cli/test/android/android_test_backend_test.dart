@@ -163,13 +163,26 @@ void main() {
       late List<String> selectors;
       late List<String> installs;
       late Map<String, String> results;
+      late String instrumentation;
+
+      MockProcess testProcess(String output) {
+        final result = MockProcess();
+        when(
+          () => result.stdout,
+        ).thenAnswer((_) => Stream.value(utf8.encode(output)));
+        when(() => result.stderr).thenAnswer((_) => const Stream.empty());
+        when(() => result.exitCode).thenAnswer((_) async => 0);
+        return result;
+      }
 
       Future<void> run({
         List<String> only = const [],
         MultiDeviceCoordinator? coordinator,
+        String? flavor,
       }) => androidTestBackend.executeWithoutBuilding(
         prebuiltOptions,
         androidDevice,
+        flavor: flavor,
         showFlutterLogs: false,
         hideTestSteps: false,
         clearTestSteps: false,
@@ -183,6 +196,7 @@ void main() {
         selectors = [];
         installs = [];
         results = {};
+        instrumentation = '';
         fs.file(manifestPath)
           ..createSync(recursive: true)
           ..writeAsStringSync('''
@@ -221,6 +235,8 @@ public class MainActivityTest {}
           final cmd = (call.positionalArguments.first as List).cast<String>();
           if (cmd.contains('install')) {
             installs.add(cmd.last);
+          } else if (cmd.last == 'instrumentation') {
+            return ProcessResult(0, 0, instrumentation, '');
           }
           return ProcessResult(0, 0, '', '');
         });
@@ -243,14 +259,7 @@ public class MainActivityTest {}
           final args = call.namedArguments[#arguments] as Map<String, String>;
           final selector = args['class']!;
           selectors.add(selector);
-          final result = MockProcess();
-          when(() => result.stdout).thenAnswer(
-            (_) =>
-                Stream.value(utf8.encode(results[selector] ?? 'OK (1 test)')),
-          );
-          when(() => result.stderr).thenAnswer((_) => const Stream.empty());
-          when(() => result.exitCode).thenAnswer((_) async => 0);
-          return result;
+          return testProcess(results[selector] ?? 'OK (1 test)');
         });
       });
 
@@ -297,6 +306,94 @@ public class MainActivityTest {}
         fs.file(manifestPath).deleteSync();
         await expectLater(run(), throwsA(isA<ToolExit>()));
         expect(installs, isEmpty);
+      });
+
+      test(
+        'helper APKs alone do not enable orchestration on older builds',
+        () async {
+          final dir = androidTestBackend.androidTestUtilDirectory;
+          dir.childFile('orchestrator-1.5.1.apk').createSync(recursive: true);
+          dir.childFile('test-services-1.5.0.apk').createSync();
+          await run(only: ['a_test open']);
+          expect(selectors, [third]);
+        },
+      );
+
+      group('Android Test Orchestrator', () {
+        late List<String> commands;
+        late String output;
+
+        void exportSettings(String variant, bool clearPackageData) {
+          final dir = androidTestBackend.androidTestUtilDirectory;
+          dir.childFile('$variant.orchestrator')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('$clearPackageData');
+        }
+
+        setUp(() {
+          commands = [];
+          output = 'OK (1 test)';
+          when(() => processManager.start(any())).thenAnswer((call) async {
+            final command = (call.positionalArguments.first as List)
+                .cast<String>();
+            expect(command.take(4), ['adb', '-s', androidDeviceId, 'shell']);
+            commands.add(command.last);
+            return testProcess(output);
+          });
+        });
+
+        test(
+          'runs the selected methods with the built flavor and device runner',
+          () async {
+            exportSettings('prodDebug', true);
+            exportSettings('debug', false);
+            instrumentation =
+                'instrumentation:custom.test/example.CustomRunner (target=sample.app.dev)';
+            for (final apk in ['app.apk', 'app-androidTest.apk']) {
+              fs
+                  .file('/build/app/outputs/apk/prod/debug/$apk')
+                  .createSync(recursive: true);
+            }
+            await run(
+              flavor: 'prod',
+              only: ['patrol_test/z_test.dart', 'z_test tap!'],
+            );
+            expect(commands, hasLength(2));
+            for (final (i, method) in [first, second].indexed) {
+              expect(
+                commands[i],
+                r'CLASSPATH=$(pm path androidx.test.services) app_process / '
+                'androidx.test.services.shellexecutor.ShellMain am instrument -w '
+                "-e targetInstrumentation 'custom.test/example.CustomRunner' "
+                '-e clearPackageData true '
+                "-e class '$method' "
+                'androidx.test.orchestrator/.AndroidTestOrchestrator',
+              );
+            }
+            expect(installs, hasLength(2));
+          },
+        );
+
+        test('keeps app data when clearing is disabled', () async {
+          exportSettings('debug', false);
+          await run(only: ['a_test open']);
+          expect(commands.single, contains('-e clearPackageData false'));
+          expect(commands.single, contains(third));
+        });
+
+        test(
+          'reports an orchestration failure without rerunning directly',
+          () async {
+            exportSettings('debug', true);
+            output = 'INSTRUMENTATION_FAILED';
+            await expectLater(
+              run(only: ['a_test open']),
+              throwsA(isA<Exception>()),
+            );
+            expect(commands, hasLength(1));
+            expect(selectors, isEmpty);
+          },
+        );
       });
 
       test('stops coordinated runs at the first failing method', () async {

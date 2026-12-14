@@ -223,9 +223,34 @@ allprojects { project ->
     project.plugins.withId('com.android.application') {
         def outDir = project.findProperty('${AndroidAppOptions.androidTestUtilDirProperty}')
         if (outDir == null) return
-        project.tasks.register('${AndroidAppOptions.exportAndroidTestUtilTask}', Sync) {
+        def export = project.tasks.register('${AndroidAppOptions.exportAndroidTestUtilTask}', Sync) {
             from(project.configurations.named('androidTestUtil'))
             into(outDir)
+        }
+        // Export only the isolation setting. Other runner arguments can contain secrets.
+        def components = project.androidComponents
+        components.onVariants(components.selector().all()) { variant ->
+            def test = variant.androidTest
+            def execution = project.android.testOptions.execution
+            if (test == null || !'ANDROIDX_TEST_ORCHESTRATOR'.equalsIgnoreCase(execution)) return
+            def name = variant.name + '.orchestrator'
+            def clear
+            if (test.hasProperty('instrumentationRunnerArguments')) {
+                clear = test.instrumentationRunnerArguments.getting('clearPackageData').orElse('false')
+            } else {
+                // Older AGP versions expose runner arguments only on the DSL.
+                def flavors = variant.productFlavors.collect { project.android.productFlavors[it.second] }
+                clear = (flavors + project.android.defaultConfig).findResult('false') {
+                    it.testInstrumentationRunnerArguments['clearPackageData']
+                }
+            }
+            export.configure {
+                inputs.property(name, clear)
+                doLast {
+                    new File(outDir, name).text = Boolean.toString(
+                        'true'.equalsIgnoreCase(inputs.properties[name].toString()))
+                }
+            }
         }
     }
 }
@@ -909,6 +934,17 @@ allprojects { project ->
     }
 
     final selectors = _resolveSelectors(generatedClassNames.first, onlyTests);
+    final mode = options.flutter.buildMode;
+    final variant = flavor == null || flavor.isEmpty
+        ? mode.name
+        : '$flavor${mode.androidName}';
+    final orchestrator = androidTestUtilDirectory.childFile(
+      '$variant.orchestrator',
+    );
+    // An older build or a project using direct instrumentation has no marker.
+    final clearPackageData = orchestrator.existsSync()
+        ? bool.parse(orchestrator.readAsStringSync().trim())
+        : null;
 
     // `patrol build android` only ASSEMBLES the app + androidTest APKs; it does
     // not install them. Install both now so a clean device works with the
@@ -924,20 +960,38 @@ allprojects { project ->
       participant == null ? message : '[${participant.name}] $message',
     );
 
+    Future<Process> start(String selector) {
+      if (clearPackageData == null) {
+        return _adb.instrument(
+          packageName: instrumentPackage,
+          intentClass: instrumentRunner,
+          device: device.id,
+          arguments: {'class': selector},
+        );
+      }
+
+      // Only the device shell should expand $(pm path ...). Quote the
+      // component returned by the device and the generated JUnit selector.
+      String quote(String value) => "'${value.replaceAll("'", r"'\''")}'";
+      final component = quote('$instrumentPackage/$instrumentRunner');
+      final command =
+          r'CLASSPATH=$(pm path androidx.test.services) app_process / '
+          'androidx.test.services.shellexecutor.ShellMain am instrument -w '
+          '-e targetInstrumentation $component '
+          '-e clearPackageData $clearPackageData '
+          '-e class ${quote(selector)} '
+          'androidx.test.orchestrator/.AndroidTestOrchestrator';
+      return _processManager.start(['adb', '-s', device.id, 'shell', command]);
+    }
+
     Future<bool> run(String selector) async {
       _logger.detail('Running $selector');
       // `am instrument -w` exits 0 even when tests fail, so detect failure from
       // its textual output instead of the exit code.
       var failed = false;
       var ranTests = false;
-      final process =
-          await _adb.instrument(
-              packageName: instrumentPackage,
-              intentClass: instrumentRunner,
-              device: device.id,
-              arguments: {'class': selector},
-            )
-            ..disposedBy(_disposeScope);
+      final process = await start(selector)
+        ..disposedBy(_disposeScope);
       final stdout = process.listenStdOut((l) {
         if (RegExp(r'^OK \([1-9]\d* tests?\)$').hasMatch(l.trim())) {
           ranTests = true;
@@ -1040,8 +1094,7 @@ allprojects { project ->
       final subject = '${options.description} on ${device.description}';
       final task = _logger.task('Executing tests of $subject (no build)');
 
-      // Direct instrumentation bypasses Android Test Orchestrator. The default
-      // PatrolAppService accepts just one test per process, even within a file.
+      // Keep manifest order and per-method failure reporting with both runners.
       final failures = <String>[];
       try {
         for (final selector in selectors) {
