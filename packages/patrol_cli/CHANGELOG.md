@@ -17,6 +17,9 @@
   such as allure-android, work on a fresh device. (#3427)
 - Fix Ctrl+C during a web `patrol test` being ignored until the web app finished building, after
   which the run hung. It now stops the Flutter web server and exits at any phase of the run. (#3339)
+- Stop the processes Patrol started, such as the Flutter web server, when Patrol gets SIGTERM or
+  SIGHUP, as it already did on Ctrl+C. A CI timeout, `timeout(1)` or a process supervisor used to
+  leave `flutter run` running after Patrol exited. (#3404)
 - Report a dead `flutter attach` or `flutter logs` in `patrol develop`. (#3234)
 
 ## 4.10.0
