@@ -1,4 +1,4 @@
-## Unreleased
+## 5.0.0-dev.3
 
 - Android: `flutter build apk --config-only` now gets the build mode. Without it Flutter assumed
   release and left dev-dependency plugins, `patrol` included, out of the app's
