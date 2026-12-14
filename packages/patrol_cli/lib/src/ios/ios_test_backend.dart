@@ -17,8 +17,10 @@ import 'package:patrol_cli/src/crossplatform/flutter_tool.dart'
     show getObservationUrl;
 import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/patrol_build_environment.dart';
+import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest_generator.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
+import 'package:patrol_cli/src/crossplatform/video_recording_manager.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_host_server.dart';
 import 'package:patrol_cli/src/ios/ios_video_recording_manager.dart';
@@ -62,6 +64,15 @@ enum BuildMode {
     }
     return '$xcodeName-$flavor';
   }
+}
+
+/// Where iOS `--record-video` gets the videos from.
+enum IOSVideoSource {
+  /// XCTest's own recordings in the `.xcresult` (Xcode 16+, iOS 17+).
+  xcresult,
+
+  /// `xcrun simctl io recordVideo` per test (simulators only).
+  simctl,
 }
 
 class IOSTestBackend {
@@ -209,6 +220,47 @@ class IOSTestBackend {
   @visibleForTesting
   bool get hasGeneratedTests => _runnerSetup.hasGeneratedTests;
 
+  /// Major iOS version in a `flutter devices` [sdk] string, or `null` when
+  /// there is none (same pattern as flutter_tools).
+  @visibleForTesting
+  static int? iosMajorVersion(String? sdk) {
+    final match = RegExp(r'iOS[ -](\d+)').firstMatch(sdk ?? '');
+    return match == null ? null : int.parse(match.group(1)!);
+  }
+
+  /// Where `--record-video` gets the videos for [device] from, or `null` (with
+  /// a warning) when it can't record them.
+  ///
+  /// `patrol test` takes XCTest's own per-test recordings out of the
+  /// .xcresult, on simulators and physical devices alike. `patrol develop`
+  /// kills the session before XCTest finalizes them, Xcode < 16 can't export
+  /// them and XCTest records the screen on iOS 17+ only, so those record with
+  /// simctl instead, which works on simulators only.
+  @visibleForTesting
+  Future<IOSVideoSource?> iosVideoSource(
+    Device device, {
+    required bool interruptible,
+  }) async {
+    if (interruptible) {
+      return IOSVideoSource.simctl;
+    }
+    // Unknown version: assume a current iOS.
+    final recordsScreen = (iosMajorVersion(device.sdk) ?? 17) >= 17;
+    if (recordsScreen && await _canExportAttachments()) {
+      return IOSVideoSource.xcresult;
+    }
+    if (!device.real) {
+      return IOSVideoSource.simctl;
+    }
+    _logger.warn(
+      recordsScreen
+          ? 'Video recording on physical iOS devices requires Xcode 16 or '
+                'newer.'
+          : 'Video recording on physical iOS devices requires iOS 17 or newer.',
+    );
+    return null;
+  }
+
   /// Extracts the Dart VM service URL from a device log line. Returns null
   /// unless [line] is the engine's "The Dart VM service is listening on"
   /// message.
@@ -320,9 +372,13 @@ class IOSTestBackend {
       onlyTests: onlyTests,
     );
     await _disposeScope.run((scope) async {
-      // Create video recording manager if enabled
+      final recordVideo = videoConfig?.enabled ?? false;
+      final videoSource = recordVideo
+          ? await iosVideoSource(device, interruptible: interruptible)
+          : null;
+      final videosFromXcresult = videoSource == IOSVideoSource.xcresult;
       IOSVideoRecordingManager? videoRecordingManager;
-      if (videoConfig?.enabled ?? false) {
+      if (videoSource == IOSVideoSource.simctl) {
         videoRecordingManager = IOSVideoRecordingManager(
           processManager: _processManager,
           rootDirectory: _rootDirectory,
@@ -330,6 +386,13 @@ class IOSTestBackend {
           config: videoConfig!,
           device: device,
           scope: scope,
+        );
+      }
+      if (recordVideo &&
+          (videoConfig!.size != null || videoConfig.bitRate != null)) {
+        _logger.warn(
+          '--video-size and --video-bit-rate apply to Android only and are '
+          'ignored on iOS.',
         );
       }
 
@@ -357,9 +420,8 @@ class IOSTestBackend {
           await _processManager.start(patrolLogCommand, runInShell: true)
             ..disposedByTree(scope);
 
-      final reportPath = resultBundlePath(
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-      );
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final reportPath = resultBundlePath(timestamp: timestamp);
 
       StreamSubscription<void> listenPatrolLogs(
         void Function(String) onData, {
@@ -422,63 +484,83 @@ class IOSTestBackend {
       final task = _logger.task('Running $subject');
 
       final sdkVersion = await getSdkVersion(real: device.real);
-      final process =
-          await _processManager.start(
-              options.testWithoutBuildingInvocation(
-                device,
-                xcTestRunPath: await xcTestRunPath(
-                  real: device.real,
-                  scheme: options.scheme,
-                  sdkVersion: sdkVersion,
-                ),
-                resultBundlePath: reportPath,
-                onlyTesting: onlyTesting,
-                staticRunner: !interruptible && hasGeneratedTests,
-              ),
-              runInShell: true,
-              environment: {
-                ..._platform.environment,
-                'TEST_RUNNER_PATROL_TEST_PORT': options.testServerPort
-                    .toString(),
-                'TEST_RUNNER_PATROL_APP_PORT': options.appServerPort.toString(),
-                if (hostServer != null)
-                  'TEST_RUNNER_PATROL_HOST_PORT': hostServer.port.toString(),
-                if (interruptible) 'TEST_RUNNER_PATROL_DEVELOP': '1',
-              },
-              workingDirectory: _rootDirectory.childDirectory('ios').path,
-            )
-            ..disposedByTree(_disposeScope);
-      process
-          .listenStdOut((l) {
-            executedTestsCheck?.onRunnerOutput(l);
-            _logger.detail('\t$l');
-          })
-          .disposedBy(scope);
-      process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
+      final xctestRunFile = await xcTestRunPath(
+        real: device.real,
+        scheme: options.scheme,
+        sdkVersion: sdkVersion,
+      );
+      final recordingXcTestRun = videosFromXcresult
+          ? await writeRecordingXcTestRun(xctestRunFile, timestamp: timestamp)
+          : null;
 
-      final exitCode = await process.exitCode;
+      final int exitCode;
+      try {
+        final process =
+            await _processManager.start(
+                options.testWithoutBuildingInvocation(
+                  device,
+                  xcTestRunPath: recordingXcTestRun ?? xctestRunFile,
+                  resultBundlePath: reportPath,
+                  onlyTesting: onlyTesting,
+                  staticRunner: !interruptible && hasGeneratedTests,
+                ),
+                runInShell: true,
+                environment: {
+                  ..._platform.environment,
+                  'TEST_RUNNER_PATROL_TEST_PORT': options.testServerPort
+                      .toString(),
+                  'TEST_RUNNER_PATROL_APP_PORT': options.appServerPort
+                      .toString(),
+                  if (hostServer != null)
+                    'TEST_RUNNER_PATROL_HOST_PORT': hostServer.port.toString(),
+                  if (interruptible) 'TEST_RUNNER_PATROL_DEVELOP': '1',
+                },
+                workingDirectory: _rootDirectory.childDirectory('ios').path,
+              )
+              ..disposedByTree(_disposeScope);
+        process
+            .listenStdOut((l) {
+              executedTestsCheck?.onRunnerOutput(l);
+              _logger.detail('\t$l');
+            })
+            .disposedBy(scope);
+        process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
+
+        exitCode = await process.exitCode;
+      } finally {
+        if (recordingXcTestRun != null) {
+          _deleteQuietly(recordingXcTestRun);
+        }
+      }
       patrolLogReader.stopTimer();
       processLogs.kill();
 
       // Cleanup video recording manager
       await videoRecordingManager?.dispose();
 
-      // Extract native screenshots (failure and on-demand) from the .xcresult.
-      // Runs whether tests passed or failed - before the exit-code check below
-      // that throws on failure - so failing runs still yield their screenshots.
-      // Not gated on `screenshot_on_failure`: on-demand captures need it too.
+      // Extract native screenshots (failure and on-demand) and per-test screen
+      // recordings from the .xcresult. Runs whether tests passed or failed -
+      // before the exit-code check below that throws on failure - so failing
+      // runs still yield their artifacts. Screenshots aren't gated on
+      // `screenshot_on_failure`: on-demand captures need extracting too.
       // Skipped in develop, which reuses the bundle across hot restarts.
-      if (!interruptible && screenshotsOutputDir != null) {
-        await extractScreenshots(
+      var savedVideos = const <String>[];
+      if (!interruptible &&
+          (screenshotsOutputDir != null || videosFromXcresult)) {
+        savedVideos = await extractAttachments(
           xcresultPath: reportPath,
-          outputDir: screenshotsOutputDir,
+          screenshotsOutputDir: screenshotsOutputDir,
+          videoConfig: videosFromXcresult ? videoConfig : null,
+          deviceId: device.id,
         );
       }
 
       // Don't print the summary in develop
       if (!interruptible) {
         _logger.info(patrolLogReader.summary);
-        final recordingSummary = videoRecordingManager?.recordingSummary;
+        final recordingSummary =
+            videoRecordingManager?.recordingSummary ??
+            videoRecordingSummary(savedVideos);
         if (recordingSummary != null) {
           _logger.info(recordingSummary);
         }
@@ -745,8 +827,168 @@ class IOSTestBackend {
     return jsonEncode(ids);
   }
 
+  static const _runnerTarget = 'RunnerUITests';
+
+  /// What the runner target needs so that every test, passing or failing,
+  /// leaves a screen recording in the `.xcresult`.
+  static const _recordingSettings = {
+    'SystemAttachmentLifetime': 'keepAlways',
+    'PreferredScreenCaptureFormat': 'screenRecording',
+  };
+
+  /// Writes a copy of [xctestRunPath] next to it (so `__TESTROOT__` still
+  /// resolves) in which XCTest records every test and keeps the recordings of
+  /// passing tests too. Returns the copy's path, or `null` when the original
+  /// already does that or the copy couldn't be made.
+  ///
+  /// xcodebuild generates the xctestrun with `SystemAttachmentLifetime =
+  /// deleteOnSuccess`, and a project's test plan can also set `keepNever` or
+  /// a screenshot capture format. The original is a reusable build artifact
+  /// (`test-without-building`), so it is never edited. The name doesn't match
+  /// the glob in [xcTestRunPath], so a copy left by a killed run is ignored.
+  @visibleForTesting
+  Future<String?> writeRecordingXcTestRun(
+    String xctestRunPath, {
+    required int timestamp,
+  }) async {
+    final plist = await _readPlist(xctestRunPath);
+    if (plist == null) {
+      _logger.warn(
+        'Could not read the xctestrun; only failing tests will have a video.',
+      );
+      return null;
+    }
+    final targets = _runnerTargets(plist);
+    if (targets.isEmpty) {
+      _logger.warn(
+        'Could not find $_runnerTarget in the xctestrun; only failing tests '
+        'will have a video.',
+      );
+      return null;
+    }
+
+    final commands = [
+      for (final (keyPath, target) in targets)
+        for (final MapEntry(:key, :value) in _recordingSettings.entries)
+          if (!target.containsKey(key))
+            'Add :$keyPath:$key string $value'
+          else if (target[key] != value)
+            'Set :$keyPath:$key $value',
+    ];
+    if (commands.isEmpty) {
+      return null;
+    }
+
+    final original = _fs.file(xctestRunPath);
+    final copy = original.parent.childFile(
+      'patrol_record_video_$timestamp.xctestrun',
+    );
+    try {
+      original.copySync(copy.path);
+    } on FileSystemException catch (err) {
+      _logger.warn(
+        'Failed to copy the xctestrun for video recording; only failing '
+        'tests will have a video: $err',
+      );
+      _deleteQuietly(copy.path);
+      return null;
+    }
+    final result = await _processManager.run([
+      '/usr/libexec/PlistBuddy',
+      for (final command in commands) ...['-c', command],
+      copy.path,
+    ], runInShell: true);
+    if (result.exitCode != 0) {
+      _logger.warn(
+        'Failed to patch the xctestrun for video recording; only failing '
+        'tests will have a video: ${result.stdErr}',
+      );
+      _deleteQuietly(copy.path);
+      return null;
+    }
+    _logger.detail(
+      'Recording xctestrun: ${copy.path} (${commands.join('; ')})',
+    );
+    return copy.path;
+  }
+
+  /// The plist at [path] as JSON, or `null` when it can't be read.
+  Future<Map<String, dynamic>?> _readPlist(String path) async {
+    final result = await _processManager.run([
+      'plutil',
+      '-convert',
+      'json',
+      '-o',
+      '-',
+      path,
+    ], runInShell: true);
+    if (result.exitCode != 0) {
+      return null;
+    }
+    try {
+      final json = jsonDecode(result.stdOut);
+      return json is Map<String, dynamic> ? json : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// PlistBuddy key paths and contents of the runner target: top-level in a
+  /// format-1 xctestrun, one per test configuration in format 2 (schemes with
+  /// a test plan), where targets live under `TestConfigurations[*].TestTargets`.
+  List<(String, Map<String, dynamic>)> _runnerTargets(
+    Map<String, dynamic>? plist,
+  ) {
+    if (plist == null) {
+      return const [];
+    }
+    final formatOne = plist[_runnerTarget];
+    if (formatOne is Map<String, dynamic>) {
+      return [(_runnerTarget, formatOne)];
+    }
+    final configs = plist['TestConfigurations'];
+    if (configs is! List) {
+      return const [];
+    }
+    return [
+      for (final (c, config) in configs.indexed)
+        if (config is Map<String, dynamic> && config['TestTargets'] is List)
+          for (final (t, target) in (config['TestTargets'] as List).indexed)
+            if (target is Map<String, dynamic> &&
+                target['BlueprintName'] == _runnerTarget)
+              ('TestConfigurations:$c:TestTargets:$t', target),
+    ];
+  }
+
+  /// Whether xcresulttool can `export attachments` (Xcode 16+). Assumed when
+  /// the Xcode version can't be read.
+  Future<bool> _canExportAttachments() async {
+    try {
+      final result = await _processManager.run([
+        'xcodebuild',
+        '-version',
+      ], runInShell: true);
+      final major = RegExp(r'Xcode (\d+)').firstMatch(result.stdOut)?.group(1);
+      return major == null || int.parse(major) >= 16;
+    } catch (err) {
+      _logger.detail('Could not read the Xcode version: $err');
+      return true;
+    }
+  }
+
+  void _deleteQuietly(String path) {
+    try {
+      _fs.file(path).deleteSync();
+    } on FileSystemException catch (err) {
+      _logger.detail('Failed to delete $path: $err');
+    }
+  }
+
   /// The 8-byte PNG file signature.
   static const _pngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+  /// `ftyp` - the ISO base media file type box, at byte 4 of every .mp4.
+  static const _isoMediaMagic = [0x66, 0x74, 0x79, 0x70];
 
   /// Prefix that Patrol puts on the names of the screenshots it attaches
   /// (failure and on-demand), so they can be told apart from XCTest's own
@@ -759,38 +1001,45 @@ class IOSTestBackend {
     r'_\d+_[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(\.\w+)?$',
   );
 
-  /// Extracts native screenshots captured during the run from the [xcresultPath]
-  /// bundle into [outputDir], organized per test. Best-effort: never throws.
+  /// Extracts the native artifacts of the run from the [xcresultPath] bundle:
+  /// screenshots into [screenshotsOutputDir] (per-test subdirectories) when it
+  /// is given, and per-test screen recordings into
+  /// [VideoRecordingConfig.outputDirectory] when [videoConfig] is given. Returns
+  /// the paths of the saved videos. Best-effort: never throws.
   ///
-  /// On iOS the screenshots ride inside the `.xcresult` that xcodebuild writes
-  /// on the host, so this works identically for simulators and physical devices
-  /// - there is no on-device pull step (unlike Android). We export every
-  /// attachment, then keep only PNG images that are either associated with a
-  /// test failure or were attached by Patrol (name prefixed with `patrol_`).
+  /// On iOS both ride inside the `.xcresult` that xcodebuild writes on the
+  /// host, so this works identically for simulators and physical devices -
+  /// there is no on-device pull step (unlike Android). The bundle is exported
+  /// once and the attachments are split by kind from the manifest.
   @visibleForTesting
-  Future<void> extractScreenshots({
+  Future<List<String>> extractAttachments({
     required String xcresultPath,
-    required String outputDir,
+    String? screenshotsOutputDir,
+    VideoRecordingConfig? videoConfig,
+    String deviceId = '',
   }) async {
     try {
-      final destination = _rootDirectory.childDirectory(outputDir);
+      final screenshotsDir = screenshotsOutputDir == null
+          ? null
+          : _rootDirectory.childDirectory(screenshotsOutputDir);
       // Start clean, even with no bundle to read: a previous run's screenshots
       // must not pass for this run's.
-      if (destination.existsSync()) {
-        destination.deleteSync(recursive: true);
+      if (screenshotsDir != null && screenshotsDir.existsSync()) {
+        screenshotsDir.deleteSync(recursive: true);
       }
 
       final xcresult = _fs.directory(xcresultPath);
       if (!xcresult.existsSync()) {
         _logger.detail(
           'No .xcresult bundle at $xcresultPath; '
-          'skipping screenshot extraction.',
+          'skipping attachment extraction.',
         );
-        return;
+        return const [];
       }
 
-      final exportDir = _fs.systemTempDirectory.createTempSync(
-        'patrol_ios_screenshots',
+      // Next to the bundle, so videos can be moved out rather than copied.
+      final exportDir = xcresult.parent.createTempSync(
+        'patrol_ios_attachments_',
       );
       try {
         final result = await _processManager.run([
@@ -806,37 +1055,135 @@ class IOSTestBackend {
 
         if (result.exitCode != 0) {
           // Older xcresulttool (pre-Xcode 16) lacks `export attachments`.
-          _logger.detail(
-            'Could not export screenshots from the .xcresult bundle '
-            '(xcresulttool exit code ${result.exitCode}). This requires '
-            'Xcode 16 or newer.',
-          );
-          return;
+          const message =
+              'Could not export screenshots/recordings from the .xcresult '
+              'bundle. This requires Xcode 16 or newer';
+          final details =
+              '$message (xcresulttool exit code ${result.exitCode}).';
+          // Screenshots are extracted on every run, so only warn when the user
+          // asked for something: a video.
+          if (videoConfig != null) {
+            _logger.warn(details);
+          } else {
+            _logger.detail(details);
+          }
+          return const [];
         }
 
         final manifestFile = exportDir.childFile('manifest.json');
-        if (!manifestFile.existsSync()) {
-          _logger.detail('No screenshots were captured during the run.');
-          return;
+        final manifest = manifestFile.existsSync()
+            ? jsonDecode(manifestFile.readAsStringSync())
+            : null;
+
+        if (screenshotsDir != null) {
+          final saved = _copyScreenshotsFromExport(
+            manifest: manifest,
+            exportDir: exportDir,
+            destination: screenshotsDir,
+          );
+          if (saved > 0) {
+            _logger.info('Screenshots saved to ${screenshotsDir.path}');
+          } else {
+            _logger.detail('No screenshots were captured during the run.');
+          }
         }
 
-        final saved = _copyScreenshotsFromExport(
-          manifest: jsonDecode(manifestFile.readAsStringSync()),
-          exportDir: exportDir,
-          destination: destination,
-        );
-
-        if (saved > 0) {
-          _logger.info('Screenshots saved to ${destination.path}');
-        } else {
-          _logger.detail('No screenshots were captured during the run.');
+        if (videoConfig != null) {
+          // Not wiped first: like Android, every run adds timestamped files.
+          final saved = _copyVideosFromExport(
+            manifest: manifest,
+            exportDir: exportDir,
+            destination: _rootDirectory.childDirectory(
+              videoConfig.outputDirectory,
+            ),
+            config: videoConfig,
+            deviceId: deviceId,
+            dartNamesBySelector: _dartNamesBySelector(),
+          );
+          if (saved.isEmpty) {
+            _logger.warn('No screen recordings were found in the .xcresult.');
+          }
+          return saved;
         }
+        return const [];
       } finally {
         exportDir.deleteSync(recursive: true);
       }
     } catch (err) {
-      _logger.warn('Failed to extract screenshots from the .xcresult: $err');
+      _logger.warn('Failed to extract attachments from the .xcresult: $err');
+      return const [];
     }
+  }
+
+  /// Moves XCTest's per-test screen recordings listed in [manifest] from
+  /// [exportDir] into [destination], named like the Android recordings
+  /// (`patrol_<test>_<device>_<timestamp>.mp4`). Returns the saved paths.
+  ///
+  /// A recording is an attachment exported as `.mp4` (XCTest uses `.mp4` on
+  /// simulators and devices alike). Its `isAssociatedWithFailure` is `false`
+  /// even when the test failed, so it is not consulted. The magic check drops
+  /// the 60-byte "pending attachment" stub XCTest leaves for a killed session.
+  List<String> _copyVideosFromExport({
+    required Object? manifest,
+    required Directory exportDir,
+    required Directory destination,
+    required VideoRecordingConfig config,
+    required String deviceId,
+    Map<String, String> dartNamesBySelector = const {},
+  }) {
+    if (manifest is! List) {
+      return const [];
+    }
+
+    final saved = <String>[];
+    for (final testEntry in manifest.whereType<Map<String, dynamic>>()) {
+      final testId = testEntry['testIdentifier'] as String? ?? 'unknown';
+      final attachments = testEntry['attachments'];
+      if (attachments is! List) {
+        continue;
+      }
+
+      for (final attachment in attachments.whereType<Map<String, dynamic>>()) {
+        final fileName = attachment['exportedFileName'] as String?;
+        if (fileName == null) {
+          continue;
+        }
+        if (!fileName.toLowerCase().endsWith('.mp4')) {
+          continue;
+        }
+
+        final source = exportDir.childFile(fileName);
+        if (!source.existsSync() ||
+            !_hasMagic(source, _isoMediaMagic, offset: 4)) {
+          continue;
+        }
+
+        final testName = _dartTestName(testId, dartNamesBySelector);
+        final base = config
+            .generateVideoFilename(deviceId: deviceId, testName: testName)
+            .replaceAll(RegExp(r'\.mp4$'), '');
+        var target = destination.childFile('$base.mp4');
+        // Same millisecond, same test - append an index rather than overwrite.
+        for (var i = 1; target.existsSync(); i++) {
+          target = destination.childFile('${base}_$i.mp4');
+        }
+        destination.createSync(recursive: true);
+        try {
+          _moveFile(source, target);
+        } on FileSystemException catch (err) {
+          // E.g. a name over the file system's limit; keep the other videos.
+          _logger.warn(
+            'Failed to save the video recording for test "$testName": $err',
+          );
+          continue;
+        }
+        saved.add(target.path);
+        _logger.detail(
+          'Video recording saved for test "$testName": ${target.path}',
+        );
+      }
+    }
+    return saved;
   }
 
   /// Copies the Patrol-attached and failure PNG attachments listed in
@@ -878,7 +1225,7 @@ class IOSTestBackend {
         }
 
         final source = exportDir.childFile(fileName);
-        if (!source.existsSync() || !_isPng(source)) {
+        if (!source.existsSync() || !_hasMagic(source, _pngMagic)) {
           continue;
         }
 
@@ -902,15 +1249,73 @@ class IOSTestBackend {
     return saved;
   }
 
-  bool _isPng(File file) {
+  /// The Dart test name behind an xcresult [testId], in the `<file> <test>`
+  /// shape the log reader reports on Android, so recordings of the same test
+  /// get the same file name on both platforms.
+  ///
+  /// Static runner: `<class>/<method>`, a generated selector that is looked up
+  /// in the build-time manifest. Runtime runner: `<class>/<file>+<test+name>`
+  /// (`+` for spaces, `__PLUS__` for a literal `+`), where the name itself may
+  /// contain `/`. Unknown selectors fall back to everything after the class.
+  String _dartTestName(String testId, Map<String, String> dartNamesBySelector) {
+    final parts = testId.split('/');
+    if (parts.length >= 2) {
+      final selector = '${parts[parts.length - 2]}/${parts.last}';
+      final dartName = dartNamesBySelector[selector];
+      if (dartName != null) {
+        return dartName;
+      }
+    }
+    final method = parts.length > 1 ? parts.skip(1).join('/') : testId;
+    return method.replaceAll('+', ' ').replaceAll('__PLUS__', '+');
+  }
+
+  /// `<class>/<method>` selector -> Dart test name for every test in the
+  /// build-time manifest. Empty for the runtime runner, and when the manifest
+  /// is missing or can't be read (e.g. left by another patrol version).
+  Map<String, String> _dartNamesBySelector() {
+    if (!hasGeneratedTests) {
+      return const {};
+    }
+    try {
+      final manifest = TestManifest.loadFromBuild(
+        _rootDirectory,
+        platform: _runnerSetup.targetPlatform,
+      );
+      if (manifest == null) {
+        return const {};
+      }
+      final names = generatePerFileTestNames(manifest.tests);
+      return {
+        for (var i = 0; i < names.length; i++)
+          names[i].selector: manifest.tests[i].dartName,
+      };
+    } catch (err) {
+      _logger.detail('Could not read the test manifest: $err');
+      return const {};
+    }
+  }
+
+  /// Renames [source] to [target], copying when they're on different volumes.
+  void _moveFile(File source, File target) {
+    try {
+      source.renameSync(target.path);
+    } on FileSystemException {
+      source.copySync(target.path);
+    }
+  }
+
+  /// Whether [file] has the [magic] bytes at [offset].
+  bool _hasMagic(File file, List<int> magic, {int offset = 0}) {
     final raf = file.openSync();
     try {
-      final header = raf.readSync(_pngMagic.length);
-      if (header.length < _pngMagic.length) {
+      raf.setPositionSync(offset);
+      final header = raf.readSync(magic.length);
+      if (header.length < magic.length) {
         return false;
       }
-      for (var i = 0; i < _pngMagic.length; i++) {
-        if (header[i] != _pngMagic[i]) {
+      for (var i = 0; i < magic.length; i++) {
+        if (header[i] != magic[i]) {
           return false;
         }
       }

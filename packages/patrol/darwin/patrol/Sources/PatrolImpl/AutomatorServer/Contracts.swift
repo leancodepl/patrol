@@ -220,6 +220,12 @@ public struct RunDartTestResponse: Codable {
   public var nextPhaseLaunchUrl: String?
 }
 
+public struct CollectCoverageResponse: Codable {
+  public var processId: String
+  public var dartLcov: String?
+  public var jacocoExecutionData: String?
+}
+
 public struct ConfigureRequest: Codable {
   public var findTimeoutMillis: Int
   public var androidDontSuppressAccessibilityServices: Bool?

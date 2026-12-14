@@ -235,6 +235,19 @@ class Contracts {
     }
   }
 
+  data class CollectCoverageResponse (
+    val processId: String,
+    val dartLcov: String? = null,
+    val jacocoExecutionData: String? = null
+  ){
+    fun hasDartLcov(): Boolean {
+      return dartLcov != null
+    }
+    fun hasJacocoExecutionData(): Boolean {
+      return jacocoExecutionData != null
+    }
+  }
+
   data class ConfigureRequest (
     val findTimeoutMillis: Long,
     val androidDontSuppressAccessibilityServices: Boolean? = null
