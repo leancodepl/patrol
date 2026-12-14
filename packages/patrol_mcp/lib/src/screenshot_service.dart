@@ -76,7 +76,7 @@ abstract final class ScreenshotService {
         content: [ImageContent(data: base64Data, mimeType: 'image/png')],
       );
     } catch (err) {
-      // Catches both Exception and Error (err.g. ArgumentError from
+      // Catches both Exception and Error (e.g. ArgumentError from
       // unsupported platform).
       return CallToolResult(
         content: [TextContent(text: 'Failed to capture screenshot: $err')],
