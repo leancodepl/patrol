@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#PRNUM)
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
   skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
