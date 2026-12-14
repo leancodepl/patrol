@@ -1,7 +1,23 @@
 ## Unreleased
 
+- Device-farm coverage (`coverage=true`, `PATROL_FARM_COVERAGE`) now works with the self-instrumenting
+  Android `:patrolTest` layout, phased tests included: the runner asks the app for its JaCoCo and
+  Dart coverage after every test and before every app kill. Needs a `patrol_cli` release that
+  registers `PatrolPlugin` in the app under test. (#3476)
+- Device-farm coverage: the Dart LCOV embedded in the JaCoCo `.ec` file is now gzipped. On a large
+  app's coverage that takes the LCOV of one test from 1.64 MB to 0.29 MB. Reading such a file needs
+  a `patrol_cli` release with gzip support in `patrol coverage pull`. (#3476)
+- Device-farm coverage dart-defines are renamed to `PATROL_FARM_COVERAGE`,
+  `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE`, since they work on every
+  farm. The `PATROL_BS_COVERAGE*` names still work. Coverage log lines now start with
+  `DeviceFarmCoverage:`. (#3476)
 - List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
   web. (#3500)
+- Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
+  when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
+  skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
+  `setUpAll` that throws is reported as failed. (#3460)
+- Agent skills: `patrol-write-test` now covers what a new session resets. (#3472)
 
 ## 5.0.0-dev.2
 

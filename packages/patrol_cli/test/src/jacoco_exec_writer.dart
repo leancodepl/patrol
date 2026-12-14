@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 /// Mirrors the subset of JaCoCo's binary writer that the splitter reads, so the
@@ -55,6 +56,24 @@ class JacocoExecWriter {
     final b64 = base64.encode(utf8.encode(lcov));
     final runPrefix = runId == null ? '' : '$runId:';
     sessionInfo('PATROL_DART_COV:$runPrefix$seq:$total:$b64');
+  }
+
+  /// Writes [lcov] the way Patrol 5 does: gzipped, then split into chunks of
+  /// [chunkSize] bytes.
+  void gzippedDartRun(String lcov, {String? runId, int chunkSize = 48000}) {
+    final payload = gzip.encode(utf8.encode(lcov));
+    final total = (payload.length + chunkSize - 1) ~/ chunkSize;
+    final runPrefix = runId == null ? '' : '$runId:';
+    for (var i = 0; i < total; i++) {
+      final end = (i + 1) * chunkSize;
+      final chunk = payload.sublist(
+        i * chunkSize,
+        end > payload.length ? payload.length : end,
+      );
+      sessionInfo(
+        'PATROL_DART_COV:$runPrefix${i + 1}:$total:${base64.encode(chunk)}',
+      );
+    }
   }
 
   void executionData(int classId, String name, int probeCount) {

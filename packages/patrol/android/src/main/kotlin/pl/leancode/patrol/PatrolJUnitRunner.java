@@ -51,8 +51,8 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     private Map<String, Boolean> dartTestCaseSkipMap = new HashMap<>();
     private String coverageFilePath;
     private boolean coverageEnabled;
-    // clearPackageData mode: each test's coverage is appended by the shell user.
-    private boolean shellAppendCoverage;
+    // Holds the shell-append mode (clearPackageData) and the :patrolTest collection.
+    private AppCoverageCollector appCoverage;
     private boolean generatedSetUpDone = false;
 
     /** Simple name of the class written by build-time test discovery (`patrol build android --emit-test-manifest`). */
@@ -77,27 +77,27 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         coverageFilePath = arguments.getString("coverageFile");
         coverageEnabled = "true".equalsIgnoreCase(arguments.getString("coverage"));
         if (coverageEnabled) {
-            if (isSelfInstrumenting()) {
-                throw new IllegalStateException(
-                        "Dart/JaCoCo coverage (coverage=true / PATROL_BS_COVERAGE) "
-                                + "requires the in-app androidTest layout. The "
-                                + "self-instrumenting :patrolTest runner runs outside "
-                                + "the app process, so PATROL_COVERAGE_DIR cannot reach Dart."
-                );
-            }
             Logger.INSTANCE.i(
-                "BS coverage: taking over JaCoCo dump → " + coverageFilePath
+                "DeviceFarmCoverage: taking over JaCoCo dump → " + coverageFilePath
             );
             arguments.putString("coverage", "false");
-            BrowserStackCoverage.INSTANCE.exportDartCoverageDir(getTargetContext());
+            appCoverage = new AppCoverageCollector(
+                new AndroidCoverageDevice(this), canShellAppendCoverage(), this::resolveCoverageFile);
+            if (isSelfInstrumenting()) {
+                // The app is another process: its coverage is asked for over
+                // the app service instead (see collectAppCoverage).
+                Logger.INSTANCE.i("DeviceFarmCoverage: collecting from the app process after each phase");
+            } else {
+                DeviceFarmCoverage.INSTANCE.exportDartCoverageDir(getTargetContext());
+            }
             // Best-effort: the orchestrator forwards its own args to us, but a
             // farm may strip this one. `patrol coverage pull` checks too.
             if ("true".equalsIgnoreCase(arguments.getString("clearPackageData"))) {
                 if (canShellAppendCoverage()) {
-                    switchToShellAppend("clearPackageData=true, appending each test via shell");
+                    appCoverage.switchToShellAppend("clearPackageData=true, appending each test via shell");
                 } else {
                     Logger.INSTANCE.e(
-                        "BS coverage: clearPackageData=true needs Android 12+ (API 31) "
+                        "DeviceFarmCoverage: clearPackageData=true needs Android 12+ (API 31) "
                             + "and a shared-storage coverageFile — pm clear revokes this "
                             + "app's access to the coverage file, so only the first test "
                             + "will be reported."
@@ -159,7 +159,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     }
 
     /**
-     * BrowserStack's `coverageFile` (shared storage) when given — that's the
+     * The farm's `coverageFile` (shared storage) when given — that's the
      * only place its coverage API picks the file up from. With
      * `clearPackageData:true` the app can't write there after the first test
      * (EACCES), so that mode goes through {@link #appendCoverageViaShell}.
@@ -170,7 +170,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         }
         // getFilesDir() is available on all supported API levels (unlike
         // getDataDir(), API 24+) and matches the <filesDir>/patrol_coverage
-        // location the Dart side and BrowserStackCoverage use.
+        // location the Dart side and DeviceFarmCoverage use.
         return new File(getTargetContext().getFilesDir(), "coverage.ec");
     }
 
@@ -197,7 +197,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 .getMethod("getExecutionData", boolean.class)
                 .invoke(agent, false);
 
-            if (shellAppendCoverage) {
+            if (appCoverage.getShellAppend()) {
                 appendCoverageViaShell(covFile, data, agent);
                 return;
             }
@@ -211,7 +211,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             // file next to the destination, then swap it in with a single
             // rename. Writing straight into covFile leaves it holding JaCoCo
             // and zero Dart blocks for the entire duration of the append; a
-            // process killed in that window - e.g. by the BrowserStack session
+            // process killed in that window - e.g. by a farm's session
             // timeout - hands the farm a Dart-less .ec, losing every earlier
             // test's Dart coverage.
             File staging = new File(covFile.getAbsolutePath() + ".patrol-staging");
@@ -220,45 +220,49 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 fos.flush();
                 fos.getFD().sync();
             }
-            Logger.INSTANCE.i("BS coverage: staged " + data.length + " JaCoCo bytes in " + staging.getAbsolutePath());
+            Logger.INSTANCE.i("DeviceFarmCoverage: staged " + data.length + " JaCoCo bytes in " + staging.getAbsolutePath());
 
-            BrowserStackCoverage.INSTANCE.appendDartCoverage(getTargetContext(), staging, null);
+            DeviceFarmCoverage.INSTANCE.appendDartCoverage(getTargetContext(), staging, null);
 
             if (!staging.renameTo(covFile)) {
                 // A same-directory rename is atomic on the filesystems Android
                 // uses here. If it is refused anyway, fall back to a copy so
                 // the run still produces coverage.
-                Logger.INSTANCE.e("BS coverage: rename to " + covFile.getAbsolutePath() + " failed, copying instead", null);
+                Logger.INSTANCE.e("DeviceFarmCoverage: rename to " + covFile.getAbsolutePath() + " failed, copying instead", null);
                 copyFile(staging, covFile);
                 staging.delete();
             }
-            Logger.INSTANCE.i("BS coverage: merged file now " + covFile.length() + " bytes");
+            Logger.INSTANCE.i("DeviceFarmCoverage: merged file now " + covFile.length() + " bytes");
         } catch (ClassNotFoundException e) {
             // coverage=true was requested but the JaCoCo runtime is missing: the
             // app under test wasn't instrumented. Warn loudly — a silent skip
             // means no coverage leaves the device and the misconfig is invisible.
             Logger.INSTANCE.e(
-                "BS coverage: JaCoCo runtime absent, no coverage collected. "
+                "DeviceFarmCoverage: JaCoCo runtime absent, no coverage collected. "
                     + "Set `enableAndroidTestCoverage true` (AGP 8+) or "
                     + "`testCoverageEnabled true` (AGP 7) on the app's debug "
                     + "build type.",
                 e
             );
         } catch (Throwable t) {
-            Logger.INSTANCE.e("BS coverage: writeMergedCoverage failed " + t.getMessage(), t);
+            Logger.INSTANCE.e("DeviceFarmCoverage: writeMergedCoverage failed " + t.getMessage(), t);
         }
+    }
+
+    /**
+     * :patrolTest layout: asks the app process for its coverage and appends it
+     * as one run. Never throws, so coverage can't change a test's result.
+     */
+    private void collectAppCoverage() {
+        if (!coverageEnabled) return;
+        appCoverage.collect(() -> patrolAppServiceClient.collectCoverage());
     }
 
     /** The shell user can write a shared-storage coverageFile, not app-internal storage. */
     private boolean canShellAppendCoverage() {
         return coverageFilePath != null && !coverageFilePath.isEmpty()
             && !coverageFilePath.startsWith("/data/")
-            && BrowserStackCoverage.INSTANCE.canAppendViaShell();
-    }
-
-    private void switchToShellAppend(String reason) {
-        shellAppendCoverage = true;
-        Logger.INSTANCE.i("BS coverage: " + reason);
+            && DeviceFarmCoverage.INSTANCE.canAppendViaShell();
     }
 
     /**
@@ -273,8 +277,8 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         try (FileOutputStream fos = new FileOutputStream(staging, /* append= */ false)) {
             fos.write(data);
         }
-        BrowserStackCoverage.INSTANCE.appendDartCoverage(
-            getTargetContext(), staging, BrowserStackCoverage.INSTANCE.newRunId());
+        DeviceFarmCoverage.INSTANCE.appendDartCoverage(
+            getTargetContext(), staging, DeviceFarmCoverage.INSTANCE.newRunId());
         byte[] bytes = new byte[(int) staging.length()];
         try (FileInputStream in = new FileInputStream(staging)) {
             int off = 0;
@@ -284,11 +288,11 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 off += read;
             }
         }
-        BrowserStackCoverage.INSTANCE.appendViaShell(this, covFile.getAbsolutePath(), bytes);
+        DeviceFarmCoverage.INSTANCE.appendViaShell(this, covFile.getAbsolutePath(), bytes);
         staging.delete();
         // Hand over only new probes and LCOV on the next append in this process.
         agent.getClass().getMethod("reset").invoke(agent);
-        BrowserStackCoverage.INSTANCE.clearDartCoverage(getTargetContext());
+        DeviceFarmCoverage.INSTANCE.clearDartCoverage(getTargetContext());
     }
 
     private static void copyFile(File from, File to) throws IOException {
@@ -730,6 +734,8 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                     );
                 }
 
+                // Collect before forceStopApp below, which ends the app's coverage.
+                collectAppCoverage();
                 closePatrolAppServiceClient();
                 PatrolServer.Companion.getAppReady().close();
                 forceStopApp(targetAppId);
@@ -740,10 +746,14 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 response = patrolAppServiceClient.runDartTest(name, nextPhaseIndex);
             }
 
-            // Dump coverage NOW — Dart side has written its per-test LCOV in
-            // tearDown(), and the instrumentation process is alive. Doing this
-            // here instead of in finish() avoids racing the process teardown.
-            writeMergedCoverage();
+            // Dump coverage NOW, while the instrumentation process is alive (not
+            // in finish(), which races the teardown). In-app the Dart side wrote
+            // its LCOV in tearDown(); with :patrolTest the runner asks the app.
+            if (isSelfInstrumenting()) {
+                collectAppCoverage();
+            } else {
+                writeMergedCoverage();
+            }
             if (response.getResult() == Contracts.RunDartTestResponseResult.failure) {
                 throw new AssertionError("Dart test failed: " + name + "\n" + response.getDetails());
             }

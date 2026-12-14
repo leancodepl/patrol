@@ -7,6 +7,6 @@
     "allure",
     "browserstack",
     "saucelabs",
-    "lambdatest"
+    "testmu-ai"
   ]
 }

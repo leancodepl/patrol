@@ -6,12 +6,12 @@ import 'package:file/file.dart';
 import 'package:http/http.dart' as http;
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/coverage/bs_build_check.dart';
-import 'package:patrol_cli/src/coverage/bs_coverage_splitter.dart';
+import 'package:patrol_cli/src/coverage/coverage_splitter.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 
 /// Splits the JaCoCo `.ec` coverage of a patrol Android run into the standard
 /// JaCoCo blocks and the Dart blocks appended by patrol's
-/// `BrowserStackCoverage` runtime, and writes two outputs:
+/// `DeviceFarmCoverage` runtime, and writes two outputs:
 ///
 ///   * `<output>/jacoco.exec` — a valid JaCoCo binary file with only the
 ///     standard `SessionInfo` + `ExecutionData` blocks. Viewable in Android
@@ -230,7 +230,7 @@ class CoveragePullCommand extends PatrolCommand {
     var dartRuns = 0;
 
     for (final source in sources) {
-      final BsCoverageSplitResult split;
+      final CoverageSplitResult split;
       try {
         split = splitJacocoExec(source.bytes);
       } on FormatException catch (e) {
@@ -239,7 +239,7 @@ class CoveragePullCommand extends PatrolCommand {
       }
       if (source.clearPackageData &&
           split.dartChunks > 0 &&
-          split.taggedDartRuns == 0) {
+          split.shellAppendedDartRuns == 0) {
         _logger.err(
           '${source.label}: ran with clearPackageData:true but holds no '
           "per-test Dart coverage runs, so only the first test's coverage was "
@@ -264,7 +264,7 @@ class CoveragePullCommand extends PatrolCommand {
     if (dartChunks == 0) {
       _logger.warn(
         'No Dart coverage found. Was the app built with '
-        '--dart-define=PATROL_BS_COVERAGE=true, and the instrumentation run '
+        '--dart-define=PATROL_FARM_COVERAGE=true, and the instrumentation run '
         'with coverage=true?',
       );
     }

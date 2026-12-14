@@ -312,6 +312,27 @@ class RunDartTestResponse with Equatable {
 }
 
 @JsonSerializable()
+class CollectCoverageResponse with Equatable {
+  const CollectCoverageResponse({
+    required this.processId,
+    this.dartLcov,
+    this.jacocoExecutionData,
+  });
+
+  factory CollectCoverageResponse.fromJson(Map<String, dynamic> json) =>
+      _$CollectCoverageResponseFromJson(json);
+
+  final String processId;
+  final String? dartLcov;
+  final String? jacocoExecutionData;
+
+  Map<String, dynamic> toJson() => _$CollectCoverageResponseToJson(this);
+
+  @override
+  List<Object?> get props => [processId, dartLcov, jacocoExecutionData];
+}
+
+@JsonSerializable()
 class ConfigureRequest with Equatable {
   const ConfigureRequest({
     required this.findTimeoutMillis,

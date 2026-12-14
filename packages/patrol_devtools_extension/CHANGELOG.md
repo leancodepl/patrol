@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Regenerate API contracts (adds `CollectCoverageResponse`). (#3476)
 - Point a code comment at `NativeView`'s new location in `patrol`. (#3417)
 - Regenerate API contracts for phased tests: `RunDartTestRequest.phaseIndex`,
   `RunDartTestResponseResult.continuation`, and `RunDartTestResponse.nextPhaseIndex` /

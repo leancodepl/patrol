@@ -1,10 +1,11 @@
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:typed_data';
 
-/// Result of splitting a BrowserStack Espresso JaCoCo `.ec` file into its
+/// Result of splitting a device-farm JaCoCo `.ec` file into its
 /// standard JaCoCo blocks and the Dart coverage chunks patrol appended.
-class BsCoverageSplitResult {
-  BsCoverageSplitResult({
+class CoverageSplitResult {
+  CoverageSplitResult({
     required this.jacocoBytes,
     required this.dartLcov,
     required this.jacocoSessions,
@@ -12,6 +13,7 @@ class BsCoverageSplitResult {
     required this.dartChunks,
     required this.dartRuns,
     required this.taggedDartRuns,
+    required this.directDartRuns,
   });
 
   /// A valid JaCoCo binary file containing only the standard `SessionInfo` +
@@ -34,11 +36,21 @@ class BsCoverageSplitResult {
   /// `clearPackageData:true`, else usually one).
   final int dartRuns;
 
-  /// How many of [dartRuns] carry a run id. Only shell-appended runs do, so
-  /// zero under `clearPackageData:true` means only the first test's coverage
-  /// made it into the file.
+  /// How many of [dartRuns] carry a run id: shell-appended runs and the
+  /// `:patrolTest` runner's direct runs.
   final int taggedDartRuns;
+
+  /// How many of [taggedDartRuns] the runner wrote directly (`d` id prefix).
+  final int directDartRuns;
+
+  /// Runs that survive `clearPackageData:true`, which only shell appends do.
+  /// Zero there means only the first test's coverage made it into the file.
+  int get shellAppendedDartRuns => taggedDartRuns - directDartRuns;
 }
+
+/// Run id prefix of runs the `:patrolTest` runner writes directly. Must match
+/// `DIRECT_RUN_ID_PREFIX` in the Android runner's `DeviceFarmCoverage.kt`.
+const directRunIdPrefix = 'd';
 
 /// JaCoCo .exec splitter. Reads the binary block stream and partitions it into
 /// "standard" blocks (kept verbatim) and patrol-appended Dart chunks (decoded
@@ -47,7 +59,7 @@ class BsCoverageSplitResult {
 ///
 /// Throws a [FormatException] on a malformed stream or a truncated/partial set
 /// of Dart chunks, rather than silently writing an incomplete LCOV.
-BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
+CoverageSplitResult splitJacocoExec(Uint8List bytes) {
   final reader = _CompactReader(bytes);
   final out = BytesBuilder();
   // Keyed by run id: under clearPackageData every test appends its own run.
@@ -97,7 +109,7 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
           final runId = parts.length == 4 ? parts.removeAt(0) : '';
           final seq = int.parse(parts[0]);
           final total = int.parse(parts[1]);
-          final decoded = utf8.decode(base64.decode(parts[2]));
+          final decoded = base64.decode(parts[2]);
           final run = runs.putIfAbsent(runId, _DartRun.new);
           if (run.chunks.containsKey(seq)) {
             throw FormatException(
@@ -151,12 +163,14 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
       );
     }
     final orderedSeqs = run.chunks.keys.toList()..sort();
+    final payload = BytesBuilder(copy: false);
     for (final s in orderedSeqs) {
-      lcov.write(run.chunks[s]);
+      payload.add(run.chunks[s]!);
     }
+    lcov.write(_decodeLcov(payload.takeBytes(), runId));
   }
 
-  return BsCoverageSplitResult(
+  return CoverageSplitResult(
     jacocoBytes: out.toBytes(),
     dartLcov: lcov.toString(),
     jacocoSessions: sessions,
@@ -164,12 +178,49 @@ BsCoverageSplitResult splitJacocoExec(Uint8List bytes) {
     dartChunks: totalDartChunks,
     dartRuns: runs.length,
     taggedDartRuns: runs.keys.where((runId) => runId.isNotEmpty).length,
+    directDartRuns: runs.keys
+        .where((runId) => runId.startsWith(directRunIdPrefix))
+        .length,
   );
 }
 
 class _DartRun {
-  final chunks = <int, String>{};
+  final chunks = <int, Uint8List>{};
   final totals = <int>{};
+}
+
+/// Decodes one run's reassembled payload. Patrol 5 gzips the LCOV on the
+/// device; older builds wrote it as plain text, which never starts with the
+/// gzip magic bytes.
+String _decodeLcov(Uint8List payload, String runId) {
+  final gzipped =
+      payload.length >= 2 && payload[0] == 0x1f && payload[1] == 0x8b;
+  if (!gzipped) {
+    return utf8.decode(payload);
+  }
+  final List<int> inflated;
+  try {
+    inflated = gzip.decode(payload);
+  } on FormatException catch (e) {
+    throw FormatException(
+      'corrupt gzipped Dart coverage${_runLabel(runId)}: ${e.message}',
+    );
+  }
+  // dart:io returns whatever it could inflate from a cut-off stream, so check
+  // the size recorded in the last 4 bytes of the gzip trailer.
+  final recorded = payload.length < 18
+      ? -1
+      : ByteData.sublistView(
+          payload,
+          payload.length - 4,
+        ).getUint32(0, Endian.little);
+  if (inflated.length & 0xFFFFFFFF != recorded) {
+    throw FormatException(
+      'corrupt gzipped Dart coverage${_runLabel(runId)}: inflated to '
+      '${inflated.length} byte(s), the stream records $recorded',
+    );
+  }
+  return utf8.decode(inflated);
 }
 
 String _runLabel(String runId) => runId.isEmpty ? '' : ' in run $runId';
@@ -249,15 +300,30 @@ class _CompactReader {
 
   bool get hasMore => offset < _bytes.length;
 
-  int readUint8() => _bytes[offset++];
+  // A file cut off while it was written ends inside a block.
+  void _need(int count) {
+    if (offset + count > _bytes.length) {
+      throw FormatException(
+        'the file ends inside a block at offset $offset '
+        '(cut off while it was written?)',
+      );
+    }
+  }
+
+  int readUint8() {
+    _need(1);
+    return _bytes[offset++];
+  }
 
   int readUint16() {
+    _need(2);
     final v = _data.getUint16(offset);
     offset += 2;
     return v;
   }
 
   int readInt64() {
+    _need(8);
     final v = _data.getInt64(offset);
     offset += 8;
     return v;
@@ -265,6 +331,7 @@ class _CompactReader {
 
   String readUtf() {
     final len = readUint16();
+    _need(len);
     // Modified UTF-8: for our payloads (ASCII base64 + ASCII prefix) it's
     // byte-equivalent to standard UTF-8. Decode permissively.
     final bytes = _bytes.sublist(offset, offset + len);
@@ -277,6 +344,7 @@ class _CompactReader {
   void readBooleanArray() {
     final n = _readVarInt();
     final byteCount = (n + 7) >> 3;
+    _need(byteCount);
     offset += byteCount;
   }
 
