@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/base/logger.dart' as logger;
+import 'package:patrol_cli/src/base/terminal.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
@@ -35,6 +36,8 @@ class MockProgress extends Mock implements logger.Progress {}
 class MockTask extends Mock implements logger.ProgressTask {}
 
 class MockLogger extends Mock implements logger.Logger {}
+
+class MockTerminal extends Mock implements Terminal {}
 
 class MockDeviceFinder extends Mock implements DeviceFinder {}
 
