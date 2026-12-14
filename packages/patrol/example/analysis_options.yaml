@@ -6,3 +6,6 @@ plugins:
 analyzer:
   exclude:
     - build/**
+    - android/**
+    - ios/**
+    - macos/**

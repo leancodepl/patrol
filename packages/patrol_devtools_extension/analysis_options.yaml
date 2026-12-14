@@ -6,3 +6,5 @@ plugins:
 analyzer:
   exclude:
     - lib/**/*.g.dart
+    - build/**
+    - web/**
