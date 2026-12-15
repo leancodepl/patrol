@@ -1,4 +1,6 @@
 import 'package:e2e_app/keys.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 class ScrollingScreen extends StatefulWidget {
@@ -45,9 +47,9 @@ class _ScrollingScreenState extends State<ScrollingScreen> {
                   'Some text that appeared after refresh',
                   textAlign: TextAlign.center,
                 ),
-              SizedBox(height: MediaQuery.of(context).size.height),
+              SizedBox(height: MediaQuery.sizeOf(context).height),
               const Text('Some text in the middle'),
-              SizedBox(height: MediaQuery.of(context).size.height),
+              SizedBox(height: MediaQuery.sizeOf(context).height),
               const Text(
                 'Some text at the bottom',
                 key: K.bottomText,

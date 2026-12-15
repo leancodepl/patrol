@@ -7,10 +7,10 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:patrol_cli/patrol_cli.dart';
 
-import 'device_lister.dart';
-import 'device_selection.dart';
-import 'flutter_command_resolver.dart';
-import 'log_streaming.dart';
+import 'package:patrol_mcp/src/device_lister.dart';
+import 'package:patrol_mcp/src/device_selection.dart';
+import 'package:patrol_mcp/src/flutter_command_resolver.dart';
+import 'package:patrol_mcp/src/log_streaming.dart';
 
 /// An [io.Stdout] wrapper that forwards writes to [_inner] (e.g. stderr) and
 /// also captures complete lines, invoking [_onLine] for each one.
@@ -314,8 +314,8 @@ final class PatrolSession {
         attached = await listAttachedDevices(
           flutterCommand: flutterCommand ?? const FlutterCommand('flutter'),
         );
-      } catch (e) {
-        return 'Failed to detect attached devices: $e';
+      } catch (err) {
+        return 'Failed to detect attached devices: $err';
       }
       final selected = autoSelectDevice(attached);
       if (selected == null) {
@@ -429,28 +429,29 @@ final class PatrolSession {
       // cleanup). _start awaits it (via _runFuture) before a new session may
       // start, so the old session can't dispose shared state or delete the
       // new session's freshly generated entrypoint from under it.
-      final sessionDone = Future.any([runFuture, exitCompleter.future])
-          .then((_) async {
-            // Session ended (e.g. user sent quit). If tests haven't already
-            // been marked as done by callbacks, mark idle.
-            if (_testState == TestState.running) {
-              _testState = TestState.idle;
-            }
-            _completeFinish();
-            await _cleanup();
-            // On quit, exitCompleter settles this chain while run() is still
-            // in its finally block - wait for that too.
-            await runFuture;
-          })
-          .catchError((Object err, StackTrace st) async {
-            logger.warning('Develop session error: $err\n$st');
-            _pushOutput('ERROR: $err');
-            if (_testState == TestState.running) {
-              _testState = TestState.finishedFailed;
-            }
-            _completeFinish();
-            await _cleanup();
-          });
+      final sessionDone = () async {
+        try {
+          await Future.any([runFuture, exitCompleter.future]);
+          // Session ended (e.g. user sent quit). If tests haven't already
+          // been marked as done by callbacks, mark idle.
+          if (_testState == TestState.running) {
+            _testState = TestState.idle;
+          }
+          _completeFinish();
+          await _cleanup();
+          // On quit, exitCompleter settles this chain while run() is still
+          // in its finally block - wait for that too.
+          await runFuture;
+        } on Object catch (err, st) {
+          logger.warning('Develop session error: $err\n$st');
+          _pushOutput('ERROR: $err');
+          if (_testState == TestState.running) {
+            _testState = TestState.finishedFailed;
+          }
+          _completeFinish();
+          await _cleanup();
+        }
+      }();
       _runFuture = sessionDone;
       unawaited(sessionDone);
     });
@@ -492,8 +493,8 @@ final class PatrolSession {
       if (scope != null && !scope.disposed) {
         await scope.dispose();
       }
-    } catch (e) {
-      logger.fine('Error disposing scope: $e');
+    } catch (err) {
+      logger.fine('Error disposing scope: $err');
     }
     await stdinController?.close();
     logger.fine('Develop session ended');
@@ -585,9 +586,9 @@ final class PatrolSession {
 
       try {
         controller.add('R'.codeUnits);
-      } catch (e) {
-        logger.warning('Failed to send hot restart: $e');
-        throw StateError('Failed to send hot restart to patrol session: $e');
+      } catch (err) {
+        logger.warning('Failed to send hot restart: $err');
+        throw StateError('Failed to send hot restart to patrol session: $err');
       }
 
       _outputs.clear();
@@ -686,7 +687,7 @@ final class PatrolSession {
         devicePlatform: status.devicePlatform,
       );
     }
-    return _waitForFinish(timeout: timeout);
+    return await _waitForFinish(timeout: timeout);
   }
 
   /// Automatically start log streaming and optionally launch terminal
@@ -713,9 +714,9 @@ final class PatrolSession {
           '(automatic terminal launch is only available on macOS)',
         );
       }
-    } catch (e) {
+    } catch (err) {
       // Don't fail the entire operation if log streaming fails
-      logger.warning('Failed to start log streaming or terminal: $e');
+      logger.warning('Failed to start log streaming or terminal: $err');
     }
   }
 }

@@ -11,7 +11,7 @@ class TopBar extends StatelessWidget {
       color: PTColors.backgroundGrey,
       child: Column(
         children: [
-          SizedBox(height: MediaQuery.of(context).viewPadding.top),
+          SizedBox(height: MediaQuery.viewPaddingOf(context).top),
           const SizedBox(
             height: 56,
             child: Padding(

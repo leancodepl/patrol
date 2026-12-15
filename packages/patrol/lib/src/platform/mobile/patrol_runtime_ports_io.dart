@@ -8,9 +8,7 @@ import 'package:flutter/services.dart';
 /// On iOS/macOS, XCTest sets ports in `XCUIApplication.launchEnvironment`.
 /// Flutter does not expose that to Dart [Platform.environment], so ports are
 /// read from native `ProcessInfo` over a method channel.
-class PatrolRuntimePorts {
-  PatrolRuntimePorts._();
-
+abstract final class PatrolRuntimePorts {
   static const _channel = MethodChannel('pl.leancode.patrol/main');
   static const _methodGetRuntimePorts = 'getRuntimePorts';
 

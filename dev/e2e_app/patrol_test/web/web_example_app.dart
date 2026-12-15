@@ -3,6 +3,8 @@ import 'dart:ui_web' as ui_web;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:file_saver/file_saver.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:web/web.dart' as web;
@@ -265,6 +267,8 @@ class _Page1 extends StatelessWidget {
       appBar: AppBar(title: const Text('Page 1')),
       body: Padding(
         padding: const EdgeInsets.all(16),
+        // Same layout as the other pages, which have more children.
+        // ignore: leancode_lint/avoid_single_child_in_multi_child_widgets
         child: Column(
           spacing: 20,
           crossAxisAlignment: CrossAxisAlignment.stretch,

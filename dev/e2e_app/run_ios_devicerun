@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Runs the built iOS tests on a Developer Device Platform (Device Run) iPhone.
+# Needs gcloud with the alpha component. `patrol build ios --release` must be
+# called before this script.
+#
+# This script requires following environment variables to be set:
+# * IOS_DEVICE_ID (for example: "iphone16pro-18-3",
+#   see `gcloud alpha device-run devices list`)
+# * IOS_DEVICE_LOCALE (optional, language-region, for example: "pl-PL")
+# * IOS_VIDEOS_DIR (optional, defaults to "ios_videos"): where videos of
+#   failed tests are downloaded
+#
+# Extra arguments are passed to gcloud (for example: --project, --labels).
+# Exits with 1 unless the session passes (gcloud itself exits with 0 on failed tests).
+
+PRODUCTS_DIR="build/ios_integ/Build/Products"
+
+if [ ! -d "$PRODUCTS_DIR/Release-iphoneos" ]; then
+    echo "Missing $PRODUCTS_DIR/Release-iphoneos. Run 'patrol build ios --release' first." >&2
+    exit 1
+fi
+
+(
+    cd "$PRODUCTS_DIR"
+    rm -f ios_tests.zip
+    zip -qr ios_tests.zip Release-iphoneos *.xctestrun
+)
+
+locale_args=()
+if [ -n "${IOS_DEVICE_LOCALE:-}" ]; then
+    locale_args=(--locale="$IOS_DEVICE_LOCALE")
+fi
+
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+gcloud alpha device-run sessions submit xctest \
+	--device="$IOS_DEVICE_ID" \
+	--test="$PRODUCTS_DIR/ios_tests.zip" \
+	--xctest-timeout=30m \
+	--video=on-failure \
+	${locale_args[@]+"${locale_args[@]}"} \
+	"$@" 2>&1 | tee "$log"
+
+if grep -q 'finished with result \[PASSED\]' "$log"; then
+    exit 0
+fi
+
+echo "The session didn't pass." >&2
+
+# DDP records a video per failed test case (there is no .xcresult, so no
+# Patrol screenshots). Download them, named <class>__<method>.mp4.
+# Best-effort: never changes the exit code.
+VIDEOS_DIR="${IOS_VIDEOS_DIR:-ios_videos}"
+session_url="$(grep -o 'https://console.cloud.google.com/storage/browser/[^] ]*' "$log" | head -1 || true)"
+if [ -n "$session_url" ]; then
+    session_gs="gs://${session_url#https://console.cloud.google.com/storage/browser/}"
+    pull_dir="$(mktemp -d)"
+    if gcloud storage cp -r "${session_gs%/}/job-000/execution-000/testcases" "$pull_dir" >/dev/null 2>&1; then
+        rm -rf "$VIDEOS_DIR"
+        mkdir -p "$VIDEOS_DIR"
+        # testcases/<class>/<method>/video.mp4
+        while IFS= read -r video; do
+            method_dir="$(dirname "$video")"
+            name="$(basename "$(dirname "$method_dir")")__$(basename "$method_dir")"
+            cp "$video" "$VIDEOS_DIR/$name.mp4"
+        done < <(find "$pull_dir" -name video.mp4)
+        echo "Videos of failed tests saved to $VIDEOS_DIR:"
+        ls -1 "$VIDEOS_DIR"
+    else
+        echo "No videos of failed tests in ${session_gs%/}." >&2
+    fi
+    rm -rf "$pull_dir"
+fi
+
+exit 1
