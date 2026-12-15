@@ -346,6 +346,11 @@ the Inbox before 5.0.0 is released.
 - #3282, `patrol`: `ObjCRunDartTestResponse` has `result` (`success`, `failure`, `skipped` or
   `continuation`) instead of `passed` and `skipped`. A `RunnerUITests.m` that copies a runner
   macro's body instead of expanding the macro has to read `result`.
+- #3483, `patrol`: in `patrol develop` and `patrol mcp`, `patrolTearDown` now runs after the last
+  test passes, before Patrol waits for the next hot restart, so the app stays in the state the
+  teardown leaves. `addTearDown` and `tearDown` never run for that last test, also not when the
+  session quits: flutter_test runs them only after the test body returns, and the last body waits
+  until the session ends. Put cleanup the last test needs in `patrolTearDown`.
 - #3382, `patrol_cli`: `patrol develop` no longer accepts `--tags`, which it never applied. Remove
   `--tags` from `patrol develop` commands and scripts; `patrol test` keeps it.
 - #3040, `patrol_cli`: `patrol develop` on web requires Flutter 3.47.0 or newer, since hot restart

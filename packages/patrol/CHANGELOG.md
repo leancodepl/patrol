@@ -1,3 +1,8 @@
+## Unreleased
+
+- Fix `patrolTearDown()` not running after the last test passes in `patrol develop`. It
+  now runs before Patrol waits for the next hot restart. (#3483)
+
 ## 5.0.0-dev.3
 
 - Device-farm coverage works with the `:patrolTest` layout, `phases()` included. The Dart coverage
