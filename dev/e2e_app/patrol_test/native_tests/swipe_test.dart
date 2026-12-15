@@ -15,18 +15,14 @@ void main() {
     throw UnsupportedError('Unsupported platform');
   }
 
-  patrol(
-    'scrolls the Settings app',
-    ($) async {
-      await createApp($);
+  patrol('scrolls the Settings app', ($) async {
+    await createApp($);
 
-      await $.native.openApp(appId: appId);
-      await $.native.swipe(
-        from: Offset(0.5, 0.8),
-        to: Offset(0.5, 0.2),
-        appId: appId,
-      );
-    },
-    tags: ['ios', 'simulator', 'emulator', 'physical_device', 'android'],
-  );
+    await $.native.openApp(appId: appId);
+    await $.native.swipe(
+      from: Offset(0.5, 0.8),
+      to: Offset(0.5, 0.2),
+      appId: appId,
+    );
+  }, tags: ['ios', 'simulator', 'emulator', 'physical_device', 'android']);
 }

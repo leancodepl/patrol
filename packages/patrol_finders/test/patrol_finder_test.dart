@@ -1,5 +1,7 @@
-// It's just a test. We can ignore this rule here.
-// ignore_for_file: avoid_single_child_in_multi_child_widgets
+// It's just a test. We can ignore these rules here.
+// ignore_for_file: leancode_lint/avoid_single_child_in_multi_child_widgets, leancode_lint/never_discard_build_context
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol_finders/src/custom_finders/custom_finders.dart';

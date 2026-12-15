@@ -143,11 +143,6 @@ for dep in $direct; do
 done
 echo "Resolved ${resolved#, }"
 
-# custom_lint runs as a legacy analyzer plugin, which crashes the analysis
-# server without the workspace overrides. Its rules are checked by the jobs
-# that run `melos bootstrap`.
-perl -0pi -e 's/\n  plugins:\n(?:    - .*\n)+/\n/' analysis_options.yaml
-
 dirs="lib"
 if [ -d bin ]; then dirs="$dirs bin"; fi
 if ! dart analyze $dirs; then

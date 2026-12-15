@@ -185,7 +185,7 @@ class FlutterTool {
       observationUrlCompleter: urlCompleter,
     );
 
-    return urlCompleter.future;
+    return await urlCompleter.future;
   }
 
   /// Attaches to the running app. Returns a [Future] that completes when the
