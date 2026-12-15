@@ -10,11 +10,10 @@ environment:
   sdk: '>=3.8.0 <4.0.0'
 
 dependencies:
-  analyzer: ^7.3.0
-  dart_style: ^3.0.0
+  analyzer: '>=13.1.0 <15.0.0'
+  dart_style: ^3.1.14
   meta: ^1.10.0
   path: ^1.8.3
 
 dev_dependencies:
-  custom_lint: ^0.7.0
-  leancode_lint: ^17.0.0
+  leancode_lint: ^28.0.0

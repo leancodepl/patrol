@@ -191,13 +191,13 @@ void main(List<String> args) async {
     output.write(data);
     final stringOutput = output.toString();
 
-    if (isFirstTestPassed == false && stringOutput.contains(allTestsExecuted)) {
+    if (!isFirstTestPassed && stringOutput.contains(allTestsExecuted)) {
       isFirstTestPassed = true;
     }
 
     final isReadyToRestart =
         isFirstTestPassed &&
-        isReloaded == false &&
+        !isReloaded &&
         stringOutput.contains('Hot Restart: attached to the app');
 
     if (isReadyToRestart) {

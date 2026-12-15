@@ -173,7 +173,7 @@ class PatrolTester {
   }) async {
     final shouldLog = config.printLogs && enablePatrolLog;
     if (!shouldLog && description == null) {
-      return function();
+      return await function();
     }
 
     final text =
@@ -917,7 +917,7 @@ class PatrolTester {
           direction = scrollDirection;
         }
 
-        return TestAsyncUtils.guard<PatrolFinder>(() async {
+        return await TestAsyncUtils.guard<PatrolFinder>(() async {
           final moveStep = switch (direction) {
             AxisDirection.up => Offset(0, delta),
             AxisDirection.down => Offset(0, -delta),
@@ -991,7 +991,7 @@ class PatrolTester {
           direction = scrollDirection;
         }
 
-        return TestAsyncUtils.guard<PatrolFinder>(() async {
+        return await TestAsyncUtils.guard<PatrolFinder>(() async {
           Offset moveStep;
           switch (direction) {
             case AxisDirection.up:

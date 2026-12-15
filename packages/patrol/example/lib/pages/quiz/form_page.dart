@@ -9,10 +9,12 @@ import 'package:example/ui/style/test_style.dart';
 import 'package:example/ui/widgets/top_bar.dart';
 import 'package:example/ui/widgets/utils.dart';
 import 'package:flutter/foundation.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 Route<void> get formRoute =>
-    MaterialPageRoute(builder: (_) => const _FormPage());
+    MaterialPageRoute(builder: (context) => const _FormPage());
 
 class _FormPage extends StatefulWidget {
   const _FormPage();

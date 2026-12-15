@@ -8,6 +8,8 @@ import 'package:example/ui/style/colors.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -61,7 +63,7 @@ class MyApp extends StatelessWidget {
       )..init(),
       child: Provider(
         lazy: false,
-        create: (_) => NotificationHandler(
+        create: (context) => NotificationHandler(
           FlutterLocalNotificationsPlugin(),
           firebaseEnabled ? FirebaseMessaging.instance : null,
         )..init(() => Navigator.push(context, notificationRoute)),

@@ -1,3 +1,5 @@
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:patrol_finders_example/loading_screen.dart';
 import 'package:patrol_finders_example/overlay_screen.dart';
@@ -84,22 +86,28 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('box 1'),
-                ListTile(
-                  onTap: () => _incrementCounter(10),
-                  key: const Key('tile1'),
-                  title: const Text('Add'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.add, key: Key('icon1')),
-                    onPressed: _incrementCounter,
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    onTap: () => _incrementCounter(10),
+                    key: const Key('tile1'),
+                    title: const Text('Add'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.add, key: Key('icon1')),
+                      onPressed: _incrementCounter,
+                    ),
                   ),
                 ),
-                ListTile(
-                  onTap: () => _decrementCounter(10),
-                  key: const Key('tile2'),
-                  title: const Text('Subtract'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.remove, key: Key('icon2')),
-                    onPressed: _decrementCounter,
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    onTap: () => _decrementCounter(10),
+                    key: const Key('tile2'),
+                    title: const Text('Subtract'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.remove, key: Key('icon2')),
+                      onPressed: _decrementCounter,
+                    ),
                   ),
                 ),
               ],
@@ -114,22 +122,28 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('box 2'),
-                ListTile(
-                  onTap: () => _incrementCounter(10),
-                  key: const Key('tile1'),
-                  title: const Text('Add'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.add, key: Key('icon1')),
-                    onPressed: _incrementCounter,
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    onTap: () => _incrementCounter(10),
+                    key: const Key('tile1'),
+                    title: const Text('Add'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.add, key: Key('icon1')),
+                      onPressed: _incrementCounter,
+                    ),
                   ),
                 ),
-                ListTile(
-                  onTap: () => _decrementCounter(10),
-                  key: const Key('tile2'),
-                  title: const Text('Subtract'),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.remove, key: Key('icon2')),
-                    onPressed: _decrementCounter,
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    onTap: () => _decrementCounter(10),
+                    key: const Key('tile2'),
+                    title: const Text('Subtract'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.remove, key: Key('icon2')),
+                      onPressed: _decrementCounter,
+                    ),
                   ),
                 ),
               ],
@@ -137,19 +151,25 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const LoadingScreen()),
+              MaterialPageRoute<void>(
+                builder: (context) => const LoadingScreen(),
+              ),
             ),
             child: const Text('Open loading screen'),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const OverlayScreen()),
+              MaterialPageRoute<void>(
+                builder: (context) => const OverlayScreen(),
+              ),
             ),
             child: const Text('Open overlay screen'),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ScrollingScreen()),
+              MaterialPageRoute<void>(
+                builder: (context) => const ScrollingScreen(),
+              ),
             ),
             child: const Text('Open scrolling screen'),
           ),

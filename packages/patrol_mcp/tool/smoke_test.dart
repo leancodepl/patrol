@@ -24,7 +24,7 @@ Future<void> main() async {
 
   // If the server exits early, writes to its stdin break; swallow that so the
   // exitCode race below reports the real failure instead of an unhandled error.
-  unawaited(process.stdin.done.catchError((Object _) {}));
+  process.stdin.done.ignore();
 
   // The server logs to stderr; mirror it so CI shows what happened on failure.
   // allowMalformed: a non-UTF-8 console code page (Windows) must not crash us.
