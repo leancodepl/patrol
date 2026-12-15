@@ -3,9 +3,7 @@ import 'package:patrol/src/common.dart'
     show createDartTestGroup, deduplicateGroupEntryName, namesWithPathSeparator;
 import 'package:patrol/src/platform/contracts/contracts.dart';
 import 'package:test_api/backend.dart';
-import 'package:test_api/src/backend/group.dart';
 import 'package:test_api/src/backend/invoker.dart' show LocalTest;
-import 'package:test_api/src/backend/metadata.dart';
 
 void main() {
   group('createDartTestGroup()', () {

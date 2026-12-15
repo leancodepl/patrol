@@ -1,5 +1,8 @@
 include: package:leancode_lint/analysis_options.yaml
 
+plugins:
+  leancode_lint: ^28.0.0
+
 linter:
   rules:
     prefer_const_constructors: false
@@ -8,3 +11,6 @@ linter:
 analyzer:
   exclude:
     - build/**
+    - android/**
+    - ios/**
+    - macos/**

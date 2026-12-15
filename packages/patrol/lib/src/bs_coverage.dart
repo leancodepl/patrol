@@ -23,9 +23,7 @@ import 'package:vm_service/vm_service_io.dart' as vms;
 /// to a comma-separated set of package regexps (matched against the package
 /// name from `package_config.json`). Defaults to including everything except
 /// `dart:`/`package:flutter/`/`package:flutter_test/`/`package:patrol`.
-class BrowserStackCoverage {
-  BrowserStackCoverage._();
-
+abstract final class BrowserStackCoverage {
   /// Whether the BS coverage hook is enabled. Wired via `--dart-define`.
   static const enabled = bool.fromEnvironment('PATROL_BS_COVERAGE');
 

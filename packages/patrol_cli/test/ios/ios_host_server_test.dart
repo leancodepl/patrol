@@ -31,7 +31,7 @@ void main() {
       final request = await client.post('127.0.0.1', server.port, path)
         ..write(jsonEncode(body));
 
-      return request.close();
+      return await request.close();
     }
 
     test('sets the hinge angle', () async {
