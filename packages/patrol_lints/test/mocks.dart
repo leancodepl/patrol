@@ -1,0 +1,178 @@
+import 'package:analyzer_testing/analysis_rule/analysis_rule.dart';
+import 'package:path/path.dart' as p;
+
+/// Minimal mocks of the APIs the rules look at.
+mixin MockPatrol on AnalysisRuleTest {
+  @override
+  bool get addFlutterPackageDep => true;
+
+  @override
+  void setUp() {
+    newPackage('flutter_test').addFile('lib/flutter_test.dart', '''
+import 'package:flutter/widgets.dart';
+
+class Finder {}
+
+class CommonFinders {
+  const CommonFinders();
+  Finder byKey(Key key, {bool skipOffstage = true}) => Finder();
+  Finder text(String text, {bool findRichText = false, bool skipOffstage = true}) => Finder();
+  Finder textContaining(Pattern pattern, {bool findRichText = false, bool skipOffstage = true}) => Finder();
+  Finder byType(Type type, {bool skipOffstage = true}) => Finder();
+  Finder byIcon(IconData icon, {bool skipOffstage = true}) => Finder();
+  Finder byWidget(Widget widget, {bool skipOffstage = true}) => Finder();
+  Finder descendant({required Finder of, required Finder matching, bool matchRoot = false, bool skipOffstage = true}) => Finder();
+}
+
+const find = CommonFinders();
+
+class WidgetTester {
+  Future<void> tap(Finder finder, {bool warnIfMissed = true}) async {}
+  Future<void> longPress(Finder finder) async {}
+  Future<void> enterText(Finder finder, String text) async {}
+  Future<void> pump([Duration? duration]) async {}
+  Future<int> pumpAndSettle([Duration duration = const Duration(milliseconds: 100)]) async => 0;
+  Future<void> pumpWidget(Widget widget, {Duration? duration}) async {}
+}
+
+class TestWidgetsFlutterBinding {
+  static TestWidgetsFlutterBinding ensureInitialized() => TestWidgetsFlutterBinding();
+}
+
+void testWidgets(
+  String description,
+  Future<void> Function(WidgetTester) callback, {
+  bool? skip,
+  Object? variant,
+  dynamic tags,
+  int? retry,
+}) {}
+
+void group(String description, void Function() body) {}
+
+void expect(dynamic actual, dynamic matcher) {}
+
+const Object findsOneWidget = Object();
+''');
+
+    newPackage('integration_test').addFile('lib/integration_test.dart', '''
+class IntegrationTestWidgetsFlutterBinding {
+  static IntegrationTestWidgetsFlutterBinding ensureInitialized() =>
+      IntegrationTestWidgetsFlutterBinding();
+}
+''');
+
+    newPackage('patrol_finders').addFile('lib/patrol_finders.dart', r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class PatrolFinder implements Finder {
+  PatrolFinder $(dynamic matching) => this;
+  PatrolFinder containing(dynamic matching) => this;
+  Future<void> tap({Duration? visibleTimeout}) async {}
+  Future<void> longPress() async {}
+  Future<void> enterText(String text) async {}
+  Future<PatrolFinder> scrollTo() async => this;
+  Future<PatrolFinder> waitUntilVisible({Duration? timeout}) async => this;
+  Future<PatrolFinder> waitUntilExists({Duration? timeout}) async => this;
+}
+
+class PatrolTester {
+  WidgetTester get tester => WidgetTester();
+  PatrolFinder call(dynamic matching) => PatrolFinder();
+  Future<void> pump([Duration? duration]) async {}
+  Future<void> pumpAndSettle() async {}
+  Future<void> pumpWidget(Widget widget) async {}
+  Future<void> pumpWidgetAndSettle(Widget widget) async {}
+}
+
+void patrolWidgetTest(
+  String description,
+  Future<void> Function(PatrolTester $) callback,
+) {}
+''');
+
+    newPackage('patrol').addFile('lib/patrol.dart', r'''
+import 'package:patrol_finders/patrol_finders.dart';
+
+export 'package:patrol_finders/patrol_finders.dart';
+
+class PatrolIntegrationTester extends PatrolTester {
+  PlatformAutomator get platform => PlatformAutomator();
+}
+
+class Selector {
+  Selector({this.text, this.resourceId});
+  String? text;
+  String? resourceId;
+}
+
+class IOSSelector {
+  const IOSSelector({this.text, this.label, this.identifier});
+  final String? text;
+  final String? label;
+  final String? identifier;
+}
+
+class AndroidSelector {
+  const AndroidSelector({this.text});
+  final String? text;
+}
+
+class MobileAutomator {
+  Future<void> tap(Selector selector, {Duration? timeout}) async {}
+  Future<void> grantPermissionWhenInUse() async {}
+  Future<void> grantPermissionOnlyThisTime() async {}
+  Future<void> denyPermission() async {}
+}
+
+class IOSAutomator {
+  Future<void> tap(IOSSelector selector, {String? appId, Duration? timeout}) async {}
+}
+
+class AndroidAutomator {
+  Future<void> tap(AndroidSelector selector, {Duration? timeout}) async {}
+}
+
+class PlatformAutomator {
+  final mobile = MobileAutomator();
+  final ios = IOSAutomator();
+  final android = AndroidAutomator();
+  Future<void> tap(Selector selector, {String? appId, Duration? timeout}) async {}
+}
+
+void patrolTest(
+  String description,
+  Future<void> Function(PatrolIntegrationTester $) callback, {
+  bool? skip,
+  Object? variant,
+  dynamic tags,
+}) {}
+''');
+    super.setUp();
+
+    final flutterRoot = addFlutter().parent.path;
+    final framework = getFile(
+      p.join(flutterRoot, 'lib', 'src', 'widgets', 'framework.dart'),
+    );
+    framework.writeAsStringSync('''
+${framework.readAsStringSync()}
+
+void runApp(Widget app) {}
+
+class WidgetsFlutterBinding {
+  static WidgetsFlutterBinding ensureInitialized() => WidgetsFlutterBinding();
+}
+''');
+    final assertions = getFile(
+      p.join(flutterRoot, 'lib', 'src', 'foundation', 'assertions.dart'),
+    );
+    assertions.writeAsStringSync(
+      assertions.readAsStringSync().replaceFirst(
+        'static void reportError(FlutterErrorDetails details) {}',
+        'static void reportError(FlutterErrorDetails details) {}\n'
+            '  static void Function(FlutterErrorDetails)? onError;',
+      ),
+    );
+  }
+}

@@ -1,0 +1,315 @@
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/source/source_range.dart';
+
+/// A replacement of [range] with [replacement], shared by a rule, which reports
+/// only when a replacement exists, and by its fix, which applies it.
+class Replacement {
+  const Replacement(this.range, this.replacement);
+
+  final SourceRange range;
+  final String replacement;
+}
+
+bool _isFromPackage(Element? element, String package) {
+  final uri = element?.library?.uri;
+  return uri != null &&
+      uri.scheme == 'package' &&
+      uri.pathSegments.firstOrNull == package;
+}
+
+/// Whether [type] is the class [name] from one of [packages], or a subtype of
+/// it.
+bool isTypeOrSubtype(DartType? type, String name, Set<String> packages) {
+  if (type is! InterfaceType) {
+    return false;
+  }
+  bool matches(InterfaceType t) =>
+      t.element.name == name &&
+      packages.any((p) => _isFromPackage(t.element, p));
+  return matches(type) || type.allSupertypes.any(matches);
+}
+
+const _patrolPackages = {'patrol', 'patrol_finders'};
+
+bool isPatrolTester(DartType? type) =>
+    isTypeOrSubtype(type, 'PatrolTester', _patrolPackages);
+
+bool isPatrolIntegrationTester(DartType? type) =>
+    isTypeOrSubtype(type, 'PatrolIntegrationTester', {'patrol'});
+
+bool isPatrolFinder(DartType? type) =>
+    isTypeOrSubtype(type, 'PatrolFinder', _patrolPackages);
+
+bool isWidgetTester(DartType? type) =>
+    isTypeOrSubtype(type, 'WidgetTester', {'flutter_test'});
+
+/// Whether [element] is a top-level function [name] declared in [package].
+bool isTopLevelFunction(Element? element, String name, String package) =>
+    element is TopLevelFunctionElement &&
+    element.name == name &&
+    _isFromPackage(element, package);
+
+/// Whether [library] imports `package:patrol`, directly or through a library
+/// that exports it, like a `common.dart` shared by the tests.
+bool importsPatrol(LibraryElement? library) {
+  if (library == null) {
+    return false;
+  }
+  final visited = <LibraryElement>{};
+  bool exportsPatrol(LibraryElement imported) {
+    if (!visited.add(imported)) {
+      return false;
+    }
+    final uri = imported.uri;
+    if (uri.scheme == 'package' && uri.pathSegments.firstOrNull == 'patrol') {
+      return true;
+    }
+    return imported.exportedLibraries.any(exportsPatrol);
+  }
+
+  return library.firstFragment.libraryImports.any((import) {
+    final imported = import.importedLibrary;
+    return imported != null && exportsPatrol(imported);
+  });
+}
+
+/// Returns the type of a `$` that is in scope at [node]: a parameter of an
+/// enclosing function, or a getter of the enclosing class (like a `$` field of
+/// a test module). Returns null when there is no `$` or it isn't a
+/// `PatrolTester`.
+DartType? patrolTesterInScope(AstNode node) {
+  for (AstNode? current = node; current != null; current = current.parent) {
+    final parameters = switch (current) {
+      FunctionExpression(:final parameters) => parameters,
+      MethodDeclaration(:final parameters) => parameters,
+      ConstructorDeclaration(:final parameters) => parameters,
+      _ => null,
+    };
+    for (final parameter in parameters?.parameters ?? <FormalParameter>[]) {
+      if (parameter.name?.lexeme == r'$') {
+        final type = parameter.declaredFragment?.element.type;
+        return isPatrolTester(type) ? type : null;
+      }
+    }
+
+    final InterfaceElement? enclosingClass = switch (current) {
+      ClassDeclaration() => current.declaredFragment?.element,
+      MixinDeclaration() => current.declaredFragment?.element,
+      _ => null,
+    };
+    if (enclosingClass != null) {
+      final library = enclosingClass.library;
+      final getter = enclosingClass.lookUpGetter(name: r'$', library: library);
+      if (getter == null) {
+        return null;
+      }
+      final type = getter.returnType;
+      return isPatrolTester(type) ? type : null;
+    }
+  }
+  return null;
+}
+
+/// Whether [node] is a call of a method of `CommonFinders` from
+/// `flutter_test`, the class of the global `find`.
+bool isFlutterTestFinderCall(MethodInvocation node) => isTypeOrSubtype(
+  node.realTarget?.staticType,
+  'CommonFinders',
+  {'flutter_test'},
+);
+
+final _identifier = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$]*$');
+
+const _reservedWords = {
+  'assert', 'break', 'case', 'catch', 'class', 'const', 'continue', //
+  'default', 'do', 'else', 'enum', 'extends', 'false', 'final', 'finally',
+  'for', 'if', 'in', 'is', 'new', 'null', 'rethrow', 'return', 'super',
+  'switch', 'this', 'throw', 'true', 'try', 'var', 'void', 'while', 'with',
+};
+
+/// Returns `#name` for `Key('name')`, `ValueKey('name')` or
+/// `ValueKey<String>('name')` whose name is a valid symbol, which `$()` turns
+/// into the same key. Returns null for any other expression.
+String? keySymbol(Expression expression) {
+  if (expression is! InstanceCreationExpression) {
+    return null;
+  }
+  final type = expression.constructorName.type;
+  final element = type.element;
+  if (!_isFromPackage(element, 'flutter') ||
+      expression.constructorName.name != null) {
+    return null;
+  }
+  if (element?.name == 'ValueKey') {
+    final typeArguments = type.typeArguments?.arguments;
+    if (typeArguments != null &&
+        (typeArguments.length != 1 ||
+            !(typeArguments.single.type?.isDartCoreString ?? false))) {
+      return null;
+    }
+  } else if (element?.name != 'Key') {
+    return null;
+  }
+  final arguments = expression.argumentList.arguments;
+  if (arguments.length != 1) {
+    return null;
+  }
+  final argument = arguments.single;
+  if (argument is! SimpleStringLiteral) {
+    return null;
+  }
+  final name = argument.value;
+  if (!_identifier.hasMatch(name) || _reservedWords.contains(name)) {
+    return null;
+  }
+  return '#$name';
+}
+
+/// Returns the shortest source to pass to `$()` that finds what
+/// [expression], already passed to `$()`, finds. Returns null when
+/// [expression] is already as short as it gets.
+///
+/// `$()` turns a `Type` into `find.byType`, a `Key` or `Symbol` into
+/// `find.byKey`, a `String` into `find.text`, a `RegExp` into
+/// `find.textContaining`, an `IconData` into `find.byIcon` and a `Widget` into
+/// `find.byWidget`.
+String? shorterMatching(Expression expression) {
+  if (keySymbol(expression) case final symbol?) {
+    return symbol;
+  }
+  if (expression is MethodInvocation) {
+    return finderMatching(expression);
+  }
+  return null;
+}
+
+/// Returns the source to pass to `$()` that finds what the `find.*` call
+/// [node] finds, or null when `$()` can't express it.
+String? finderMatching(MethodInvocation node) {
+  if (!isFlutterTestFinderCall(node)) {
+    return null;
+  }
+  final arguments = node.argumentList.arguments;
+  final positional = arguments.where((a) => a is! NamedArgument).toList();
+  final named = arguments.whereType<NamedArgument>().toList();
+  if (positional.length != 1) {
+    return null;
+  }
+  final argument = positional.single.argumentExpression;
+  final argumentType = argument.staticType;
+  if (argumentType == null || argumentType is DynamicType) {
+    return null;
+  }
+
+  String keepShortest(Expression e) => shorterMatching(e) ?? e.toSource();
+
+  switch (node.methodName.name) {
+    case 'byKey' when named.isEmpty:
+      return keepShortest(argument);
+    case 'text'
+        when argumentType.isDartCoreString &&
+            named.every(
+              (n) =>
+                  n.name.lexeme == 'findRichText' &&
+                  n.argumentExpression is BooleanLiteral &&
+                  (n.argumentExpression as BooleanLiteral).value,
+            ):
+      // `$()` finds text in `RichText` too, as with `findRichText: true`.
+      return argument.toSource();
+    case 'textContaining'
+        when named.isEmpty &&
+            argumentType is InterfaceType &&
+            argumentType.element.name == 'RegExp' &&
+            argumentType.element.library.isDartCore:
+      return argument.toSource();
+    case 'byType' || 'byIcon' || 'byWidget' when named.isEmpty:
+      return argument.toSource();
+  }
+  return null;
+}
+
+/// For `find.descendant(of: a, matching: b)`, returns `a` and `b`, which
+/// `$(a).$(b)` finds the same way. Returns null for any other call, or when
+/// other arguments change what it finds.
+(Expression of, Expression matching)? descendantParts(MethodInvocation node) {
+  if (!isFlutterTestFinderCall(node) || node.methodName.name != 'descendant') {
+    return null;
+  }
+  Expression? of;
+  Expression? matching;
+  for (final argument in node.argumentList.arguments) {
+    switch (argument) {
+      case NamedArgument(name: Token(lexeme: 'of'), :final argumentExpression):
+        of = argumentExpression;
+      case NamedArgument(
+        name: Token(lexeme: 'matching'),
+        :final argumentExpression,
+      ):
+        matching = argumentExpression;
+      default:
+        return null;
+    }
+  }
+  if (of == null || matching == null) {
+    return null;
+  }
+  return (of, matching);
+}
+
+/// Source of [finder], a `Finder` or a `PatrolFinder`, as an argument of
+/// `$()`, shortened when possible.
+String matchingSource(Expression finder) =>
+    shorterMatching(finder) ?? finder.toSource();
+
+/// Returns the Patrol expression that finds what the `find.*` call [node]
+/// finds, using [tester] (usually `$`), or null when there is none.
+String? patrolFinderFor(MethodInvocation node, {String tester = r'$'}) {
+  if (finderMatching(node) case final matching?) {
+    return '$tester($matching)';
+  }
+  if (descendantParts(node) case (final of, final matching)) {
+    final ofSource = switch (of) {
+      MethodInvocation() when patrolFinderFor(of, tester: tester) != null =>
+        patrolFinderFor(of, tester: tester)!,
+      _ when isPatrolFinder(of.staticType) => of.toSource(),
+      _ => '$tester(${matchingSource(of)})',
+    };
+    return '$ofSource.\$(${matchingSource(matching)})';
+  }
+  return null;
+}
+
+/// Whether the value of [node] is unused, as in `await f();` or `f();`.
+bool isResultUnused(Expression node) {
+  final parent = node.parent;
+  if (parent is AwaitExpression) {
+    return parent.parent is ExpressionStatement;
+  }
+  return parent is ExpressionStatement;
+}
+
+/// Range that removes [statement] together with its line, when it is the only
+/// thing on its line.
+SourceRange statementDeletionRange(Statement statement, String content) {
+  var start = statement.offset;
+  var end = statement.end;
+  while (start > 0 &&
+      (content[start - 1] == ' ' || content[start - 1] == '\t')) {
+    start--;
+  }
+  final startsLine = start == 0 || content[start - 1] == '\n';
+  var lineEnd = end;
+  while (lineEnd < content.length &&
+      (content[lineEnd] == ' ' || content[lineEnd] == '\t')) {
+    lineEnd++;
+  }
+  final endsLine = lineEnd == content.length || content[lineEnd] == '\n';
+  if (startsLine && endsLine) {
+    end = lineEnd < content.length ? lineEnd + 1 : lineEnd;
+    return SourceRange(start, end - start);
+  }
+  return SourceRange(statement.offset, statement.length);
+}

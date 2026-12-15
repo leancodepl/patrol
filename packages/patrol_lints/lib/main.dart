@@ -1,0 +1,68 @@
+import 'package:analysis_server_plugin/plugin.dart';
+import 'package:analysis_server_plugin/registry.dart';
+import 'package:patrol_lints/src/rules/avoid_binding_init_in_patrol_tests.dart';
+import 'package:patrol_lints/src/rules/avoid_flutter_error_override_in_patrol_tests.dart';
+import 'package:patrol_lints/src/rules/avoid_hardcoded_delays.dart';
+import 'package:patrol_lints/src/rules/avoid_redundant_waits.dart';
+import 'package:patrol_lints/src/rules/avoid_run_app_in_patrol_tests.dart';
+import 'package:patrol_lints/src/rules/avoid_test_widgets_in_patrol_tests.dart';
+import 'package:patrol_lints/src/rules/patrol_test_file_not_found.dart';
+import 'package:patrol_lints/src/rules/patrol_test_names.dart';
+import 'package:patrol_lints/src/rules/prefer_patrol_actions.dart';
+import 'package:patrol_lints/src/rules/prefer_patrol_finder_shorthand.dart';
+import 'package:patrol_lints/src/rules/prefer_patrol_finders.dart';
+import 'package:patrol_lints/src/rules/prefer_permission_helpers.dart';
+
+/// The analyzer plugin. The analysis server looks it up by this name.
+final plugin = PatrolLintsPlugin();
+
+class PatrolLintsPlugin extends Plugin {
+  @override
+  String get name => 'patrol_lints';
+
+  @override
+  void register(PluginRegistry registry) {
+    // Warning rules are on by default, lint rules are off. Either can be
+    // turned on or off in the `diagnostics` section of the plugin in
+    // analysis_options.yaml.
+    registry
+      ..registerWarningRule(AvoidTestWidgetsInPatrolTests())
+      ..registerFixForRule(
+        AvoidTestWidgetsInPatrolTests.code,
+        AvoidTestWidgetsInPatrolTestsFix.new,
+      )
+      ..registerWarningRule(AvoidBindingInitInPatrolTests())
+      ..registerFixForRule(
+        AvoidBindingInitInPatrolTests.code,
+        AvoidBindingInitInPatrolTestsFix.new,
+      )
+      ..registerWarningRule(AvoidRunAppInPatrolTests())
+      ..registerFixForRule(
+        AvoidRunAppInPatrolTests.code,
+        AvoidRunAppInPatrolTestsFix.new,
+      )
+      ..registerWarningRule(AvoidFlutterErrorOverrideInPatrolTests())
+      ..registerWarningRule(AvoidSlashInPatrolTestNames())
+      ..registerWarningRule(UniquePatrolTestNames())
+      ..registerWarningRule(PatrolTestFileNotFound())
+      ..registerWarningRule(PreferPatrolFinderShorthand())
+      ..registerFixForRule(
+        PreferPatrolFinderShorthand.code,
+        PreferPatrolFinderShorthandFix.new,
+      )
+      ..registerWarningRule(PreferPatrolFinders())
+      ..registerFixForRule(PreferPatrolFinders.code, PreferPatrolFindersFix.new)
+      ..registerWarningRule(PreferPatrolActions())
+      ..registerFixForRule(PreferPatrolActions.code, PreferPatrolActionsFix.new)
+      ..registerWarningRule(AvoidRedundantWaits())
+      ..registerFixForRule(AvoidRedundantWaits.code, AvoidRedundantWaitsFix.new)
+      // Off by default: a test that waits for something outside the app (a
+      // mocked location, a native screen) can have no better way to wait.
+      ..registerLintRule(AvoidHardcodedDelays())
+      ..registerWarningRule(PreferPermissionHelpers())
+      ..registerFixForRule(
+        PreferPermissionHelpers.code,
+        PreferPermissionHelpersFix.new,
+      );
+  }
+}
