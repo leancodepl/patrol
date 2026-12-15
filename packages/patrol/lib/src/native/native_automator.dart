@@ -20,10 +20,13 @@ class NativeView {
     required this.resourceName,
     required this.applicationPackage,
     required this.children,
+    this.bounds,
+    this.center,
   });
 
   /// Creates a [NativeView] from an iOS native view.
   factory NativeView.fromIOS(IOSNativeView iosNativeView) {
+    final frame = iosNativeView.frame;
     return NativeView(
       className: iosNativeView.elementType.name,
       text: iosNativeView.label,
@@ -34,6 +37,11 @@ class NativeView {
       resourceName: iosNativeView.identifier,
       applicationPackage: iosNativeView.bundleId,
       children: iosNativeView.children.map(NativeView.fromIOS).toList(),
+      bounds: frame,
+      center: Point2D(
+        x: (frame.minX + frame.maxX) / 2,
+        y: (frame.minY + frame.maxY) / 2,
+      ),
     );
   }
 
@@ -49,6 +57,8 @@ class NativeView {
       resourceName: androidNativeView.resourceName,
       applicationPackage: androidNativeView.applicationPackage,
       children: androidNativeView.children.map(NativeView.fromAndroid).toList(),
+      bounds: androidNativeView.visibleBounds,
+      center: androidNativeView.visibleCenter,
     );
   }
 
@@ -89,6 +99,16 @@ class NativeView {
   ///
   /// On Android, this is the application package. On iOS, this is the bundle ID.
   String? applicationPackage;
+
+  /// The view bounds in the platform's screen coordinates.
+  ///
+  /// This is the visible rectangle on Android and the reported frame on iOS.
+  final Rectangle? bounds;
+
+  /// The view center in the platform's screen coordinates.
+  ///
+  /// Android supplies the visible center. On iOS, this is the frame midpoint.
+  final Point2D? center;
 
   /// The list of child native views.
   late List<NativeView> children;
