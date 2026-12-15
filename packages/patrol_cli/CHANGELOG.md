@@ -19,7 +19,8 @@
   which the run hung. It now stops the Flutter web server and exits at any phase of the run. (#3339)
 - Stop the processes Patrol started, such as the Flutter web server, when Patrol gets SIGTERM or
   SIGHUP, as it already did on Ctrl+C. A CI timeout, `timeout(1)` or a process supervisor used to
-  leave `flutter run` running after Patrol exited. (#3404)
+  leave `flutter run` running after Patrol exited. A web `patrol develop` session now also stops
+  Flutter and Playwright and exits when interrupted, instead of waiting for Playwright. (#3404)
 - Report a dead `flutter attach` or `flutter logs` in `patrol develop`. (#3234)
 
 ## 4.10.0

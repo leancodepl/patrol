@@ -6,6 +6,7 @@ import 'package:dispose_scope/dispose_scope.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
@@ -262,6 +263,45 @@ void main() {
 
       await expectLater(execution, throwsA(isA<ToolInterrupted>()));
       verify(() => playwrightProcess.kill(any())).called(1);
+    });
+
+    test('develop stops Flutter and Playwright when interrupted', () async {
+      final flutterProcess = _killableProcess(
+        Completer<int>(),
+        stdout: 'DevTools listening on ws://127.0.0.1:9222/devtools\n',
+      );
+      when(
+        () => processManager.start(any(that: contains('chrome'))),
+      ).thenAnswer((_) async => flutterProcess);
+      when(
+        () => processManager.start(
+          any(that: contains('tests/develop.ts')),
+          workingDirectory: any(named: 'workingDirectory'),
+          environment: any(named: 'environment'),
+          runInShell: any(named: 'runInShell'),
+        ),
+      ).thenAnswer((_) async => playwrightProcess);
+      final flutterTool = MockFlutterTool();
+      when(
+        flutterTool.enableInteractiveMode,
+      ).thenReturn(StdinModes(echoMode: true, lineMode: true));
+      final session = IOOverrides.runZoned(
+        () => webTestBackend.develop(
+          flutterTool,
+          _options,
+          _webDevice,
+          stdin: const Stream.empty(),
+        ),
+        getCurrentDirectory: () => projectDir,
+      );
+      await untilCalled(() => playwrightProcess.exitCode);
+      final interrupted = expectLater(session, throwsA(isA<ToolInterrupted>()));
+
+      await parentDisposeScope.dispose();
+
+      await interrupted;
+      verify(() => playwrightProcess.kill(any())).called(1);
+      verify(() => flutterProcess.kill(any())).called(greaterThan(0));
     });
   });
 
