@@ -19,9 +19,11 @@ special support there: build them with `patrol build` and submit them with
 
 ## Running tests on Android
 
-Device Run commands are in the `beta` component of gcloud:
+Device Run commands are in the `beta` component of gcloud. `--target-app` needs
+gcloud 593.0.0 or later, so update gcloud first:
 
 ```bash
+gcloud components update
 gcloud components install beta
 ```
 
@@ -37,8 +39,9 @@ Submit them to a device:
 gcloud beta device-run sessions submit instrumentation \
   --device=mediumphone-arm-34 \
   --target-app=build/app/outputs/apk/debug/app-debug.apk \
-  --test=build/patrolTest/outputs/apk/debug/patrolTest-debug.apk \
+  --test=build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
   --orchestrator-version=auto \
+  --additional-test-options=clearPackageData=true \
   --instrumentation-timeout=30m \
   --orientation=portrait
 ```
@@ -47,6 +50,7 @@ gcloud beta device-run sessions submit instrumentation \
   includes the API level, for example `mediumphone-arm-34`.
 - `--orchestrator-version=auto` is the counterpart of `--use-orchestrator` on
   Firebase Test Lab.
+- `clearPackageData=true` clears the app data between tests.
 - `--instrumentation-timeout` covers the whole run and defaults to 5 minutes.
 - The command waits until the session finishes. Add `--async` to return right
   away.
@@ -69,8 +73,9 @@ patrol build ios --target patrol_test/example_test.dart --release
 ```
 
 ```bash
-cd build/ios_integ/Build/Products
+pushd build/ios_integ/Build/Products
 zip -r ios_tests.zip Release-iphoneos *.xctestrun
+popd
 ```
 
 Submit the archive:
@@ -150,6 +155,7 @@ your tests wait for the device location, set a mock location:
 | `--app`                                                   | `--target-app`                                           |
 | `--device model=MediumPhone.arm,version=34`               | `--device=mediumphone-arm-34`                            |
 | `--use-orchestrator`                                      | `--orchestrator-version=auto`                            |
+| `--environment-variables clearPackageData=true`           | `--additional-test-options=clearPackageData=true`        |
 | `--timeout`                                               | `--instrumentation-timeout`                              |
 | `--directories-to-pull`                                   | `--paths-to-pull`                                        |
 | `--record-video`                                          | `--video=always` or `--video=on-failure`                 |
