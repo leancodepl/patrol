@@ -65,14 +65,14 @@ class WebCoverageTool {
     // Package resolution runs alongside and is awaited directly, so its
     // `ToolExit` propagates unwrapped.
     final testHitMapsFuture = Future.wait(
-      files.map(
-        (file) => _parseTestCoverage(file, flutterPackageName).catchError((
-          Object err,
-        ) {
+      files.map((file) async {
+        try {
+          return await _parseTestCoverage(file, flutterPackageName);
+        } on Object catch (err) {
           _logger.warn('Skipping unreadable coverage file ${file.path}: $err');
           return null;
-        }),
-      ),
+        }
+      }),
     );
 
     final packages = await getCoveragePackages(
@@ -131,7 +131,7 @@ class WebCoverageTool {
       ),
     );
 
-    return coverage.HitMap.parseJson(
+    return await coverage.HitMap.parseJson(
       (parsed['coverage'] as List).cast<Map<String, dynamic>>(),
     );
   }

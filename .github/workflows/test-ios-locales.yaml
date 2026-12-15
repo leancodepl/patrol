@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
         # DDP takes language-region locales
         locale: ['en-US', 'fr-FR', 'de-DE', 'pl-PL', 'ja-JP']

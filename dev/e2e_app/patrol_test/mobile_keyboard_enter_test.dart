@@ -20,26 +20,22 @@ final _androidTextInputActions = TextInputAction.values
     .toList();
 
 void main() {
-  patrol(
-    'mobile keyboard enter on text fields',
-    ($) async {
-      final textInputActions = Platform.isAndroid
-          ? _androidTextInputActions
-          : _iosTextInputActions;
+  patrol('mobile keyboard enter on text fields', ($) async {
+    final textInputActions = Platform.isAndroid
+        ? _androidTextInputActions
+        : _iosTextInputActions;
 
-      await createApp($);
+    await createApp($);
 
-      await $(K.textfieldsScreenButton).scrollTo().tap();
+    await $(K.textfieldsScreenButton).scrollTo().tap();
 
-      for (var index = 0; index < textInputActions.length; index++) {
-        final action = textInputActions[index];
-        final textField = $(K.textFields[index]);
-        await textField.scrollTo().tap();
-        await $.platform.mobile.sendKeyboardEnter();
-        await $('Submitted ${action.name}').scrollTo();
-        await $('Submitted ${action.name}').waitUntilVisible();
-      }
-    },
-    tags: ['android', 'emulator', 'ios', 'simulator'],
-  );
+    for (var index = 0; index < textInputActions.length; index++) {
+      final action = textInputActions[index];
+      final textField = $(K.textFields[index]);
+      await textField.scrollTo().tap();
+      await $.platform.mobile.sendKeyboardEnter();
+      await $('Submitted ${action.name}').scrollTo();
+      await $('Submitted ${action.name}').waitUntilVisible();
+    }
+  }, tags: ['android', 'emulator', 'ios', 'simulator']);
 }

@@ -22,5 +22,5 @@ class LogEntry extends Entry {
   String toString() => 'LogEntry(${toJson()})';
 
   @override
-  List<Object?> get props => [message, timestamp, type];
+  List<Object?> get props => [message, ...super.props];
 }

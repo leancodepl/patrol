@@ -39,7 +39,7 @@ class StepEntry extends Entry {
   String toString() => 'StepEntry(${toJson()})';
 
   @override
-  List<Object?> get props => [action, status, data, timestamp, type];
+  List<Object?> get props => [action, status, data, ...super.props];
 }
 
 enum StepEntryStatus {

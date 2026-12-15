@@ -7,6 +7,8 @@ import 'package:example/ui/components/button/elevated_button.dart';
 import 'package:example/ui/components/scaffold.dart';
 import 'package:example/ui/style/test_style.dart';
 import 'package:example/ui/widgets/utils.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -51,7 +53,7 @@ class _HomePageBody extends StatelessWidget {
       children: [
         PTElevatedButton(
           caption: 'Sign In with Google',
-          onPressed: context.read<AuthCubit>().signInWithGoogle,
+          onPressed: () => context.read<AuthCubit>().signInWithGoogle(),
         ),
         const _TextSeparator(),
         PTElevatedButton(

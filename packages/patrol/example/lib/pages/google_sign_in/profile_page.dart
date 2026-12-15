@@ -5,11 +5,13 @@ import 'package:example/ui/components/scaffold.dart';
 import 'package:example/ui/style/colors.dart';
 import 'package:example/ui/style/test_style.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 Route<void> get profileRoute =>
-    MaterialPageRoute(builder: (_) => const _ProfilePage());
+    MaterialPageRoute(builder: (context) => const _ProfilePage());
 
 class _ProfilePage extends StatelessWidget {
   const _ProfilePage();
@@ -52,7 +54,7 @@ class _ProfilePageBody extends StatelessWidget {
               Icons.power_settings_new,
               color: PTColors.lcYellow,
             ),
-            onPressed: context.read<AuthCubit>().signOut,
+            onPressed: () => context.read<AuthCubit>().signOut(),
           ),
         ),
       ),
