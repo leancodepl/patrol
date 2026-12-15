@@ -7,6 +7,8 @@ environment:
   sdk: ">=3.10.0 <4.0.0"
   flutter: ">=3.38.0"
 
+resolution: workspace
+
 dependencies:
   app_links: ^7.0.0
   cupertino_icons: ^1.0.6
@@ -16,7 +18,7 @@ dependencies:
     sdk: flutter
   flutter_local_notifications: ^17.2.3
   flutter_timezone: ^4.1.0
-  geolocator: ^13.0.0
+  geolocator: ^14.0.2
   go_router: ^16.0.0
   google_maps_flutter: ^2.17.1
   image_picker: ^1.1.2
@@ -29,9 +31,6 @@ dependencies:
   webview_flutter: ^4.4.2
 
 dependency_overrides:
-  # patrol_mcp pulls patrol_cli from pub; force the local one.
-  patrol_cli:
-    path: ../../packages/patrol_cli
   # Due to: https://github.com/Baseflow/flutter-permission-handler/issues/1450#issuecomment-2673836556
   permission_handler_apple: 9.4.5
 

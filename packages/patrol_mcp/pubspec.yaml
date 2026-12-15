@@ -13,6 +13,8 @@ topics: [test, e2e, flutter-test, claude, ai]
 environment:
   sdk: ">=3.8.0 <4.0.0"
 
+resolution: workspace
+
 dependencies:
   adb: ^0.6.1
   args: ^2.7.0

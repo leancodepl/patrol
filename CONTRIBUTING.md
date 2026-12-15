@@ -12,6 +12,20 @@ Use `## Unreleased` title if you're not sure what should be next version number.
 
 The Android emulator tests on your PR start after a Patrol maintainer approves its workflows. Their results show up as `e2e android / …` checks, and the summary of the `run android emulator` run lists the failed tests.
 
+## Setting up the repository
+
+The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces):
+every package, example and dev app in it is a member of the workspace that's
+defined in the root `pubspec.yaml`. All of them share a single resolution,
+locked in the root `pubspec.lock`, and the packages depend on each other's
+local versions. Run `flutter pub get` once in the repository root, or in any of
+the packages, to resolve all of them.
+
+[Melos](https://melos.invertase.dev) runs scripts across the packages. Its
+configuration lives under the `melos:` key in the root `pubspec.yaml`. Activate
+it with `dart pub global activate melos`, then run for example `melos bootstrap`,
+`melos run analyze`, `melos run format` or `melos run test`.
+
 ## Running patrol_cli locally
 
 If you want to work with a local version of patrol_cli, you can pick one of two approaches:

@@ -58,13 +58,12 @@ pushed at once). Skip the packages not being released. Each package has its
 own release PR and its own tag on that PR's merge commit. A PR that bumps a
 sibling constraint is opened only after that sibling is on pub.dev.
 
-## Local dependency overrides
+## Local dependency resolution
 
-`melos bootstrap` writes a gitignored `pubspec_overrides.yaml` next to each
-package, pointing every sibling dependency at its path. Pub resolves through it
-in every command, `pub publish --dry-run` included: the dry-run analyzes against
-the local siblings and only prints the hint "Non-dev dependencies are overridden
-in pubspec_overrides.yaml", which doesn't fail the step. Users get no overrides;
+The repo is a pub workspace: every package is a member (`resolution: workspace`)
+and pub resolves every sibling dependency from its path, in every command,
+`pub publish --dry-run` included: the dry-run analyzes against the local
+siblings, which doesn't fail the step. Users get no workspace;
 they resolve siblings from pub.dev, at the constraint's floor if their lockfile
 is old. So a green dry-run says nothing about a floor that lacks the API the
 package calls. patrol_cli shipped `adb: ^0.6.0` while calling `Adb.pull`, added
@@ -79,8 +78,8 @@ What CI resolves against pub.dev:
 | patrol_mcp-prepare `Smoke (floor patrol_cli)` | patrol_cli at its floor | for patrol_cli only |
 
 Nothing covers patrol_finders, patrol_cli, or patrol_mcp's `adb`, so run
-`tool/check_dependency_floors.sh <pkg>` before opening a release PR. It removes
-the overrides, downgrades every sibling to its floor and analyzes `lib/` and
+`tool/check_dependency_floors.sh <pkg>` before opening a release PR. It detaches
+the package from the workspace, downgrades every sibling to its floor and analyzes `lib/` and
 `bin/`. Since a dependent's release PR waits until the sibling it needs is
 published, every floor should be on pub.dev. The script still accepts a floor
 equal to the sibling's version in the tree (a branch stacked on the sibling's

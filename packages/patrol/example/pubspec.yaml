@@ -7,6 +7,8 @@ environment:
   sdk: '>=3.8.0 <4.0.0'
   flutter: '>=3.38.0'
 
+resolution: workspace
+
 dependencies:
   animations: ^2.0.8
   confetti: ^0.7.0
