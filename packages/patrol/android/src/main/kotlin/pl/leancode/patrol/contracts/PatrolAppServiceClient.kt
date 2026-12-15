@@ -50,6 +50,11 @@ class PatrolAppServiceClient(
         return json.fromJson(response, Contracts.RunDartTestResponse::class.java)
     }
 
+    fun collectCoverage(): Contracts.CollectCoverageResponse {
+        val response = performRequest("collectCoverage")
+        return json.fromJson(response, Contracts.CollectCoverageResponse::class.java)
+    }
+
     private fun performRequest(path: String, requestBody: String? = null): String = runBlocking {
         val endpoint = "$serverUrl$path"
 

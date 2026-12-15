@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter-version: ['3.38.x']
+        flutter-version: ['3.44.x']
         flutter-channel: ['stable']
         # iphone14pro/16.6 was retired on Firebase Test Lab ("Test failed to run"),
         # so we run on a currently supported device/OS instead.
@@ -96,7 +96,7 @@ jobs:
       # because camera permissions are not cleared between tests on physical devices
       - name: Build tests
         run: |
-          patrol build ios --tags='ios && physical_device' --exclude=patrol_test/web/,patrol_test/native_tests/,patrol_test/volume_test.dart,patrol_test/overflow_test.dart,patrol_test/permissions/clear_permissions_test.dart,patrol_test/permissions/deny_many_permissions_test.dart,patrol_test/permissions/deny_many_permissions_twice_test.dart --dart-define-from-file=defines_1.json --dart-define-from-file=defines_2.json --dart-define-from-file=defines_3.env --release --verbose --clear-permissions
+          patrol build ios --tags='ios && physical_device' --exclude=patrol_test/web/,patrol_test/volume_test.dart,patrol_test/overflow_test.dart,patrol_test/permissions/clear_permissions_test.dart,patrol_test/permissions/deny_many_permissions_test.dart,patrol_test/permissions/deny_many_permissions_twice_test.dart --dart-define-from-file=defines_1.json --dart-define-from-file=defines_2.json --dart-define-from-file=defines_3.env --release --verbose --clear-permissions
 
       - name: Upload APKs to Firebase Test Lab and wait for tests to finish
         id: tests_step

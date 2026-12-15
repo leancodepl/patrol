@@ -29,7 +29,7 @@ in the project before using it — the API changes between major versions.
 | `launchApp: arguments:` | dart-defines in `.patrol.env`, or the value passed to the app widget in the start helper |
 | `stopApp` / `killApp` / relaunch mid-flow | Patrol cannot restart the app inside a test. When the relaunch only resets state, set that state up in the test. When the flow checks what survives a restart, it cannot be migrated: `TODO(maestro: restart)` and report it |
 | `clearKeychain` | no `$.platform` call — ask the user how the iOS keychain state should be reset |
-| `openLink: <url>` | `$.platform.mobile.openUrl('<url>')` |
+| `openLink: <url>` | `$.platform.mobile.openUrl('<url>')`; on a self-hosted emulator prepare Chrome first — see *What needs native automation* in the skill |
 
 ## Selecting in-app elements
 
@@ -55,9 +55,11 @@ Every in-app selector becomes a widget key.
 |---|---|
 | `tapOn: <field>` then `inputText: "x"` | on an empty field: `$(keys.feature.field).enterText('x')` — one call. `enterText` replaces the whole value, while `inputText` types into the existing one; on a prefilled field enter the whole resulting value (the prefilled text plus `x`). `$(key).text` reads only `Text` and `RichText`, so it cannot read a field's value |
 | `eraseText` | followed by `inputText` into the same field: nothing — `enterText` replaces the value. Clearing a field and leaving it empty: `enterText('')`. `eraseText: n` that keeps the rest: enter the shortened value |
+| `inputText` into a field typed with the app's own keypad | tap the keypad's keys (keyed) one by one, not `enterText`. If that screen never settles (for example a PIN cursor that blinks on a timer), see *Debugging* in the skill |
+| `inputText` into a WebView or another app | `$.platform.mobile.enterText(MobileSelector(...), text: 'x', keyboardBehavior: KeyboardBehavior.alternative)` on Android — see *What needs native automation* in the skill |
 | `inputRandomText` / `inputRandomEmail` / `inputRandomNumber` | generate the value in Dart |
 | `copyTextFrom:` + `pasteText` | `final value = $(key).text;` then `enterText(value!)` |
-| `hideKeyboard` | nothing after `enterText`. When the keyboard covers the next widget, tap a non-interactive area. `sendKeyboardEnter()` runs the field's Enter action and can submit a form — use it only for `pressKey: Enter` |
+| `hideKeyboard` | nothing after `enterText`. When the keyboard covers the next widget, tap a non-interactive area. In a WebView or another app never `pressBack()`: with no keyboard open, back navigates. `sendKeyboardEnter()` runs the field's Enter action and can submit a form — use it only for `pressKey: Enter` |
 | `pressKey: Enter` | `$.platform.mobile.sendKeyboardEnter()` |
 
 ## Scrolling and gestures

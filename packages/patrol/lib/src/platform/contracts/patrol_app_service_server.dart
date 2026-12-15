@@ -29,6 +29,11 @@ abstract class PatrolAppServiceServer {
 
       final body = jsonEncode(result.toJson());
       return Response.ok(body);
+    } else if ('collectCoverage' == request.url.path) {
+      final result = await collectCoverage();
+
+      final body = jsonEncode(result.toJson());
+      return Response.ok(body);
     } else {
       return Response.notFound('Request ${request.url} not found');
     }
@@ -36,4 +41,5 @@ abstract class PatrolAppServiceServer {
 
   Future<ListDartTestsResponse> listDartTests();
   Future<RunDartTestResponse> runDartTest(RunDartTestRequest request);
+  Future<CollectCoverageResponse> collectCoverage();
 }

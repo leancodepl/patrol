@@ -20,7 +20,8 @@ enum GroupEntryType {
 enum RunDartTestResponseResult {
   success('success'),
   skipped('skipped'),
-  failure('failure');
+  failure('failure'),
+  continuation('continuation');
 
   const RunDartTestResponseResult(this.value);
   final String value;
@@ -268,33 +269,67 @@ class ListDartTestsResponse with Equatable {
 
 @JsonSerializable()
 class RunDartTestRequest with Equatable {
-  const RunDartTestRequest({required this.name});
+  const RunDartTestRequest({required this.name, this.phaseIndex});
 
   factory RunDartTestRequest.fromJson(Map<String, dynamic> json) =>
       _$RunDartTestRequestFromJson(json);
 
   final String name;
+  final int? phaseIndex;
 
   Map<String, dynamic> toJson() => _$RunDartTestRequestToJson(this);
 
   @override
-  List<Object?> get props => [name];
+  List<Object?> get props => [name, phaseIndex];
 }
 
 @JsonSerializable()
 class RunDartTestResponse with Equatable {
-  const RunDartTestResponse({required this.result, this.details});
+  const RunDartTestResponse({
+    required this.result,
+    this.details,
+    this.nextPhaseIndex,
+    this.nextPhaseLaunchUrl,
+  });
 
   factory RunDartTestResponse.fromJson(Map<String, dynamic> json) =>
       _$RunDartTestResponseFromJson(json);
 
   final RunDartTestResponseResult result;
   final String? details;
+  final int? nextPhaseIndex;
+  final String? nextPhaseLaunchUrl;
 
   Map<String, dynamic> toJson() => _$RunDartTestResponseToJson(this);
 
   @override
-  List<Object?> get props => [result, details];
+  List<Object?> get props => [
+    result,
+    details,
+    nextPhaseIndex,
+    nextPhaseLaunchUrl,
+  ];
+}
+
+@JsonSerializable()
+class CollectCoverageResponse with Equatable {
+  const CollectCoverageResponse({
+    required this.processId,
+    this.dartLcov,
+    this.jacocoExecutionData,
+  });
+
+  factory CollectCoverageResponse.fromJson(Map<String, dynamic> json) =>
+      _$CollectCoverageResponseFromJson(json);
+
+  final String processId;
+  final String? dartLcov;
+  final String? jacocoExecutionData;
+
+  Map<String, dynamic> toJson() => _$CollectCoverageResponseToJson(this);
+
+  @override
+  List<Object?> get props => [processId, dartLcov, jacocoExecutionData];
 }
 
 @JsonSerializable()

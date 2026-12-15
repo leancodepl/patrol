@@ -19,10 +19,13 @@ patrol build android
 ```bash
 ew-cli \
   --app build/app/outputs/apk/debug/app-debug.apk \
-  --test build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+  --test build/patrolTest/outputs/apk/debug/patrolTest-debug.apk \
   --device model=Pixel7,version=34 \
   --use-orchestrator
 ```
+
+With the older in-app `androidTest` layout, use
+`build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk` instead.
 
 Credentials come from `--token` or the `EW_API_TOKEN` env var. See the
 [ew-cli docs][ew-cli] for devices, sharding and outputs.
@@ -33,6 +36,12 @@ Patrol can collect Dart line coverage on emulator.wtf the same way it does on
 [BrowserStack][bs coverage]: the app embeds it into the JaCoCo `.ec` files
 emulator.wtf already collects, and `patrol coverage pull` turns them into a
 `patrol_lcov.info`.
+
+<Info>
+  Coverage works with both Android layouts. With the self-instrumenting
+  [`:patrolTest`](/documentation#android-setup) layout it needs `patrol` 5.0 and
+  `patrol_cli` 5.0 or newer; pass the `patrolTest` APK as `--test`.
+</Info>
 
 <Steps>
   <Step>
@@ -58,10 +67,10 @@ emulator.wtf already collects, and `patrol coverage pull` turns them into a
     Build with the coverage dart-defines:
 
     ```bash
-    patrol build android --dart-define=PATROL_BS_COVERAGE=true --dart-define='PATROL_BS_COVERAGE_PACKAGES=^package:my_app/'
+    patrol build android --dart-define=PATROL_FARM_COVERAGE=true --dart-define='PATROL_FARM_COVERAGE_PACKAGES=^package:my_app/'
     ```
 
-    `PATROL_BS_COVERAGE_PACKAGES` and `PATROL_BS_COVERAGE_FORCE_COMPILE` work
+    `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE` work
     as described in the [BrowserStack guide][bs coverage].
   </Step>
   <Step>

@@ -9,9 +9,12 @@ import static org.junit.Assume.*;
 
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnitRunner;
+import androidx.test.uiautomator.UiDevice;
 
 import pl.leancode.patrol.contracts.Contracts;
 import pl.leancode.patrol.contracts.PatrolAppServiceClientException;
@@ -25,7 +28,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
 
 import static pl.leancode.patrol.contracts.Contracts.DartGroupEntry;
 import static pl.leancode.patrol.contracts.Contracts.RunDartTestResponse;
@@ -36,16 +38,28 @@ import static pl.leancode.patrol.contracts.Contracts.RunDartTestResponse;
  * </p>
  */
 public class PatrolJUnitRunner extends AndroidJUnitRunner {
+    private static final String TARGET_APP_ID_ARGUMENT = "patrolAppId";
+    private static final String TARGET_APP_ID_METADATA = "pl.leancode.patrol.APP_ID";
+    private static final String CLEAR_APP_DATA_ARGUMENT = "patrolClearAppData";
+    private static final String CLEAR_APP_DATA_METADATA = "pl.leancode.patrol.CLEAR_APP_DATA";
+    /** Set by `patrol develop` so waitForPatrolAppService never times out. */
+    private static final String DEVELOP_ARGUMENT = "patrolDevelop";
+    private static final long APP_READY_TIMEOUT_MS = 180_000;
+    private static final long APP_READY_POLL_MS = 5_000;
+
     public PatrolAppServiceClient patrolAppServiceClient;
     private Map<String, Boolean> dartTestCaseSkipMap = new HashMap<>();
     private String coverageFilePath;
     private boolean coverageEnabled;
-    // clearPackageData mode: each test's coverage is appended by the shell user.
-    private boolean shellAppendCoverage;
+    // Holds the shell-append mode (clearPackageData) and the :patrolTest collection.
+    private AppCoverageCollector appCoverage;
     private boolean generatedSetUpDone = false;
 
     /** Simple name of the class written by build-time test discovery (`patrol build android --emit-test-manifest`). */
     private static final String GENERATED_TESTS_CLASS = "PatrolGeneratedTests";
+
+    private String targetAppId;
+    private boolean clearAppData;
 
     @Override
     protected boolean shouldWaitForActivitiesToComplete() {
@@ -64,18 +78,26 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         coverageEnabled = "true".equalsIgnoreCase(arguments.getString("coverage"));
         if (coverageEnabled) {
             Logger.INSTANCE.i(
-                "BS coverage: taking over JaCoCo dump → " + coverageFilePath
+                "DeviceFarmCoverage: taking over JaCoCo dump → " + coverageFilePath
             );
             arguments.putString("coverage", "false");
-            BrowserStackCoverage.INSTANCE.exportDartCoverageDir(getTargetContext());
+            appCoverage = new AppCoverageCollector(
+                new AndroidCoverageDevice(this), canShellAppendCoverage(), this::resolveCoverageFile);
+            if (isSelfInstrumenting()) {
+                // The app is another process: its coverage is asked for over
+                // the app service instead (see collectAppCoverage).
+                Logger.INSTANCE.i("DeviceFarmCoverage: collecting from the app process after each phase");
+            } else {
+                DeviceFarmCoverage.INSTANCE.exportDartCoverageDir(getTargetContext());
+            }
             // Best-effort: the orchestrator forwards its own args to us, but a
             // farm may strip this one. `patrol coverage pull` checks too.
             if ("true".equalsIgnoreCase(arguments.getString("clearPackageData"))) {
                 if (canShellAppendCoverage()) {
-                    switchToShellAppend("clearPackageData=true, appending each test via shell");
+                    appCoverage.switchToShellAppend("clearPackageData=true, appending each test via shell");
                 } else {
                     Logger.INSTANCE.e(
-                        "BS coverage: clearPackageData=true needs Android 12+ (API 31) "
+                        "DeviceFarmCoverage: clearPackageData=true needs Android 12+ (API 31) "
                             + "and a shared-storage coverageFile — pm clear revokes this "
                             + "app's access to the coverage file, so only the first test "
                             + "will be reported."
@@ -83,6 +105,9 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 }
             }
         }
+
+        targetAppId = arguments.getString(TARGET_APP_ID_ARGUMENT);
+        final String clearAppDataArgument = arguments.getString(CLEAR_APP_DATA_ARGUMENT);
 
         // Register the listener that records each test's JUnit name for screenshots.
         String listeners = arguments.getString("listener");
@@ -95,6 +120,26 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         );
 
         super.onCreate(arguments);
+
+        if (targetAppId == null || targetAppId.isEmpty()) {
+            targetAppId = readInstrumentationMetadata(TARGET_APP_ID_METADATA);
+        }
+        if (clearAppDataArgument == null) {
+            clearAppData = Boolean.parseBoolean(
+                    readInstrumentationMetadata(CLEAR_APP_DATA_METADATA)
+            );
+        } else {
+            clearAppData = Boolean.parseBoolean(clearAppDataArgument);
+        }
+
+        if (!clearAppData
+                && isSelfInstrumenting()
+                && "true".equalsIgnoreCase(arguments.getString("clearPackageData"))) {
+            clearAppData = true;
+            Logger.INSTANCE.i(
+                    "PatrolJUnitRunner: clearPackageData=true mapped to app data clear"
+            );
+        }
 
         boolean isInitialRun = Boolean.parseBoolean(arguments.getString("listTestsForOrchestrator"));
         Logger.INSTANCE.i("--------------------------------");
@@ -114,7 +159,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     }
 
     /**
-     * BrowserStack's `coverageFile` (shared storage) when given — that's the
+     * The farm's `coverageFile` (shared storage) when given — that's the
      * only place its coverage API picks the file up from. With
      * `clearPackageData:true` the app can't write there after the first test
      * (EACCES), so that mode goes through {@link #appendCoverageViaShell}.
@@ -125,7 +170,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         }
         // getFilesDir() is available on all supported API levels (unlike
         // getDataDir(), API 24+) and matches the <filesDir>/patrol_coverage
-        // location the Dart side and BrowserStackCoverage use.
+        // location the Dart side and DeviceFarmCoverage use.
         return new File(getTargetContext().getFilesDir(), "coverage.ec");
     }
 
@@ -152,7 +197,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 .getMethod("getExecutionData", boolean.class)
                 .invoke(agent, false);
 
-            if (shellAppendCoverage) {
+            if (appCoverage.getShellAppend()) {
                 appendCoverageViaShell(covFile, data, agent);
                 return;
             }
@@ -166,7 +211,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             // file next to the destination, then swap it in with a single
             // rename. Writing straight into covFile leaves it holding JaCoCo
             // and zero Dart blocks for the entire duration of the append; a
-            // process killed in that window - e.g. by the BrowserStack session
+            // process killed in that window - e.g. by a farm's session
             // timeout - hands the farm a Dart-less .ec, losing every earlier
             // test's Dart coverage.
             File staging = new File(covFile.getAbsolutePath() + ".patrol-staging");
@@ -175,45 +220,49 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 fos.flush();
                 fos.getFD().sync();
             }
-            Logger.INSTANCE.i("BS coverage: staged " + data.length + " JaCoCo bytes in " + staging.getAbsolutePath());
+            Logger.INSTANCE.i("DeviceFarmCoverage: staged " + data.length + " JaCoCo bytes in " + staging.getAbsolutePath());
 
-            BrowserStackCoverage.INSTANCE.appendDartCoverage(getTargetContext(), staging, null);
+            DeviceFarmCoverage.INSTANCE.appendDartCoverage(getTargetContext(), staging, null);
 
             if (!staging.renameTo(covFile)) {
                 // A same-directory rename is atomic on the filesystems Android
                 // uses here. If it is refused anyway, fall back to a copy so
                 // the run still produces coverage.
-                Logger.INSTANCE.e("BS coverage: rename to " + covFile.getAbsolutePath() + " failed, copying instead", null);
+                Logger.INSTANCE.e("DeviceFarmCoverage: rename to " + covFile.getAbsolutePath() + " failed, copying instead", null);
                 copyFile(staging, covFile);
                 staging.delete();
             }
-            Logger.INSTANCE.i("BS coverage: merged file now " + covFile.length() + " bytes");
+            Logger.INSTANCE.i("DeviceFarmCoverage: merged file now " + covFile.length() + " bytes");
         } catch (ClassNotFoundException e) {
             // coverage=true was requested but the JaCoCo runtime is missing: the
             // app under test wasn't instrumented. Warn loudly — a silent skip
             // means no coverage leaves the device and the misconfig is invisible.
             Logger.INSTANCE.e(
-                "BS coverage: JaCoCo runtime absent, no coverage collected. "
+                "DeviceFarmCoverage: JaCoCo runtime absent, no coverage collected. "
                     + "Set `enableAndroidTestCoverage true` (AGP 8+) or "
                     + "`testCoverageEnabled true` (AGP 7) on the app's debug "
                     + "build type.",
                 e
             );
         } catch (Throwable t) {
-            Logger.INSTANCE.e("BS coverage: writeMergedCoverage failed " + t.getMessage(), t);
+            Logger.INSTANCE.e("DeviceFarmCoverage: writeMergedCoverage failed " + t.getMessage(), t);
         }
+    }
+
+    /**
+     * :patrolTest layout: asks the app process for its coverage and appends it
+     * as one run. Never throws, so coverage can't change a test's result.
+     */
+    private void collectAppCoverage() {
+        if (!coverageEnabled) return;
+        appCoverage.collect(() -> patrolAppServiceClient.collectCoverage());
     }
 
     /** The shell user can write a shared-storage coverageFile, not app-internal storage. */
     private boolean canShellAppendCoverage() {
         return coverageFilePath != null && !coverageFilePath.isEmpty()
             && !coverageFilePath.startsWith("/data/")
-            && BrowserStackCoverage.INSTANCE.canAppendViaShell();
-    }
-
-    private void switchToShellAppend(String reason) {
-        shellAppendCoverage = true;
-        Logger.INSTANCE.i("BS coverage: " + reason);
+            && DeviceFarmCoverage.INSTANCE.canAppendViaShell();
     }
 
     /**
@@ -228,8 +277,8 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         try (FileOutputStream fos = new FileOutputStream(staging, /* append= */ false)) {
             fos.write(data);
         }
-        BrowserStackCoverage.INSTANCE.appendDartCoverage(
-            getTargetContext(), staging, BrowserStackCoverage.INSTANCE.newRunId());
+        DeviceFarmCoverage.INSTANCE.appendDartCoverage(
+            getTargetContext(), staging, DeviceFarmCoverage.INSTANCE.newRunId());
         byte[] bytes = new byte[(int) staging.length()];
         try (FileInputStream in = new FileInputStream(staging)) {
             int off = 0;
@@ -239,11 +288,11 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 off += read;
             }
         }
-        BrowserStackCoverage.INSTANCE.appendViaShell(this, covFile.getAbsolutePath(), bytes);
+        DeviceFarmCoverage.INSTANCE.appendViaShell(this, covFile.getAbsolutePath(), bytes);
         staging.delete();
         // Hand over only new probes and LCOV on the next append in this process.
         agent.getClass().getMethod("reset").invoke(agent);
-        BrowserStackCoverage.INSTANCE.clearDartCoverage(getTargetContext());
+        DeviceFarmCoverage.INSTANCE.clearDartCoverage(getTargetContext());
     }
 
     private static void copyFile(File from, File to) throws IOException {
@@ -260,19 +309,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     }
 
     /**
-     * <p>
-     * The native test runner needs to know what tests exist before it can execute them.
-     * To gather the tests, the native test runner (by default: AndroidJUnitRunner) runs
-     * the instrumentation during the ATO's initial run and collects the tests.
-     * </p>
-     *
-     * <p>
-     * This default behavior doesn't work with Flutter apps. That's because in Flutter
-     * apps, the tests are in the app itself, so running only the instrumentation
-     * during the initial run is not enough.
-     * The app must also be run, and queried for Dart tests.
-     * That's what this method does.
-     * </p>
+     * Starts Patrol and launches the supplied activity in the instrumentation target.
      */
     public void setUp(Class<?> activityClass) {
         if (isSupersededByGeneratedTests()) {
@@ -280,7 +317,23 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             return;
         }
 
-        launchAppUnderTest(activityClass);
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        setUp(
+                instrumentation.getTargetContext().getPackageName(),
+                activityClass.getCanonicalName()
+        );
+    }
+
+    /**
+     * Starts Patrol and launches the configured app under test.
+     */
+    public void setUp() {
+        if (isSupersededByGeneratedTests()) {
+            Logger.INSTANCE.i("PatrolJUnitRunner.setUp(): standing down, " + GENERATED_TESTS_CLASS + " runs these tests");
+            return;
+        }
+
+        setUp(requireTargetAppId(), null);
     }
 
     /**
@@ -298,49 +351,202 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
      * </p>
      */
     public void setUpGenerated(Class<?> activityClass) {
-        // Each generated class calls this from @BeforeClass, and without the ATO
-        // they all share one instrumentation process. The server binds a fixed
-        // port, so launch once and reuse it (same as the iOS static runner).
-        if (generatedSetUpDone) {
+        if (!beginGeneratedSetUp()) {
             return;
         }
-        generatedSetUpDone = true;
 
-        launchAppUnderTest(activityClass);
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        setUp(
+                instrumentation.getTargetContext().getPackageName(),
+                activityClass.getCanonicalName()
+        );
         awaitPatrolAppService();
     }
 
-    private void launchAppUnderTest(Class<?> activityClass) {
-        Logger.INSTANCE.i("PatrolJUnitRunner.setUp(): activityClass = " + activityClass.getCanonicalName());
+    /**
+     * <p>
+     * {@link #setUpGenerated(Class)} for the self-instrumenting {@code :patrolTest} layout, where
+     * the app under test is a different package and its ID comes from the test APK's metadata
+     * instead of an activity class.
+     * </p>
+     */
+    public void setUpGenerated() {
+        if (!beginGeneratedSetUp()) {
+            return;
+        }
 
-        // This code launches the app under test. It's based on ActivityTestRule#launchActivity.
-        // It's simpler because we don't have the need for that much synchronization.
-        // Currently, the only synchronization point we're interested in is when the app under test returns the list of tests.
-        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        setUp(requireTargetAppId(), null);
+        awaitPatrolAppService();
+    }
+
+    /**
+     * Whether this is the call that should launch the app for the generated test classes.
+     */
+    private boolean beginGeneratedSetUp() {
+        // Each generated class calls setUpGenerated from @BeforeClass, and without the ATO
+        // they all share one instrumentation process. The server binds a fixed
+        // port, so launch once and reuse it (same as the iOS static runner).
+        if (generatedSetUpDone) {
+            return false;
+        }
+        generatedSetUpDone = true;
+        return true;
+    }
+
+    private String requireTargetAppId() {
+        if (targetAppId == null || targetAppId.isEmpty()) {
+            throw new IllegalStateException(
+                    "Missing the app under test's application ID. Apply "
+                            + "patrol_test.gradle from :patrolTest so it can bake "
+                            + TARGET_APP_ID_METADATA
+                            + " into the test APK, or pass instrumentation argument '"
+                            + TARGET_APP_ID_ARGUMENT
+                            + "'."
+            );
+        }
+        return targetAppId;
+    }
+
+    public void setUp(String appId) {
+        setUp(appId, null);
+    }
+
+    public void setUp(String appId, String activityClassName) {
+        Logger.INSTANCE.i(
+                "PatrolJUnitRunner.setUp(): appId = " + appId
+                        + ", activityClassName = " + activityClassName
+        );
+        targetAppId = appId;
+
+        if (clearAppData) {
+            clearAppData(appId);
+        } else if (isSelfInstrumenting()) {
+            // Orchestrator starts a new tester process per JUnit case. A launcher
+            // intent only foregrounds an already-running app, whose Dart explorer
+            // will not signal ready again. Stop it so this process gets a fresh one.
+            forceStopApp(appId);
+        }
 
         PatrolServer patrolServer = new PatrolServer();
-        patrolServer.start(); // Gets killed when the instrumentation process dies. We're okay with this.
+        patrolServer.start();
 
-
-
-        // Try to get the launcher intent first, which handles activity aliases properly
-        Intent intent = instrumentation.getTargetContext().getPackageManager()
-                .getLaunchIntentForPackage(instrumentation.getTargetContext().getPackageName());
-        
-        if (intent == null) {
-            // Fallback to the original approach if no launcher intent is found
-            intent = new Intent(Intent.ACTION_MAIN);
-            intent.setClassName(instrumentation.getTargetContext(), activityClass.getCanonicalName());
-        }
-        
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        instrumentation.getTargetContext().startActivity(intent);
-
+        launchApp(appId, activityClassName);
         patrolAppServiceClient = createAppServiceClient();
+    }
+
+    private void launchApp(String appId, String activityClassName) {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+
+        // Launcher intents support activities declared through aliases.
+        Intent intent = instrumentation.getContext().getPackageManager()
+                .getLaunchIntentForPackage(appId);
+
+        if (intent == null && activityClassName != null) {
+            intent = new Intent(Intent.ACTION_MAIN);
+            intent.setClassName(appId, activityClassName);
+        }
+
+        if (intent == null) {
+            throw new IllegalStateException("No launch intent found for " + appId);
+        }
+
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        instrumentation.getContext().startActivity(intent);
     }
 
     public PatrolAppServiceClient createAppServiceClient() {
         return new PatrolAppServiceClient();
+    }
+
+    /**
+     * <p>
+     * Whether the instrumentation targets its own package, i.e. the runner runs in a
+     * separate process from the app under test.
+     * </p>
+     */
+    private boolean isSelfInstrumenting() {
+        return getContext().getPackageName().equals(getTargetContext().getPackageName());
+    }
+
+    /**
+     * Reads a value embedded in the test APK at assemble time.
+     */
+    private String readInstrumentationMetadata(String name) {
+        try {
+            android.content.pm.ApplicationInfo info =
+                    getContext()
+                            .getPackageManager()
+                            .getApplicationInfo(
+                                    getContext().getPackageName(),
+                                    android.content.pm.PackageManager.GET_META_DATA
+                            );
+            if (info.metaData == null) {
+                return null;
+            }
+            Object value = info.metaData.get(name);
+            return value == null ? null : String.valueOf(value);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
+    /**
+     * <p>
+     * Wipes the app's data (shared preferences, databases, files, granted runtime
+     * permissions) so the next Dart test starts from a clean install-like state.
+     * </p>
+     *
+     * <p>
+     * This is only possible when the runner lives outside the app process. Clearing
+     * the package that hosts the instrumentation would kill the test run itself.
+     * </p>
+     */
+    private void clearAppData(String appId) {
+        if (!appId.matches("[A-Za-z0-9._]+")) {
+            throw new IllegalArgumentException("Invalid Android package name: " + appId);
+        }
+
+        if (!isSelfInstrumenting()) {
+            throw new IllegalStateException(
+                    "Clearing app data requires the Patrol test module, because clearing "
+                            + appId + " would also kill the instrumentation hosted in it."
+            );
+        }
+
+        Logger.INSTANCE.i("PatrolJUnitRunner: clearing app data of " + appId);
+
+        final String output;
+        try {
+            output = UiDevice.getInstance(this).executeShellCommand("pm clear " + appId);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to clear app data of " + appId, e);
+        }
+
+        // A missing or not-yet-installed package reports "Failed"; treat that as fatal
+        // rather than silently running without isolation.
+        if (output == null || !output.contains("Success")) {
+            throw new IllegalStateException(
+                    "Failed to clear app data of " + appId + ": " + output
+            );
+        }
+    }
+
+    /**
+     * Stops the app under test without wiping its data. Safe only when the runner
+     * is not hosted in that app.
+     */
+    private void forceStopApp(String appId) {
+        if (!appId.matches("[A-Za-z0-9._]+")) {
+            throw new IllegalArgumentException("Invalid Android package name: " + appId);
+        }
+
+        Logger.INSTANCE.i("PatrolJUnitRunner: force-stopping " + appId);
+
+        try {
+            UiDevice.getInstance(this).executeShellCommand("am force-stop " + appId);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to force-stop " + appId, e);
+        }
     }
 
     /**
@@ -365,9 +571,45 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
         final String TAG = "PatrolJUnitRunner.setUp(): ";
 
         Logger.INSTANCE.i(TAG + "Waiting for PatrolAppService to report its readiness...");
-        PatrolServer.Companion.getAppReady().block();
+        final boolean develop = isDevelopSession();
+        final long deadline =
+                develop ? Long.MAX_VALUE : SystemClock.elapsedRealtime() + APP_READY_TIMEOUT_MS;
+        while (true) {
+            if (PatrolServer.Companion.getAppReady().block(APP_READY_POLL_MS)) {
+                Logger.INSTANCE.i(TAG + "PatrolAppService is ready to report Dart tests");
+                return;
+            }
+            if (targetAppId != null
+                    && !targetAppId.isEmpty()
+                    && !isAppProcessAlive(targetAppId)) {
+                throw new IllegalStateException(
+                        "App process " + targetAppId
+                                + " died before PatrolAppService became ready"
+                );
+            }
+            if (!develop && SystemClock.elapsedRealtime() >= deadline) {
+                throw new IllegalStateException(
+                        "PatrolAppService did not become ready within "
+                                + (APP_READY_TIMEOUT_MS / 1000)
+                                + "s"
+                );
+            }
+        }
+    }
 
-        Logger.INSTANCE.i(TAG + "PatrolAppService is ready to report Dart tests");
+    private boolean isDevelopSession() {
+        final Bundle arguments = InstrumentationRegistry.getArguments();
+        return arguments != null
+                && "true".equalsIgnoreCase(arguments.getString(DEVELOP_ARGUMENT));
+    }
+
+    private boolean isAppProcessAlive(String appId) {
+        try {
+            String output = UiDevice.getInstance(this).executeShellCommand("pidof " + appId);
+            return output != null && !output.trim().isEmpty();
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     public Object[] listDartTests() {
@@ -471,11 +713,47 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
 
         try {
             Logger.INSTANCE.i(TAG + "Requested execution");
-            RunDartTestResponse response = patrolAppServiceClient.runDartTest(name);
-            // Dump coverage NOW — Dart side has written its per-test LCOV in
-            // tearDown(), and the instrumentation process is alive. Doing this
-            // here instead of in finish() avoids racing the process teardown.
-            writeMergedCoverage();
+            // Asking for phase 0 tells the app that this runner can relaunch it for
+            // the next phases. The in-app layout can't, so it asks for no phase.
+            RunDartTestResponse response = isSelfInstrumenting()
+                    ? patrolAppServiceClient.runDartTest(name, 0L)
+                    : patrolAppServiceClient.runDartTest(name);
+
+            while (response.getResult() == Contracts.RunDartTestResponseResult.continuation) {
+                if (!isSelfInstrumenting()) {
+                    throw new IllegalStateException(
+                            "Phased Patrol tests require the self-instrumenting "
+                                    + ":patrolTest Android layout"
+                    );
+                }
+
+                final Long nextPhaseIndex = response.getNextPhaseIndex();
+                if (nextPhaseIndex == null) {
+                    throw new IllegalStateException(
+                            "A phased Patrol test returned continuation without a next phase"
+                    );
+                }
+
+                // Collect before forceStopApp below, which ends the app's coverage.
+                collectAppCoverage();
+                closePatrolAppServiceClient();
+                PatrolServer.Companion.getAppReady().close();
+                forceStopApp(targetAppId);
+                openApp(targetAppId, response.getNextPhaseLaunchUrl());
+
+                awaitPatrolAppService();
+                patrolAppServiceClient = createAppServiceClient();
+                response = patrolAppServiceClient.runDartTest(name, nextPhaseIndex);
+            }
+
+            // Dump coverage NOW, while the instrumentation process is alive (not
+            // in finish(), which races the teardown). In-app the Dart side wrote
+            // its LCOV in tearDown(); with :patrolTest the runner asks the app.
+            if (isSelfInstrumenting()) {
+                collectAppCoverage();
+            } else {
+                writeMergedCoverage();
+            }
             if (response.getResult() == Contracts.RunDartTestResponseResult.failure) {
                 throw new AssertionError("Dart test failed: " + name + "\n" + response.getDetails());
             }
@@ -491,5 +769,26 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             Logger.INSTANCE.e(TAG + e.getMessage(), e.getCause());
             throw new RuntimeException(e);
         }
+    }
+
+    private void openApp(String appId, String url) {
+        if (url == null || url.isEmpty()) {
+            launchApp(appId, null);
+            return;
+        }
+
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        intent.setPackage(appId);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        instrumentation.getContext().startActivity(intent);
+    }
+
+    private void closePatrolAppServiceClient() {
+        if (patrolAppServiceClient == null) {
+            return;
+        }
+        patrolAppServiceClient.close();
+        patrolAppServiceClient = null;
     }
 }

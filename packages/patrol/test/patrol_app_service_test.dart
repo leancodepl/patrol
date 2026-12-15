@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
+import 'package:patrol/src/phases.dart' show PatrolPhaseContinuation;
 import 'package:patrol/src/platform/contracts/contracts.dart';
 import 'package:patrol/src/platform/mobile/patrol_app_service_io.dart';
 
@@ -40,6 +41,21 @@ Future<RunDartTestResponse> _runCycle(
 }
 
 void main() {
+  group('PatrolAppService.collectCoverage()', () {
+    test('answers without coverage off Android instead of failing', () async {
+      final service = PatrolAppService(topLevelDartTestGroup: _group('', []));
+
+      final first = await service.collectCoverage();
+      final second = await service.collectCoverage();
+
+      expect(first.dartLcov, isNull);
+      expect(first.jacocoExecutionData, isNull);
+      expect(first.processId, isNotEmpty);
+      // The runner tells app processes apart by it.
+      expect(second.processId, first.processId);
+    });
+  });
+
   group('PatrolAppService.runDartTest()', () {
     late PatrolAppService service;
 
@@ -136,6 +152,118 @@ void main() {
         service.runDartTest(const RunDartTestRequest(name: 'b_test')),
         throwsA(isA<AssertionError>()),
       );
+    });
+  });
+
+  group('PatrolAppService phases', () {
+    PatrolAppService newService() =>
+        PatrolAppService(topLevelDartTestGroup: _group('', [_test('a_test')]));
+
+    test('remembers the request and the phase it asks for', () async {
+      final service = newService();
+      expect(service.currentRequest, isNull);
+
+      final response = service.runDartTest(
+        const RunDartTestRequest(name: 'a_test', phaseIndex: 2),
+      );
+      await service.testExecutionRequested;
+      expect(service.currentRequest?.phaseIndex, 2);
+
+      await service.markDartTestAsCompleted(
+        dartFileName: 'a_test',
+        passed: true,
+        details: null,
+      );
+      expect((await response).result, RunDartTestResponseResult.success);
+    });
+
+    test('relaunches the app after a passing phase with a next one', () async {
+      final service = newService();
+      final response = service.runDartTest(
+        const RunDartTestRequest(name: 'a_test'),
+      );
+      await service.testExecutionRequested;
+      expect(service.willRelaunchApp, isFalse);
+
+      service.setContinuation(
+        PatrolPhaseContinuation(
+          nextPhaseIndex: 1,
+          launchUrl: 'patrol://settings',
+        ),
+      );
+      expect(service.willRelaunchApp, isTrue);
+
+      await service.markDartTestAsCompleted(
+        dartFileName: 'a_test',
+        passed: true,
+        details: null,
+      );
+      final result = await response;
+      expect(result.result, RunDartTestResponseResult.continuation);
+      expect(result.nextPhaseIndex, 1);
+      expect(result.nextPhaseLaunchUrl, 'patrol://settings');
+      // Still true for the tests that run after it before the app is killed.
+      expect(service.willRelaunchApp, isTrue);
+    });
+
+    test('a failure reported after the phase cancels the relaunch', () async {
+      final service = newService();
+      final response = service.runDartTest(
+        const RunDartTestRequest(name: 'a_test'),
+      );
+      await service.testExecutionRequested;
+      service.setContinuation(
+        PatrolPhaseContinuation(nextPhaseIndex: 1, launchUrl: null),
+      );
+
+      // For example a tearDown that threw after the phase body passed.
+      await service.markDartTestAsCompleted(
+        dartFileName: 'a_test',
+        passed: false,
+        details: 'boom',
+      );
+
+      expect((await response).result, RunDartTestResponseResult.failure);
+      expect(service.willRelaunchApp, isFalse);
+    });
+  });
+
+  group('PatrolAppService with a build-time manifest', () {
+    final tests = _group('', [
+      _group('example_test', [_test('everywhere'), _test('android only')]),
+    ]);
+
+    test('fails every test when the manifest misses one', () async {
+      final service = PatrolAppService(
+        topLevelDartTestGroup: tests,
+        manifestTests: ['example_test everywhere'],
+      );
+
+      final response = await service.runDartTest(
+        const RunDartTestRequest(name: 'example_test everywhere'),
+      );
+
+      expect(response.result, RunDartTestResponseResult.failure);
+      expect(response.details, contains('example_test android only'));
+      expect(
+        response.details,
+        isNot(contains('\u2022 example_test everywhere')),
+      );
+    });
+
+    test('runs tests when the manifest lists all of them', () async {
+      final service = PatrolAppService(
+        topLevelDartTestGroup: tests,
+        manifestTests: ['example_test everywhere', 'example_test android only'],
+      );
+
+      final response = await _runCycle(
+        service,
+        'example_test everywhere',
+        passed: true,
+      );
+
+      expect(response.result, RunDartTestResponseResult.success);
     });
   });
 }

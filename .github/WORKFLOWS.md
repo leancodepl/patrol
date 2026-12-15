@@ -8,46 +8,46 @@ This document describes all GitHub Actions workflows used in the Patrol project.
 
 | Workflow name | Triggered | Device name | API level | Flutter version | Tags | Description |
 |--------------|-----------|-------------|-----------|----------------|------|-------------|
-| [test android device][test-android-device] | Weekly Mon 06:00 UTC | Pixel 8 Pro (shiba) | 35 | Flutter 3.38.x (stable) | `android && physical_device` | Runs E2E tests on Firebase Test Lab physical devices. Excludes `native_tests/` to reduce test duration. |
-| [test android emulator][test-android-emulator] | PR, every 12h | Pixel7 | 36, 35, 34, 33, 32 | Flutter 3.38.x (stable) | `android && emulator` | Runs E2E tests on emulator.wtf emulators across multiple API levels. Excludes `volume_test.dart` due to emulator instability issues. |
-| [test android emulator webview][test-android-emulator-webview] | PR, daily at 23:00 | Pixel7 | 31 | Flutter 3.38.x (stable) | `webview && android` | Runs webview-specific E2E tests on emulator.wtf. |
+| [test android device][test-android-device] | Weekly Mon 06:00 UTC | Pixel 8 Pro (shiba) | 35 | Flutter 3.44.x (stable) | `android && physical_device` | Runs E2E tests on Firebase Test Lab physical devices. |
+| [test android emulator][test-android-emulator] | PR, every 12h | Pixel7 | 36, 35, 34, 33, 32 | Flutter 3.44.x (stable) | `android && emulator` | Runs E2E tests on emulator.wtf emulators across multiple API levels. Excludes `volume_test.dart` due to emulator instability issues. |
+| [test android emulator webview][test-android-emulator-webview] | PR, daily at 23:00 | Pixel7 | 31 | Flutter 3.44.x (stable) | `webview && android` | Runs webview-specific E2E tests on emulator.wtf. |
 | [test flutter beta channel][test-flutter-beta] | Daily at 8:00, manual | Pixel7 | 35 | Flutter beta | — | Runs smoke test on Flutter beta channel using `example_test.dart` to verify Patrol compatibility with beta Flutter releases. |
-| [test locales on android device][test-android-locales] | Every 12h | MediumPhone.arm | 36 | Flutter 3.38.x (stable) | `locale_testing_android` | Tests locale support on Firebase Test Lab for English, French, German, Polish, and Japanese locales. Excludes `web/`, `native_tests/`, and `volume_test.dart`. |
+| [test locales on android device][test-android-locales] | Every 12h | MediumPhone.arm | 36 | Flutter 3.44.x (stable) | `locale_testing_android` | Tests locale support on Firebase Test Lab for English, French, German, Polish, and Japanese locales. Excludes `web/` and `volume_test.dart`. |
 
 ### iOS Testing
 
 | Workflow name | Triggered | Device name | iOS version | Flutter version | Tags | Description |
 |--------------|-----------|-------------|-------------|----------------|------|-------------|
-| [test ios device][test-ios-device] | Weekly Mon 06:00 UTC | iPhone 16 Pro | 18.3 | Flutter 3.38.x (stable) | `ios && physical_device` | Runs E2E tests on Firebase Test Lab physical devices. Excludes `native_tests/`, `overflow_test.dart`, and specific permission tests (`clear_permissions_test.dart`, `deny_many_permissions_test.dart`, `deny_many_permissions_twice_test.dart`) because camera permissions are not cleared between tests on physical devices. |
-| [test ios simulator][test-ios-simulator] | PR only | iPhone 17 | 26.2 | Flutter 3.38.x (stable) | `ios && simulator` | Runs E2E tests on iOS simulator. Triggers on PR for changes to packages, e2e_app, and schema (excludes docs). Excludes `web/` directory, `volume_test.dart`, `service_bluetooth_test.dart`, and permission tests (`clear_permissions_test.dart`, `deny_many_permissions_twice_test.dart`, `permissions_many_test.dart`). Records one MP4 per test case via `patrol test --record-video` (saved to `dev/e2e_app/videos`, uploaded as artifacts with a download link in the job summary) plus simulator logs. Uses xcresultparser to generate JUnit reports and converts them to CTRF format for test reporting. Pins iOS runtime via `--ios 26.2` during `patrol test` and runs with `--full-isolation`. Timeout: 30 minutes. |
-| [test ios simulator webview][test-ios-simulator-webview] | Monthly on 1st | iPhone 17 Pro | 26.2 | Flutter 3.38.x (stable) | `webview && ios` | Runs webview-specific E2E tests on iOS simulator (`macos-latest`, 40 min timeout). Uses the same `patrol test --record-video` per-test recording and xcresult → JUnit → CTRF reporting flow as [test ios simulator][test-ios-simulator]. Excludes `web_example_test.dart` and `volume_test.dart`. |
-| [test locales on ios device][test-ios-locales] | No | iPhone 16 Pro | 18.3 | Flutter 3.38.x (stable) | `locale_testing_ios` | Tests locale support on Firebase Test Lab for English, French, German (de_DE), Polish, and Japanese locales. Excludes `web_example_test.dart`. Currently disabled for PR triggers. |
+| [test ios device][test-ios-device] | Weekly Mon 06:00 UTC | iPhone 16 Pro | 18.3 | Flutter 3.44.x (stable) | `ios && physical_device` | Runs E2E tests on Firebase Test Lab physical devices. Excludes `overflow_test.dart` and specific permission tests (`clear_permissions_test.dart`, `deny_many_permissions_test.dart`, `deny_many_permissions_twice_test.dart`) because camera permissions are not cleared between tests on physical devices. |
+| [test ios simulator][test-ios-simulator] | PR only | iPhone 17 | 26.2 | Flutter 3.44.x (stable) | `ios && simulator` | Runs E2E tests on iOS simulator. Triggers on PR for changes to packages, e2e_app, and schema (excludes docs). Excludes `web/` directory, `volume_test.dart`, `service_bluetooth_test.dart`, and permission tests (`clear_permissions_test.dart`, `deny_many_permissions_twice_test.dart`, `permissions_many_test.dart`). Records one MP4 per test case via `patrol test --record-video` (saved to `dev/e2e_app/videos`, uploaded as artifacts with a download link in the job summary) plus simulator logs. Uses xcresultparser to generate JUnit reports and converts them to CTRF format for test reporting. Pins iOS runtime via `--ios 26.2` during `patrol test` and runs with `--full-isolation`. Timeout: 30 minutes. |
+| [test ios simulator webview][test-ios-simulator-webview] | Monthly on 1st | iPhone 17 Pro | 26.2 | Flutter 3.44.x (stable) | `webview && ios` | Runs webview-specific E2E tests on iOS simulator (`macos-latest`, 40 min timeout). Uses the same `patrol test --record-video` per-test recording and xcresult → JUnit → CTRF reporting flow as [test ios simulator][test-ios-simulator]. Excludes `web_example_test.dart` and `volume_test.dart`. |
+| [test locales on ios device][test-ios-locales] | No | iPhone 16 Pro | 18.3 | Flutter 3.44.x (stable) | `locale_testing_ios` | Tests locale support on Firebase Test Lab for English, French, German (de_DE), Polish, and Japanese locales. Excludes `web_example_test.dart`. Currently disabled for PR triggers. |
 
 ### Other Platform Testing
 
 | Workflow name | Triggered | Flutter version | Tags | Description |
 |--------------|-----------|----------------|------|-------------|
 | [test flutter main channel][test-flutter-main] | Weekly Tue 4:00 UTC, manual | Flutter master | — | Rebases `fix/flutter-patrol-tests` onto `master`, then runs internal tests (`flutter analyze` + `flutter test` on `patrol_finders` and `patrol_cli`) against Flutter main channel. Always creates a PR with test results. Sends Slack notification on failure when triggered by schedule. |
-| [test web][test-web] | No | Flutter 3.38.x (stable) | — | Runs web-specific E2E tests on Chrome in headless mode. Triggers on PR for web-related changes. Uses target file instead of tags. |
-| [test macos][test-macos] | PR, daily at 00:00 UTC | Flutter 3.38.x (stable) | — | Runs E2E tests on macOS desktop platform. Triggers on PR for changes to packages, e2e_app, and schema (excludes docs). Runs tests from `patrol_test/macos` directory. Uses xcresultparser to generate JUnit reports and converts them to CTRF format for test reporting. |
-| [test patrol develop][test-patrol-develop] | PR (opened/synchronize on package, e2e_app, and schema changes; excludes docs), manual | Flutter 3.38.x (stable) | — | Tests `patrol develop` command on Linux (Android emulator, API 34) and macOS (iOS simulator: iPhone 17 on iOS 26.2). The macOS job pins simulator runtime and passes `--ios 26.2` to `patrol_develop_test.dart` to keep xcode destination selection deterministic. Timeout: 30 minutes per job. |
+| [test web][test-web] | No | Flutter 3.44.x (stable) | — | Runs web-specific E2E tests on Chrome in headless mode. Triggers on PR for web-related changes. Uses target file instead of tags. |
+| [test linux][test-linux] | PR | Flutter 3.44.x (stable) | — | Runs E2E tests on Linux desktop under Xvfb on `ubuntu-24.04`. Triggers on PR for changes to packages and e2e_app (excludes docs). Runs tests from `patrol_test/linux` directory (Dart-only, no native automation). Uploads the run log. |
+| [test macos][test-macos] | PR, daily at 00:00 UTC | Flutter 3.44.x (stable) | — | Runs E2E tests on macOS desktop platform. Triggers on PR for changes to packages, e2e_app, and schema (excludes docs). Runs tests from `patrol_test/macos` directory. Uses xcresultparser to generate JUnit reports and converts them to CTRF format for test reporting. |
+| [test patrol develop][test-patrol-develop] | PR (opened/synchronize on package, e2e_app, and schema changes; excludes docs), manual | Flutter 3.44.x (stable) | — | Tests `patrol develop` command on Linux (Android emulator, API 34) and macOS (iOS simulator: iPhone 17 on iOS 26.2). The macOS job pins simulator runtime and passes `--ios 26.2` to `patrol_develop_test.dart` to keep xcode destination selection deterministic. Timeout: 30 minutes per job. |
+| [test discovery modes][test-discovery-modes] | PR (on package and e2e_app changes; excludes docs), manual | Flutter 3.44.x (stable) | none | Runs two e2e test files on an Android emulator and an iOS simulator with build-time test discovery (the default), checks the generated per-file test classes under `android/patrolTest/src/main/...` (self-instrumenting layout), runs one file with `patrol test-without-building --only`, then runs the same tests with runtime discovery: `--no-emit-test-manifest` on Android, and on iOS a pre-5.0 `RunnerUITests.m` that must fall back to runtime discovery with a warning, without the file being edited. |
 
 ## Package Preparation (CI) Workflows
 
 | Workflow name | Triggered | Dart/Flutter version | Description |
 |--------------|---------|---------------------|-------------|
-| [patrol prepare][patrol-prepare] | PR (on patrol package changes), manual | Flutter 3.38.x (stable) | Runs CI checks for the `patrol` package: Android builds (Windows/Linux), Darwin code formatting (swift-format, clang-format), Flutter tests, analyzer, formatter, schema regeneration, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
-| [patrol_cli prepare][patrol_cli-prepare] | PR (on patrol_cli changes), manual | Flutter 3.38.x (stable) | Runs CI checks for `patrol_cli` package on Ubuntu and Windows: builds executable, runs tests, analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
-| [patrol_finders prepare][patrol_finders-prepare] | PR (on patrol_finders changes), manual | Flutter 3.38.x (stable) | Runs CI checks for `patrol_finders` package: tests, analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
-| [patrol_log prepare][patrol_log-prepare] | PR (on patrol_log changes), manual | Flutter 3.38.x (stable) | Runs CI checks for `patrol_log` package: analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
-| [patrol_devtools_extension prepare][patrol_devtools_extension-prepare] | PR (on devtools extension changes), manual | Flutter 3.38.x (stable) | Runs CI checks for DevTools extension: tests, analyzer, formatter, and builds extension. |
+| [patrol prepare][patrol-prepare] | PR (on patrol package changes), manual | Flutter 3.44.x (stable) | Runs CI checks for the `patrol` package: Android builds (Windows/Linux), Darwin code formatting (swift-format, clang-format), iOS and macOS release builds without the patrol CLI (CocoaPods and SwiftPM) that must contain only the empty `PatrolPlugin`, Flutter tests, `dart fix` golden tests for `lib/fix_data.yaml`, analyzer, formatter, schema regeneration, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
+| [patrol_cli prepare][patrol_cli-prepare] | PR (on patrol_cli changes), manual | Flutter 3.44.x (stable) | Runs CI checks for `patrol_cli` package on Ubuntu, Windows and macOS: builds executable, runs tests, analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). Also smoke-tests `patrol mcp` twice — normally and with a forced first run — asserting it handshakes, shuts down on stdin EOF, and writes nothing but JSON-RPC to stdout. |
+| [patrol_finders prepare][patrol_finders-prepare] | PR (on patrol_finders changes), manual | Flutter 3.44.x (stable) | Runs CI checks for `patrol_finders` package: tests, analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
+| [patrol_log prepare][patrol_log-prepare] | PR (on patrol_log changes), manual | Flutter 3.44.x (stable) | Runs CI checks for `patrol_log` package: analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
+| [patrol_devtools_extension prepare][patrol_devtools_extension-prepare] | PR (on devtools extension changes), manual | Flutter 3.44.x (stable) | Runs CI checks for DevTools extension: tests, analyzer, formatter, and builds extension. |
 | [adb prepare][adb-prepare] | PR (on adb package changes), manual | Dart 3.8 | Runs CI checks for `adb` package: tests, analyzer, formatter, pub publish dry-run, and a [pana][pana-score-action] pub.dev score check (non-blocking). |
-| [prepare e2e_app][prepare-e2e_app] | PR (on all changes except docs), manual | Flutter 3.38.x (stable) | Runs CI checks for E2E test app: Android builds (Windows/Linux) with ktlint, iOS builds with swift-format/clang-format and unit tests, Flutter tests, analyzer, and formatter. |
+| [prepare e2e_app][prepare-e2e_app] | PR (on all changes except docs), manual | Flutter 3.44.x (stable) | Runs CI checks for E2E test app: Android builds (Windows/Linux) with ktlint, iOS builds with swift-format/clang-format and unit tests, Flutter tests, analyzer, and formatter. |
 | [patrol_gen prepare][patrol_gen-prepare] | PR (on patrol_gen changes), manual | Dart 3.8 | Runs CI checks for patrol contracts generator: analyzer and formatter. |
-| [patrol_mcp prepare][patrol_mcp-prepare] | PR (on patrol_mcp changes), manual | Dart (stable) | Runs the MCP server checks on Ubuntu and Windows against the newest and floor `patrol_cli` (from pub.dev): a smoke test (starts, handshakes, shuts down on stdin EOF), unit tests (`dart test`), and a [pana][pana-score-action] pub.dev score check (non-blocking). The floor run guards against a stale `patrol_cli` constraint. |
-| [patrol_mcp cli-compat][patrol_mcp-cli-compat] | PR (on patrol_cli `lib/` or pubspec changes), manual | Flutter 3.38.x (stable) | Non-blocking: builds `patrol_mcp` against the PR's local `patrol_cli` and warns (annotation + job summary, never fails CI) if the barrel API it consumes broke. |
 
-Package-level `pana` scoring only runs for packages published to pub.dev (`patrol`, `patrol_cli`, `patrol_finders`, `patrol_log`, `adb`, `patrol_mcp`) — `patrol_devtools_extension` and `patrol_gen` set `publish_to: none` and are skipped. Each of those prepare workflows has a dedicated `pana-score` job that runs the [pana-score][pana-score-action] composite action from `leancodepl/mobile-tools`, which scores the package the same way pub.dev would, publishes a `pana (<package>)` commit status, and writes a Markdown breakdown to the job summary. The step uses `continue-on-error: true` so a low score is informational and never blocks the PR.
+Package-level `pana` scoring only runs for packages published to pub.dev (`patrol`, `patrol_cli`, `patrol_finders`, `patrol_log`, `adb`) — `patrol_devtools_extension` and `patrol_gen` set `publish_to: none` and are skipped. Each of those prepare workflows has a dedicated `pana-score` job that runs the [pana-score][pana-score-action] composite action from `leancodepl/mobile-tools`, which scores the package the same way pub.dev would, publishes a `pana (<package>)` commit status, and writes a Markdown breakdown to the job summary. The step uses `continue-on-error: true` so a low score is informational and never blocks the PR.
 
 ## Publishing Workflows
 
@@ -117,7 +117,7 @@ All three use the local [check-semver][check-semver-action] composite action. It
 
 ## Notes
 
-- Most test workflows run on Flutter 3.38.x from the stable channel
+- Most test workflows run on Flutter 3.44.x from the stable channel
 - Test workflows use various testing services:
   - Firebase Test Lab (FTL) for Android/iOS physical devices
   - emulator.wtf for Android emulators
@@ -131,10 +131,8 @@ All three use the local [check-semver][check-semver-action] composite action. It
 
 Test workflows use a tag-based system to select which tests to run. Tests are tagged in their source files using the `tags` parameter.
 
-All tests in both the main `patrol_test` directory and the `patrol_test/native_tests` directory use the same tagging system.
-
 **Common tags:**
-- **Platform**: `android`, `ios`, `web`, `macos`
+- **Platform**: `android`, `ios`, `web`, `macos`, `linux`
 - **Environment**: `physical_device`, `emulator`, `simulator`
 - **Features**: `webview`, `locale_testing_android`, `locale_testing_ios`
 
@@ -149,13 +147,8 @@ Workflows use the `--tags` flag with boolean expressions to select which tests t
 
 A test is selected if it matches ALL conditions in the boolean expression (AND operator). Tests can declare multiple tags in their `tags` parameter array, and the workflow filter will match tests that satisfy the expression.
 
-**Test directories:**
-- `dev/e2e_app/patrol_test/` - Main test directory with platform.mobile API tests
-- `dev/e2e_app/patrol_test/native_tests/` - Tests using deprecated native/native2 API (both directories use the same tagging system)
-
-**Test exclusions for physical device workflows:**
-- Physical device workflows ([test android device][test-android-device], [test ios device][test-ios-device]) exclude the entire `patrol_test/native_tests/` directory to reduce test duration on expensive cloud testing infrastructure
-- This is configured using the `--exclude` flag: `--exclude=patrol_test/web/,patrol_test/native_tests/,patrol_test/volume_test.dart`
+**Test exclusions:**
+- Workflows skip tests with the `--exclude` flag, for example `--exclude=patrol_test/web/,patrol_test/volume_test.dart`
 
 <!-- Link definitions -->
 [test-android-device]: workflows/test-android-device.yaml
@@ -170,8 +163,10 @@ A test is selected if it matches ALL conditions in the boolean expression (AND o
 [test-ios-simulator-webview]: workflows/test-ios-simulator-webview.yaml
 [test-ios-locales]: workflows/test-ios-locales.yaml
 [test-web]: workflows/test-web.yaml
+[test-linux]: workflows/test-linux.yaml
 [test-macos]: workflows/test-macos.yaml
 [test-patrol-develop]: workflows/test-patrol-develop.yaml
+[test-discovery-modes]: workflows/test-build-time-discovery.yaml
 [patrol-prepare]: workflows/patrol-prepare.yaml
 [patrol_cli-prepare]: workflows/patrol_cli-prepare.yaml
 [patrol_finders-prepare]: workflows/patrol_finders-prepare.yaml
@@ -180,8 +175,6 @@ A test is selected if it matches ALL conditions in the boolean expression (AND o
 [adb-prepare]: workflows/adb-prepare.yaml
 [prepare-e2e_app]: workflows/prepare-e2e_app.yaml
 [patrol_gen-prepare]: workflows/patrol_gen-prepare.yaml
-[patrol_mcp-prepare]: workflows/patrol_mcp-prepare.yaml
-[patrol_mcp-cli-compat]: workflows/patrol_mcp-cli-compat.yaml
 [patrol-publish]: workflows/patrol-publish.yaml
 [patrol_cli-publish]: workflows/patrol_cli-publish.yaml
 [patrol_finders-publish]: workflows/patrol_finders-publish.yaml

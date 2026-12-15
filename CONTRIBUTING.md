@@ -72,8 +72,6 @@ Native methods API is generated from a schema. If you wish to modify any of thes
 3. Run `./gen_from_schema` script to regenerate the contracts.
 4. Implement these methods on the native side.
 
-Note: On iOS, during development you should remove `#if PATROL_ENABLED` from `AutomatorServer.swift` and `Automator.swift` to make code completion work.
-
 ## Working with patrol_devtools_extension
 
 If you plan to use the local version of Patrol to test/modify the Patrol DevTools extension, you need to deploy it first. To do this, navigate to the `patrol_devtools_extension` folder and run the `./publish_to_patrol_extension` script.

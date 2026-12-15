@@ -19,7 +19,7 @@ class PatrolAppServiceClient {
     private val defaultPort = 8082
     val port: Int
         get() {
-            val portStr = BuildConfig.PATROL_APP_PORT
+            val portStr = patrolBuildConfigString("PATROL_APP_PORT")
             if (portStr == null) {
                 Logger.i("PATROL_APP_PORT is null, falling back to default ($defaultPort)")
                 return defaultPort
@@ -51,6 +51,18 @@ class PatrolAppServiceClient {
     fun runDartTest(name: String): Contracts.RunDartTestResponse {
         Logger.i("PatrolAppServiceClient.runDartTest($name)")
         return client.runDartTest(Contracts.RunDartTestRequest(name))
+    }
+
+    @Throws(PatrolAppServiceClientException::class)
+    fun runDartTest(name: String, phaseIndex: Long): Contracts.RunDartTestResponse {
+        Logger.i("PatrolAppServiceClient.runDartTest($name, phaseIndex=$phaseIndex)")
+        return client.runDartTest(Contracts.RunDartTestRequest(name, phaseIndex))
+    }
+
+    @Throws(PatrolAppServiceClientException::class)
+    fun collectCoverage(): Contracts.CollectCoverageResponse {
+        Logger.i("PatrolAppServiceClient.collectCoverage()")
+        return client.collectCoverage()
     }
 
     fun close() {

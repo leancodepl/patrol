@@ -2,25 +2,46 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:meta/meta.dart';
+import 'package:path/path.dart' as p;
+import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/commands/dart_define_utils.dart';
 import 'package:patrol_cli/src/commands/develop_options.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
+import 'package:patrol_cli/src/crossplatform/flutter_version_at_least.dart';
+import 'package:patrol_cli/src/crossplatform/restart_failure.dart';
+import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart' hide BuildMode;
 import 'package:patrol_cli/src/pubspec_reader.dart';
+import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
 import 'package:patrol_cli/src/web/web_test_backend.dart';
 import 'package:patrol_log/patrol_log.dart';
+
+export 'package:patrol_cli/src/crossplatform/restart_failure.dart';
+
+// TODO: Drop this gate once patrol's pubspec requires Flutter 3.47.0,
+// which makes it unreachable.
+const _minWebDevelopFlutter = '3.47.0';
+
+/// Whether [flutterVersion] carries flutter/flutter#183838 (see
+/// [flutterVersionAtLeast] for prereleases and unknown versions).
+@visibleForTesting
+bool supportsWebHotRestart(String flutterVersion) =>
+    flutterVersionAtLeast(flutterVersion, _minWebDevelopFlutter);
 
 /// Result of a completed test execution within a develop session.
 class TestCompletionResult {
@@ -38,48 +59,42 @@ class TestCompletionResult {
 ///
 /// xcodebuild launches the app, so discovery is unreliable on the iOS
 /// simulator; physical iOS devices keep discovery. macOS always uses the URL,
-/// Android and web use discovery.
+/// Android, web, and Windows use discovery. Linux develop runs `flutter run`
+/// instead of attaching.
 @visibleForTesting
 bool shouldAttachUsingUrl(Device device) => switch (device.targetPlatform) {
   TargetPlatform.macOS => true,
   TargetPlatform.iOS => !device.real,
-  TargetPlatform.android || TargetPlatform.web => false,
+  TargetPlatform.android ||
+  TargetPlatform.web ||
+  TargetPlatform.windows ||
+  TargetPlatform.linux => false,
 };
 
 /// Orchestrates a patrol develop session.
 ///
 /// This service contains the core logic previously in [DevelopCommand.run()],
 /// extracted so it can be called from both the CLI and the MCP server.
+
 class DevelopService {
   DevelopService({
-    required DeviceFinder deviceFinder,
-    required TestFinderFactory testFinderFactory,
-    required TestBundler testBundler,
-    required DartDefinesReader dartDefinesReader,
-    required CompatibilityChecker compatibilityChecker,
-    required PubspecReader pubspecReader,
-    required AndroidTestBackend androidTestBackend,
-    required IOSTestBackend iosTestBackend,
-    required MacOSTestBackend macosTestBackend,
-    required WebTestBackend webTestBackend,
-    required FlutterTool flutterTool,
-    required Logger logger,
-    required Stream<List<int>> stdin,
+    required this._deviceFinder,
+    required this._testFinderFactory,
+    required this._testBundler,
+    required this._dartDefinesReader,
+    required this._compatibilityChecker,
+    required this._pubspecReader,
+    required this._androidTestBackend,
+    required this._iosTestBackend,
+    required this._macosTestBackend,
+    required this._webTestBackend,
+    required this._linuxTestBackend,
+    required this._flutterTool,
+    required this._logger,
+    required this._stdin,
     this.onTestsCompleted,
     this.onLogEntry,
-  }) : _deviceFinder = deviceFinder,
-       _testFinderFactory = testFinderFactory,
-       _testBundler = testBundler,
-       _dartDefinesReader = dartDefinesReader,
-       _compatibilityChecker = compatibilityChecker,
-       _pubspecReader = pubspecReader,
-       _androidTestBackend = androidTestBackend,
-       _iosTestBackend = iosTestBackend,
-       _macosTestBackend = macosTestBackend,
-       _webTestBackend = webTestBackend,
-       _flutterTool = flutterTool,
-       _logger = logger,
-       _stdin = stdin;
+  });
 
   /// Optional callback invoked when the test backend process finishes,
   /// before [run] itself returns. This allows callers (e.g. MCP) to react
@@ -98,14 +113,330 @@ class DevelopService {
   final IOSTestBackend _iosTestBackend;
   final MacOSTestBackend _macosTestBackend;
   final WebTestBackend _webTestBackend;
+  final LinuxTestBackend _linuxTestBackend;
   final FlutterTool _flutterTool;
   final Logger _logger;
   final Stream<List<int>> _stdin;
 
   Device? _device;
 
+  /// What [restartInto] needs from the running session; set by [run] once it
+  /// generated the bundle.
+  ({String testDirectory, String testFileSuffix})? _bundleTarget;
+
+  /// The test file the session runs; set by [run] and by a [restartInto] that
+  /// succeeded.
+  String? _currentTestFile;
+
+  /// The target of the [restartInto] that is running.
+  String? _switchingTo;
+
+  /// The dart-defines the running `flutter attach` compiles with; set by [run]
+  /// and by a [restartInto] that replaced `flutter attach`.
+  Map<String, String> _attachDartDefines = const {};
+
+  /// The dart-defines of [_attachDartDefines] that patrol sets itself; set by
+  /// [run].
+  Set<String> _internalDartDefineKeys = const {};
+
+  /// The entrypoint the session compiles; set by [run].
+  String _entrypointPath = '';
+
+  /// Whether [dartDefines] would change what the session compiles with, which
+  /// takes a new `flutter attach` instead of a plain hot restart.
+  bool changesDartDefines(Map<String, String> dartDefines) => dartDefines
+      .entries
+      .any((define) => _attachDartDefines[define.key] != define.value);
+
+  /// While false, log entries are not passed to [onLogEntry]: they belong to
+  /// the program a hot restart is replacing.
+  var _acceptLogEntries = true;
+
+  void _onBackendLogEntry(Entry entry) {
+    if (_acceptLogEntries) {
+      onLogEntry?.call(entry);
+    }
+  }
+
   /// The device discovered during the last [run] call.
   Device? get device => _device;
+
+  /// The Chrome debugger port used by the web develop session.
+  String? get webDebuggerPort => _webTestBackend.debuggerPort;
+
+  /// The Chrome tab the web develop session's app runs in.
+  String? get webAppPageId => _webTestBackend.appPageId;
+
+  /// Fails fast when the SDK predates flutter/flutter#183838. Without it a web
+  /// Hot Restart reports success and keeps serving the previous test bundle.
+  void _assertWebHotRestartSupported(FlutterCommand flutterCommand) {
+    final String version;
+    try {
+      version = FlutterVersion.fromCLI(flutterCommand).version;
+    } on Object catch (err) {
+      _logger.detail('Could not read the Flutter version: $err');
+      return;
+    }
+
+    if (!supportsWebHotRestart(version)) {
+      throwToolExit(
+        'patrol develop on web requires Flutter $_minWebDevelopFlutter or '
+        'newer, but found $version.\n'
+        'Older SDKs report a successful Hot Restart and keep serving the '
+        'previous test bundle, so your changes would silently do nothing.\n'
+        'patrol runs the `flutter` on PATH. If your project pins a newer SDK, '
+        'point patrol at it with --flutter-command, '
+        'e.g. --flutter-command "fvm flutter".',
+      );
+    }
+  }
+
+  /// Completes once the session will act on a hot restart. A web session is
+  /// driven by its own `flutter run`, the others by `flutter attach`, which
+  /// fails this with a [ToolExit] naming why it exited. Only the session's own
+  /// one ever completes, and callers ask before [run] has picked the device.
+  Future<void> get hotRestartReady {
+    // Checked first: an attach that died after attaching has already completed
+    // its readiness, which would win the race below.
+    if (_flutterTool.attachFailure case final failure?) {
+      return Future.error(ToolExit(failure));
+    }
+    return Future.any([
+      _webTestBackend.hotRestartReady,
+      _flutterTool.hotRestartReady,
+      _flutterTool.attachFailed.then<void>((reason) => throw ToolExit(reason)),
+    ]);
+  }
+
+  /// Hot-restarts the running session into the test file [target] resolves
+  /// to. The native app does not depend on the test file, so no build runs.
+  ///
+  /// [dartDefines] are set on top of the session's own. A value that changes
+  /// what the session compiles with replaces its `flutter attach`, which keeps
+  /// them for later restarts too; defines read by native code still need a
+  /// new build.
+  ///
+  /// Returns null once the app runs the new test. Otherwise returns why it
+  /// does not; the session then keeps running the previous test, and the
+  /// bundle is restored so a later restart reruns it. A switch that is still
+  /// running refuses another one. A switch that outlives [timeout] stays in
+  /// flight: [RestartFailure.settled] reports how it ends, and its bookkeeping
+  /// happens then.
+  Future<RestartFailure?> restartInto(
+    String target, {
+    Map<String, String> dartDefines = const {},
+    Duration timeout = const Duration(minutes: 2),
+  }) async {
+    if (_switchingTo case final other?) {
+      return RestartFailure(
+        'The hot restart into $other is still running. Wait for it to end, '
+        'then switch again.',
+        kind: RestartFailureKind.busy,
+      );
+    }
+    final bundleTarget = _bundleTarget;
+    if (bundleTarget == null) {
+      return const RestartFailure(
+        'This develop session runs a bundle it did not generate '
+        '(--no-generate-bundle), so it cannot switch test files. Quit and '
+        'start a session for the other file.',
+        kind: RestartFailureKind.refused,
+      );
+    }
+    final isWeb = _device?.targetPlatform == TargetPlatform.web;
+
+    final patrolOwned = dartDefines.keys.where(
+      _internalDartDefineKeys.contains,
+    );
+    if (patrolOwned.isNotEmpty) {
+      return RestartFailure(
+        'patrol sets ${patrolOwned.join(', ')} itself; leave '
+        '${patrolOwned.length == 1 ? 'it' : 'them'} out of dartDefines.',
+        kind: RestartFailureKind.refused,
+      );
+    }
+    final reattach = changesDartDefines(dartDefines);
+    if (reattach && isWeb) {
+      return const RestartFailure(
+        'Changing dart-defines in a running session is not supported on web '
+        'yet. Run again with reset: true to start a session with them.',
+        kind: RestartFailureKind.refused,
+      );
+    }
+    final newDartDefines = {..._attachDartDefines, ...dartDefines};
+
+    final String testFile;
+    try {
+      testFile = _testFinderFactory
+          .create(bundleTarget.testDirectory)
+          .findTest(target, bundleTarget.testFileSuffix);
+    } on ToolExit catch (err) {
+      return RestartFailure(err.message, kind: RestartFailureKind.refused);
+    }
+
+    final bundle = _testBundler.getBundledTestFile(bundleTarget.testDirectory);
+    final previousBundle = bundle.existsSync()
+        ? bundle.readAsStringSync()
+        : null;
+    _testBundler.createDevelopTestBundle(bundleTarget.testDirectory, testFile);
+
+    final previousDartDefines = _attachDartDefines;
+    // A replaced `flutter attach` compiles with the new defines whether or not
+    // the restart through it succeeds.
+    var attachHasNewDefines = reattach;
+    if (reattach) {
+      _attachDartDefines = newDartDefines;
+    }
+    void settle(RestartFailure? failure) {
+      if (failure == null) {
+        _currentTestFile = testFile;
+        return;
+      }
+      if (!attachHasNewDefines) {
+        _attachDartDefines = previousDartDefines;
+      }
+      if (previousBundle != null) {
+        bundle.writeAsStringSync(previousBundle);
+      }
+    }
+
+    final failure = await _restartWithOutcome(
+      target,
+      timeout: timeout,
+      start: (onCompleted, onFailed) {
+        if (reattach) {
+          unawaited(
+            _flutterTool
+                .reattach(
+                  dartDefines: newDartDefines,
+                  onCompleted: onCompleted,
+                  onFailed: onFailed,
+                )
+                .catchError((Object err) {
+                  if (err is StateError) {
+                    attachHasNewDefines = false;
+                  }
+                  onFailed('Could not attach with the new defines: $err');
+                }),
+          );
+        } else {
+          _hotRestart(onCompleted: onCompleted, onFailed: onFailed);
+        }
+      },
+    );
+    if (failure?.settled case final settled?) {
+      unawaited(settled.then(settle));
+    } else {
+      settle(failure);
+    }
+    return failure;
+  }
+
+  /// Hot-restarts the running session into the test it runs, as `r` does.
+  ///
+  /// Returns null once the app restarted. Otherwise returns why it did not,
+  /// with the compiler output when the program does not compile. A restart
+  /// that is still running refuses another one.
+  Future<RestartFailure?> restartCurrent({
+    Duration timeout = const Duration(minutes: 2),
+  }) {
+    if (_switchingTo case final other?) {
+      return Future.value(
+        RestartFailure(
+          'The hot restart into $other is still running. Wait for it to end, '
+          'then run again.',
+          kind: RestartFailureKind.busy,
+        ),
+      );
+    }
+    return _restartWithOutcome(
+      _currentTestFile ?? 'the running test',
+      timeout: timeout,
+      start: (onCompleted, onFailed) =>
+          _hotRestart(onCompleted: onCompleted, onFailed: onFailed),
+    );
+  }
+
+  void _hotRestart({
+    required void Function() onCompleted,
+    required void Function(String compilerOutput) onFailed,
+  }) {
+    if (_device?.targetPlatform == TargetPlatform.web) {
+      unawaited(
+        _webTestBackend.hotRestart(
+          _entrypointPath,
+          onCompleted: onCompleted,
+          onFailed: onFailed,
+        ),
+      );
+    } else {
+      _flutterTool.hotRestart(onCompleted: onCompleted, onFailed: onFailed);
+    }
+  }
+
+  /// Runs the hot restart [start] begins and waits for its outcome: null once
+  /// it completed, otherwise why it did not. Log entries are held back until
+  /// then, since they belong to the program being replaced.
+  ///
+  /// `flutter attach` goes on with a restart after [timeout], so a timed out
+  /// restart keeps the gate closed and stays in flight until it ends.
+  Future<RestartFailure?> _restartWithOutcome(
+    String target, {
+    required Duration timeout,
+    required void Function(
+      void Function() onCompleted,
+      void Function(String compilerOutput) onFailed,
+    )
+    start,
+  }) async {
+    final isWeb = _device?.targetPlatform == TargetPlatform.web;
+    final outcome = Completer<RestartFailure?>();
+    void onCompleted() {
+      if (!outcome.isCompleted) {
+        outcome.complete(null);
+      }
+    }
+
+    void onFailed(String compilerOutput) {
+      if (!outcome.isCompleted) {
+        outcome.complete(
+          RestartFailure(
+            compilerOutput.isEmpty
+                ? '${isWeb ? 'flutter run' : 'flutter attach'} rejected the '
+                      'hot restart.'
+                : compilerOutput,
+            kind: RestartFailureKind.rejected,
+          ),
+        );
+      }
+    }
+
+    void end() {
+      _acceptLogEntries = true;
+      _switchingTo = null;
+    }
+
+    _acceptLogEntries = false;
+    _switchingTo = target;
+    var inFlight = false;
+    try {
+      start(onCompleted, onFailed);
+      return await outcome.future.timeout(timeout);
+    } on TimeoutException {
+      inFlight = true;
+      return RestartFailure(
+        'The hot restart into $target did not finish within '
+        '${timeout.inSeconds}s. It is still running and takes effect if it '
+        'finishes.',
+        kind: RestartFailureKind.timedOut,
+        settled: outcome.future.whenComplete(end),
+      );
+    } finally {
+      if (!inFlight) {
+        end();
+      }
+    }
+  }
 
   /// Runs the full develop flow: discover device, read config, bundle test,
   /// build, execute, and attach for hot restart.
@@ -121,14 +452,14 @@ class DevelopService {
       throwToolExit('Cannot use release build mode with develop');
     }
 
+    _bundleTarget = null;
+    _currentTestFile = target;
     if (options.generateBundle) {
       _testBundler.createDevelopTestBundle(testDirectory, target);
-    }
-    _testBundler.ensureEntrypoint(testDirectory);
-    final entrypoint = _testBundler.getEntrypointFile(testDirectory);
-    final signalSubscriptions = _registerProxyCleanupOnSignals(testDirectory);
-    Future<void> cleanupProxy() async {
-      _testBundler.deleteEntrypointProxy(testDirectory);
+      _bundleTarget = (
+        testDirectory: testDirectory,
+        testFileSuffix: config.testFileSuffix,
+      );
     }
 
     final androidFlavor = options.flavor ?? config.android.flavor;
@@ -167,11 +498,46 @@ class DevelopService {
       throwToolExit('macOS is not supported with develop');
     }
 
-    // Changes applied outside `/lib` directory are not 'hot-restarted'.
-    // This is a blocker from applying changes to test code.
-    // https://github.com/flutter/flutter/issues/175318
+    // Reject before writing the develop entrypoint proxy, so a failed run does
+    // not leave integration_test/patrol_test_bundle.dart behind.
+    if (device.targetPlatform == TargetPlatform.windows) {
+      throwToolExit('Windows is not supported with develop');
+    }
+
     if (device.targetPlatform == TargetPlatform.web) {
-      throwToolExit('Web is not supported with develop');
+      _assertWebHotRestartSupported(options.flutterCommand);
+    }
+
+    // For web, use the bundle file directly (like the test command does),
+    // because the proxy entrypoint in integration_test/ causes broken
+    // relative imports under the web compiler.
+    final isWeb = device.targetPlatform == TargetPlatform.web;
+    _flutterTool.testSwitcher = _bundleTarget == null
+        ? null
+        : TestSwitcher(
+            listTests: () => [
+              for (final testFile in testFinder.findAllTests(
+                testFileSuffix: config.testFileSuffix,
+              ))
+                p.relative(testFile),
+            ],
+            currentTest: () => switch (_currentTestFile) {
+              final testFile? => p.relative(testFile),
+              null => null,
+            },
+            switchTo: restartInto,
+          );
+    final File entrypoint;
+    if (isWeb) {
+      entrypoint = _testBundler.getBundledTestFile(testDirectory);
+    } else {
+      _testBundler.ensureEntrypoint(testDirectory);
+      entrypoint = _testBundler.getEntrypointFile(testDirectory);
+    }
+    _entrypointPath = entrypoint.path;
+    final signalSubscriptions = _registerProxyCleanupOnSignals(testDirectory);
+    Future<void> cleanupProxy() async {
+      _testBundler.deleteEntrypointProxy(testDirectory);
     }
 
     _logger.detail('Received device: ${device.name} (${device.id})');
@@ -248,11 +614,15 @@ class DevelopService {
       dartDefines,
       _dartDefinesReader,
     );
+    _attachDartDefines = mergedDartDefines;
+    _internalDartDefineKeys = internalDartDefines.keys.toSet();
 
     final flavor = switch (device.targetPlatform) {
       TargetPlatform.android => androidFlavor,
       TargetPlatform.iOS => iosFlavor,
       TargetPlatform.macOS => iosFlavor,
+      // Linux has no pubspec config, so the flavor comes only from --flavor.
+      TargetPlatform.linux => options.flavor,
       _ => null,
     };
 
@@ -267,10 +637,24 @@ class DevelopService {
       buildNumber: options.buildNumber,
     );
 
-    // Develop bundles a single target, so the generated native tests cover
-    // only that one until the next `patrol build`.
-    final emitTestManifest =
-        options.emitTestManifest ?? config.emitTestManifest;
+    warnIfEmitTestManifestOnWeb(
+      targetPlatform: device.targetPlatform,
+      flag: options.emitTestManifest,
+      logger: _logger,
+    );
+    // A hot-restart session runs through runtime discovery, so develop only
+    // generates native tests when asked to. They then cover just its target.
+    final emitTestManifest = resolveEmitTestManifest(
+      targetPlatform: device.targetPlatform,
+      flag: options.emitTestManifest,
+      pubspecValue: config.emitTestManifest,
+      testDirectory: config.projectTestDirectory,
+      logger: _logger,
+      defaultValue: false,
+      setupProblem: device.targetPlatform == TargetPlatform.iOS
+          ? _iosTestBackend.discoverySetupProblem()
+          : null,
+    );
 
     final androidOpts = AndroidAppOptions(
       flutter: flutterOpts,
@@ -279,6 +663,9 @@ class DevelopService {
       testServerPort: options.testServerPort,
       uninstall: options.uninstall,
       emitTestManifest: emitTestManifest,
+      testLayout: device.targetPlatform == TargetPlatform.android
+          ? _androidTestBackend.detectTestLayout()
+          : AndroidTestLayout.inApp,
     );
 
     final iosOpts = IOSAppOptions(
@@ -302,6 +689,11 @@ class DevelopService {
     );
 
     final webOpts = WebAppOptions(flutter: flutterOpts);
+
+    final linuxOpts = LinuxAppOptions(
+      flutter: flutterOpts,
+      appServerPort: options.appServerPort,
+    );
 
     try {
       if (prebuiltApksDir == null) {
@@ -329,6 +721,7 @@ class DevelopService {
         iosOpts,
         macosOpts,
         webOpts,
+        linuxOpts,
         uninstall: options.uninstall,
         device: device,
         openDevtools: options.openDevtools,
@@ -359,6 +752,11 @@ class DevelopService {
       TargetPlatform.iOS => () => _iosTestBackend.build(iosOpts),
       TargetPlatform.macOS => () => _macosTestBackend.build(macosOpts),
       TargetPlatform.web => () => _webTestBackend.buildForDevelop(webOpts),
+      TargetPlatform.windows => () => throwToolExit(
+        'Windows is not supported with develop',
+      ),
+      // `flutter run` builds the app in develop.
+      TargetPlatform.linux => Future<void>.value,
     };
 
     try {
@@ -386,10 +784,7 @@ class DevelopService {
     Future<void> Function()? action;
     switch (device.targetPlatform) {
       case TargetPlatform.android:
-        final packageName = androidOpts.packageName;
-        if (packageName != null) {
-          action = () => _androidTestBackend.uninstall(packageName, device);
-        }
+        action = () => _androidTestBackend.uninstall(androidOpts, device);
       case TargetPlatform.iOS:
         final bundleId = iosOpts.bundleId;
         if (bundleId != null) {
@@ -401,6 +796,8 @@ class DevelopService {
         }
       case TargetPlatform.macOS:
       case TargetPlatform.web:
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
     }
 
     try {
@@ -436,7 +833,8 @@ class DevelopService {
     AndroidAppOptions android,
     IOSAppOptions iosOpts,
     MacOSAppOptions macos,
-    WebAppOptions web, {
+    WebAppOptions web,
+    LinuxAppOptions linux, {
     required bool uninstall,
     required Device device,
     required bool openDevtools,
@@ -449,6 +847,9 @@ class DevelopService {
   }) async {
     Future<void> Function() action;
     Future<void> Function()? finalizer;
+
+    // Ends what is still running on the device when the user quits.
+    Future<void> Function()? stopOnDevice;
     String? appId;
 
     final attachUsingUrl = shouldAttachUsingUrl(device);
@@ -458,8 +859,10 @@ class DevelopService {
       showFlutterLogs: showFlutterLogs,
     );
 
+    // Patrol's own iOS log stream starts before the app does, so it sees the
+    // Dart VM service URL that a later `flutter logs` can miss.
     final vmServiceUrlCompleter =
-        attachUsingUrl && !flutterLogs.forwardFlutterLogs
+        attachUsingUrl && device.targetPlatform == TargetPlatform.iOS
         ? Completer<String>()
         : null;
 
@@ -470,8 +873,10 @@ class DevelopService {
     // `flutter attach` reports the restart into the requested target as
     // COMPLETED. Logcat delivery is asynchronous, so opening the gate when the
     // restart is merely requested could still let a buffered entry of the
-    // placeholder through.
-    var prebuiltTargetActive = prebuiltApksDir == null;
+    // placeholder through. [restartInto] closes the same gate for the test it
+    // replaces.
+    _acceptLogEntries = prebuiltApksDir == null;
+    final gatedOnLogEntry = onLogEntry == null ? null : _onBackendLogEntry;
 
     switch (device.targetPlatform) {
       case TargetPlatform.android:
@@ -485,7 +890,7 @@ class DevelopService {
                 clearTestSteps: clearTestSteps,
                 onLogEntry: onLogEntry,
                 videoConfig: videoConfig,
-                acceptLogEntries: () => prebuiltTargetActive,
+                acceptLogEntries: () => _acceptLogEntries,
               )
             : () => _androidTestBackend.execute(
                 android,
@@ -495,12 +900,21 @@ class DevelopService {
                 hideTestSteps: hideTestSteps,
                 flavor: flutterOpts.flavor,
                 clearTestSteps: clearTestSteps,
-                onLogEntry: onLogEntry,
+                onLogEntry: gatedOnLogEntry,
                 videoConfig: videoConfig,
               );
         final package = android.packageName;
-        if (package != null && uninstall) {
-          finalizer = () => _androidTestBackend.uninstall(package, device);
+        if (package != null) {
+          // Quitting with `q` and disposing on SIGINT both stop the device
+          // side; whichever comes second waits for the first.
+          Future<void>? stopping;
+          Future<void> stop() => stopping ??= _androidTestBackend
+              .stopInstrumentation(package, device);
+          stopOnDevice = stop;
+          _androidTestBackend.stopOnDispose(stop);
+          if (uninstall) {
+            finalizer = () => _androidTestBackend.uninstall(android, device);
+          }
         }
       case TargetPlatform.macOS:
         appId = macos.bundleId;
@@ -515,7 +929,7 @@ class DevelopService {
           showFlutterLogs: flutterLogs.showFlutterLogs,
           hideTestSteps: hideTestSteps,
           clearTestSteps: clearTestSteps,
-          onLogEntry: onLogEntry,
+          onLogEntry: gatedOnLogEntry,
           onVmServiceUrl: vmServiceUrlCompleter == null
               ? null
               : (url) {
@@ -542,10 +956,33 @@ class DevelopService {
           hideTestSteps: hideTestSteps,
           clearTestSteps: clearTestSteps,
           stdin: _stdin,
+          onLogEntry: gatedOnLogEntry,
+          openDevtools: openDevtools,
+        );
+      case TargetPlatform.windows:
+        throwToolExit('Windows is not supported with develop');
+      case TargetPlatform.linux:
+        action = () => _linuxTestBackend.develop(
+          _flutterTool,
+          linux,
+          device,
+          showFlutterLogs: showFlutterLogs,
+          hideTestSteps: hideTestSteps,
+          clearTestSteps: clearTestSteps,
+          onLogEntry: onLogEntry,
+          stdin: _stdin,
         );
     }
 
+    // Set once the user quits. Stopping the instrumentation ends the build,
+    // so after a quit the build ending is how the session ends, not a
+    // failure, and the session lasts until the quit cleanup is done.
+    Completer<void>? quit;
+
     try {
+      if (device.targetPlatform == TargetPlatform.android) {
+        await _androidTestBackend.startAdbServer();
+      }
       final future = action();
 
       // If the backend settles before attach returns, the app shut down early.
@@ -577,19 +1014,25 @@ class DevelopService {
       unawaited(
         future.then(
           (_) {
-            reportTestsCompleted(const TestCompletionResult(success: true));
+            if (quit == null) {
+              reportTestsCompleted(const TestCompletionResult(success: true));
+            }
             failPendingVmServiceUrl();
           },
           onError: (Object err, StackTrace st) {
-            reportTestsCompleted(
-              TestCompletionResult(success: false, error: err),
-            );
+            if (quit == null && err is! ToolInterrupted) {
+              reportTestsCompleted(
+                TestCompletionResult(success: false, error: err),
+              );
+            }
             failPendingVmServiceUrl();
           },
         ),
       );
 
-      if (device.targetPlatform != TargetPlatform.web) {
+      // Web and Linux run the app with `flutter run`, which hot restarts it.
+      if (device.targetPlatform
+          case != TargetPlatform.web && != TargetPlatform.linux) {
         final attached = _flutterTool.attachForHotRestart(
           flutterCommand: flutterOpts.command,
           deviceId: device.id,
@@ -600,7 +1043,25 @@ class DevelopService {
           attachUsingUrl: attachUsingUrl,
           debugUrl: vmServiceUrlCompleter?.future,
           forwardFlutterLogs: flutterLogs.forwardFlutterLogs,
-          onQuit: onQuitCleanup,
+          removeAdbForwards: device.targetPlatform == TargetPlatform.android,
+          // Stop the device side first, so the Gradle run waiting on
+          // `am instrument` ends on its own while the backend is disposed. The
+          // uninstall runs here because the quit handler exits the process right
+          // after this returns; it is bounded because a device that is gone
+          // never answers.
+          onQuit: () async {
+            final done = quit = Completer<void>();
+            try {
+              await stopOnDevice?.call();
+              await _boundedUninstall(finalizer);
+            } finally {
+              try {
+                await onQuitCleanup();
+              } finally {
+                done.complete();
+              }
+            }
+          },
         );
         if (prebuiltApksDir == null) {
           await attached;
@@ -631,12 +1092,12 @@ class DevelopService {
             'in at build time; hot restarting with the requested target...',
           );
           _flutterTool.hotRestart(
-            onCompleted: () => prebuiltTargetActive = true,
+            onCompleted: () => _acceptLogEntries = true,
             // The placeholder is gone once a restart was attempted, so open
             // the gate anyway; otherwise a compile error in the target would
             // keep every later entry (after the user's fix + `r`) hidden.
-            onFailed: () {
-              prebuiltTargetActive = true;
+            onFailed: (_) {
+              _acceptLogEntries = true;
               _logger.warn(
                 'Hot restart into the requested target failed. Fix the '
                 'error above and press r.',
@@ -648,12 +1109,24 @@ class DevelopService {
 
       try {
         await future;
-        reportTestsCompleted(const TestCompletionResult(success: true));
-      } catch (err) {
-        reportTestsCompleted(TestCompletionResult(success: false, error: err));
+      } on ToolInterrupted {
         rethrow;
+      } catch (err) {
+        if (quit == null) {
+          reportTestsCompleted(
+            TestCompletionResult(success: false, error: err),
+          );
+          rethrow;
+        }
       }
+      if (quit case final quit?) {
+        await quit.future;
+        return;
+      }
+      reportTestsCompleted(const TestCompletionResult(success: true));
     } on ToolExit {
+      rethrow;
+    } on ToolInterrupted {
       rethrow;
     } catch (err, st) {
       _logger
@@ -663,13 +1136,29 @@ class DevelopService {
       rethrow;
     } finally {
       try {
-        await finalizer?.call();
+        if (quit == null) {
+          await _boundedUninstall(finalizer);
+        }
       } catch (err) {
         _logger.err('Failed to call finalizer: $err');
         rethrow;
       }
     }
   }
+
+  /// Runs [finalizer], the uninstall, for at most [_uninstallTimeout]: a device
+  /// that is gone never answers it.
+  Future<void> _boundedUninstall(Future<void> Function()? finalizer) async {
+    await finalizer?.call().timeout(
+      _uninstallTimeout,
+      onTimeout: () => _logger.warn(
+        'Uninstalling the app did not finish within '
+        '${_uninstallTimeout.inSeconds}s, moving on.',
+      ),
+    );
+  }
+
+  static const _uninstallTimeout = Duration(seconds: 30);
 
   static const _defaultFailureMessage =
       'See the logs above to learn what happened. Also consider running with '
@@ -679,23 +1168,9 @@ class DevelopService {
   List<StreamSubscription<ProcessSignal>> _registerProxyCleanupOnSignals(
     String testDirectory,
   ) {
-    final subscriptions = <StreamSubscription<ProcessSignal>>[];
-
-    void cleanup(ProcessSignal signal) {
+    return watchStopSignals((signal) {
       _logger.detail('Received $signal, removing devtools proxy entrypoint');
       _testBundler.deleteEntrypointProxy(testDirectory);
-    }
-
-    subscriptions.add(ProcessSignal.sigint.watch().listen(cleanup));
-    // ProcessSignal.sigterm is not listenable on Windows and the failure
-    // surfaces as an unhandled async SignalException (not caught by a
-    // surrounding try/catch). Guard with Platform.isWindows to match the
-    // fix in patrol_mcp/_ExitSignal. Graceful cleanup on Windows still
-    // runs via the SIGINT path above and via stdio close.
-    if (!Platform.isWindows) {
-      subscriptions.add(ProcessSignal.sigterm.watch().listen(cleanup));
-    }
-
-    return subscriptions;
+    });
   }
 }

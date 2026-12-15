@@ -11,7 +11,7 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
-import 'package:platform/platform.dart';
+import 'package:platform/testing.dart';
 import 'package:process/process.dart';
 import 'package:test/test.dart';
 
@@ -167,6 +167,20 @@ void main() {
         expect(opts.bundleId, isNull);
         expect(opts.simulator, equals(false));
         expect(opts.fullIsolation, equals(false));
+        expect(opts.emitTestManifest, isTrue);
+      });
+
+      test('uses runtime discovery with --no-emit-test-manifest', () async {
+        final result = await runCommand(['--no-emit-test-manifest']);
+
+        expect(result, equals(0));
+
+        final captured = verify(
+          () => mockIosTestBackend.build(captureAny()),
+        ).captured;
+        final opts = captured.first as IOSAppOptions;
+
+        expect(opts.emitTestManifest, isFalse);
       });
 
       test('builds iOS app with release build mode', () async {
@@ -570,7 +584,7 @@ void main() {
             pubspecReader: mockPubspecReader,
             iosTestBackend: _NoopBuildIOSTestBackend(
               processManager: _FakeProcessManager(),
-              platform: FakePlatform(),
+              platform: TestNativePlatform(),
               fs: fs,
               rootDirectory: projectRoot,
               parentDisposeScope: DisposeScope(),

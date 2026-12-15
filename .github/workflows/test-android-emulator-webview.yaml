@@ -40,7 +40,7 @@ jobs:
 
     strategy:
       matrix:
-        flutter-version: ["3.38.x"]
+        flutter-version: ["3.44.x"]
         flutter-channel: ["stable"]
 
     defaults:
@@ -87,13 +87,13 @@ jobs:
         run: flutter build apk --config-only
 
       - name: patrol build android
-        run: patrol build android --tags='webview && android' --exclude patrol_test/web/,patrol_test/volume_test.dart,patrol_test/native_tests/volume_test.dart --verbose
+        run: patrol build android --tags='webview && android' --exclude patrol_test/web/,patrol_test/volume_test.dart --verbose
 
       - name: Collect APKs
         run: |
           mkdir -p "$RUNNER_TEMP/apks"
           cp build/app/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apks/"
-          cp build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/apks/"
+          cp build/patrolTest/outputs/apk/debug/patrolTest-debug.apk "$RUNNER_TEMP/apks/"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4

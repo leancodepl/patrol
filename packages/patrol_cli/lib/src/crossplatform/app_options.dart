@@ -2,6 +2,7 @@ import 'dart:convert' show base64Encode, utf8;
 
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' show basename;
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
@@ -109,6 +110,7 @@ class AndroidAppOptions {
     required this.appServerPort,
     required this.testServerPort,
     required this.uninstall,
+    required this.testLayout,
     this.emitTestManifest = false,
   });
 
@@ -117,10 +119,11 @@ class AndroidAppOptions {
   final int appServerPort;
   final int testServerPort;
   final bool uninstall;
+  final AndroidTestLayout testLayout;
 
   /// Whether to discover Dart tests at build time (host `flutter test`) and
   /// generate static JUnit test methods, so each Dart test becomes a real,
-  /// individually-selectable native test. Experimental, opt-in.
+  /// individually-selectable native test.
   final bool emitTestManifest;
 
   String get description => 'apk with entrypoint ${basename(flutter.target)}';
@@ -129,6 +132,7 @@ class AndroidAppOptions {
     // for example: assembleDevDebug, assembleRelease
     return _toGradleInvocation(
       isWindows: isWindows,
+      projectPath: ':app',
       task: 'assemble$_effectiveFlavor$_buildMode',
     );
   }
@@ -140,10 +144,13 @@ class AndroidAppOptions {
     required bool isWindows,
     ({String initScript, String outputDir})? testUtilExport,
   }) {
-    // for example: assembleDevDebugAndroidTest, assembleReleaseAndroidTest
+    final selfInstrumenting = testLayout == AndroidTestLayout.selfInstrumenting;
     final cmd = _toGradleInvocation(
       isWindows: isWindows,
-      task: 'assemble$_effectiveFlavor${_buildMode}AndroidTest',
+      projectPath: selfInstrumenting ? ':patrolTest' : ':app',
+      task: selfInstrumenting
+          ? 'assemble$_effectiveFlavor$_buildMode'
+          : 'assemble$_effectiveFlavor${_buildMode}AndroidTest',
       noUninstallAfterTests: !uninstall,
     );
     if (testUtilExport != null) {
@@ -166,20 +173,27 @@ class AndroidAppOptions {
   List<String> toGradleConnectedTestInvocation({
     required bool isWindows,
     String? onlyTestClass,
+    String? targetAppId,
+    bool develop = false,
   }) {
-    // for example: connectedDevDebugAndroidTest, connectedReleaseAndroidTest
+    final projectPath = testLayout == AndroidTestLayout.selfInstrumenting
+        ? ':patrolTest'
+        : ':app';
     return _toGradleInvocation(
       isWindows: isWindows,
+      projectPath: projectPath,
       task: 'connected$_effectiveFlavor${_buildMode}AndroidTest',
       noUninstallAfterTests: !uninstall,
       // Restrict the run to the generated static class (the Android analog of
       // iOS `-only-testing`). This also stops the parameterized host class from
       // performing its runtime discovery launch.
       onlyTestClass: onlyTestClass,
+      targetAppId: targetAppId,
+      develop: develop,
     );
   }
 
-  List<String> toGradleAppDependencies({required bool isWindows}) {
+  List<String> toGradleTestDependencies({required bool isWindows}) {
     final List<String> cmd;
     if (isWindows) {
       cmd = <String>[r'.\gradlew.bat'];
@@ -188,7 +202,10 @@ class AndroidAppOptions {
     }
 
     // Add Gradle task
-    cmd.add(':app:dependencies');
+    final projectPath = testLayout == AndroidTestLayout.selfInstrumenting
+        ? ':patrolTest'
+        : ':app';
+    cmd.add('$projectPath:dependencies');
 
     return cmd;
   }
@@ -206,9 +223,12 @@ class AndroidAppOptions {
   /// Translates these options into a proper Gradle invocation.
   List<String> _toGradleInvocation({
     required bool isWindows,
+    required String projectPath,
     required String task,
     bool noUninstallAfterTests = false,
     String? onlyTestClass,
+    String? targetAppId,
+    bool develop = false,
   }) {
     final List<String> cmd;
     if (isWindows) {
@@ -218,7 +238,7 @@ class AndroidAppOptions {
     }
 
     // Add Gradle task
-    cmd.add(':app:$task');
+    cmd.add('$projectPath:$task');
 
     // Add Dart test target
     final target = '-Ptarget=${flutter.target}';
@@ -272,7 +292,18 @@ class AndroidAppOptions {
         '-Pandroid.testInstrumentationRunnerArguments.class=$onlyTestClass',
       );
     }
-
+    if (targetAppId != null) {
+      cmd.add(
+        '-Pandroid.testInstrumentationRunnerArguments.patrolAppId=$targetAppId',
+      );
+    }
+    // Develop never marks PatrolAppService ready; the runner must not apply the
+    // normal app-ready deadline (see PatrolJUnitRunner.awaitPatrolAppService).
+    if (develop) {
+      cmd.add(
+        '-Pandroid.testInstrumentationRunnerArguments.patrolDevelop=true',
+      );
+    }
     return cmd;
   }
 }
@@ -310,7 +341,7 @@ class IOSAppOptions {
 
   /// Whether to discover Dart tests at build time (host `flutter test`) and
   /// embed a manifest into the test bundle, so the native runner can skip the
-  /// runtime discovery launch. Experimental, opt-in.
+  /// runtime discovery launch.
   final bool emitTestManifest;
 
   String get description {
@@ -371,7 +402,6 @@ class IOSAppOptions {
       ],
       '-quiet',
       ...['-derivedDataPath', '../build/ios_integ'],
-      r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
       r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
       'OTHER_CFLAGS=\$(inherited) -D FULL_ISOLATION=${fullIsolation ? 1 : 0} -D CLEAR_PERMISSIONS=${clearIOSPermissions ? 1 : 0} -D PATROL_SCREENSHOT_ON_FAILURE=${screenshotOnFailure ? 1 : 0}',
     ];
@@ -431,6 +461,7 @@ class MacOSAppOptions {
     required this.configuration,
     required this.appServerPort,
     required this.testServerPort,
+    this.emitTestManifest = false,
   });
 
   final FlutterAppOptions flutter;
@@ -439,6 +470,11 @@ class MacOSAppOptions {
   final String configuration;
   final int appServerPort;
   final int testServerPort;
+
+  /// Whether to discover Dart tests at build time (host `flutter test`) and
+  /// generate static XCTest methods, so each Dart test becomes a real,
+  /// individually-selectable native test.
+  final bool emitTestManifest;
 
   String get description {
     return 'app with entrypoint ${basename(flutter.target)} for macos';
@@ -489,7 +525,6 @@ class MacOSAppOptions {
       ...['-configuration', configuration],
       '-quiet',
       ...['-derivedDataPath', '../build/macos_integ'],
-      r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
       r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
     ];
 
@@ -498,15 +533,28 @@ class MacOSAppOptions {
 
   /// Translates these options into a proper `xcodebuild test-without-building`
   /// invocation.
+  ///
+  /// [onlyTesting] and [staticRunner] restrict the run the same way as in
+  /// [IOSAppOptions.testWithoutBuildingInvocation].
   List<String> testWithoutBuildingInvocation(
     Device device, {
     required String xcTestRunPath,
     required String resultBundlePath,
+    List<String> onlyTesting = const [],
+    bool staticRunner = false,
   }) {
     final cmd = [
       ...['xcodebuild', 'test-without-building'],
       ...['-xctestrun', xcTestRunPath],
-      ...['-only-testing', 'RunnerUITests/RunnerUITests'],
+      if (onlyTesting.isNotEmpty)
+        for (final selector in onlyTesting) ...[
+          '-only-testing',
+          'RunnerUITests/$selector',
+        ]
+      else if (!staticRunner) ...[
+        '-only-testing',
+        'RunnerUITests/RunnerUITests',
+      ],
       ...['-destination', 'platform=macOS'],
       ...['-resultBundlePath', resultBundlePath],
       '-verbose',
@@ -514,6 +562,72 @@ class MacOSAppOptions {
 
     return cmd;
   }
+}
+
+class LinuxAppOptions {
+  const LinuxAppOptions({required this.flutter, required this.appServerPort});
+
+  final FlutterAppOptions flutter;
+  final int appServerPort;
+
+  String get description {
+    return 'app with entrypoint ${basename(flutter.target)} for linux';
+  }
+
+  /// Translates these options into a `flutter build linux` invocation, which
+  /// builds the app bundle that the Linux driver launches once per test.
+  List<String> toFlutterBuildInvocation(BuildMode buildMode) {
+    return [
+      ...[flutter.command.executable, ...flutter.command.arguments],
+      ...['build', 'linux'],
+      '--no-version-check',
+      '--suppress-analytics',
+      '--${buildMode.name}', // for example '--debug',
+      if (flutter.flavor case final flavor?) ...['--flavor', flavor],
+      if (flutter.buildName case final buildName?) ...[
+        '--build-name',
+        buildName,
+      ],
+      if (flutter.buildNumber case final buildNumber?) ...[
+        '--build-number',
+        buildNumber,
+      ],
+      if (flutter.noTreeShakeIcons) '--no-tree-shake-icons',
+      ...['--target', flutter.target],
+      ..._dartDefineArgs,
+    ];
+  }
+
+  /// Translates these options into a `flutter run` invocation for
+  /// `patrol develop`.
+  ///
+  /// `flutter attach` can't find the Dart VM service of a desktop app it
+  /// didn't start, so develop runs the app through `flutter run` and forwards
+  /// the hot restart keys to it.
+  List<String> toFlutterRunInvocation({required String deviceId}) {
+    return [
+      ...[flutter.command.executable, ...flutter.command.arguments],
+      'run',
+      '--no-version-check',
+      '--suppress-analytics',
+      ...['-d', deviceId],
+      '--${flutter.buildMode.name}',
+      if (flutter.flavor case final flavor?) ...['--flavor', flavor],
+      ...['--target', flutter.target],
+      ..._dartDefineArgs,
+    ];
+  }
+
+  List<String> get _dartDefineArgs => [
+    for (final dartDefine in flutter.dartDefines.entries) ...[
+      '--dart-define',
+      '${dartDefine.key}=${dartDefine.value}',
+    ],
+    for (final dartDefineFromFilePath in flutter.dartDefineFromFilePaths) ...[
+      '--dart-define-from-file',
+      dartDefineFromFilePath,
+    ],
+  ];
 }
 
 class WebAppOptions {
@@ -655,7 +769,10 @@ class WebAppOptions {
   }
 
   /// Translates these options into a proper flutter build invocation.
-  List<String> toFlutterBuildInvocation() {
+  ///
+  /// [output] is the absolute directory to compile into; Flutter's default of
+  /// `build/web` is used when it is null.
+  List<String> toFlutterBuildInvocation({String? output}) {
     final cmd = [
       flutter.command.executable,
       ...flutter.command.arguments,
@@ -663,6 +780,7 @@ class WebAppOptions {
       'web',
       '--target=${flutter.target}',
       '--${flutter.buildMode.name}',
+      if (output != null) '--output=$output',
       // Note: --flavor is not supported for web, so we don't include it
       ...flutter.dartDefines.entries.map(
         (e) => '--dart-define=${e.key}=${e.value}',

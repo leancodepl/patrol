@@ -5,3 +5,11 @@ analyzer:
     - custom_lint
   exclude:
     - lib/**/*.g.dart
+    - build/**
+    - test_fixes/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**

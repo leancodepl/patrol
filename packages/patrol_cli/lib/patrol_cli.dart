@@ -1,12 +1,8 @@
 /// Public API for driving a patrol develop session programmatically.
-///
-/// This barrel file re-exports the types needed by consumers such as the
-/// patrol_mcp server, so they don't have to import implementation files
-/// from `lib/src/`.
 library;
 
 export 'package:patrol_log/patrol_log.dart'
-    show ConfigEntry, Entry, TestEntry, TestEntryStatus;
+    show ConfigEntry, Entry, ErrorEntry, TestEntry, TestEntryStatus;
 export 'src/base/command_line.dart';
 export 'src/commands/develop_options.dart';
 export 'src/commands/develop_service.dart';

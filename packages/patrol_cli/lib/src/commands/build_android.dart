@@ -4,13 +4,16 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' show join;
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/commands/dart_define_utils.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
+import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
@@ -18,22 +21,15 @@ import 'package:patrol_cli/src/test_finder.dart';
 
 class BuildAndroidCommand extends PatrolCommand {
   BuildAndroidCommand({
-    required TestFinderFactory testFinderFactory,
-    required TestBundler testBundler,
-    required DartDefinesReader dartDefinesReader,
-    required PubspecReader pubspecReader,
-    required AndroidTestBackend androidTestBackend,
-    required Analytics analytics,
-    required Logger logger,
-    required CompatibilityChecker compatibilityChecker,
-  }) : _testFinderFactory = testFinderFactory,
-       _testBundler = testBundler,
-       _dartDefinesReader = dartDefinesReader,
-       _pubspecReader = pubspecReader,
-       _androidTestBackend = androidTestBackend,
-       _analytics = analytics,
-       _logger = logger,
-       _compatibilityChecker = compatibilityChecker {
+    required this._testFinderFactory,
+    required this._testBundler,
+    required this._dartDefinesReader,
+    required this._pubspecReader,
+    required this._androidTestBackend,
+    required this._analytics,
+    required this._logger,
+    required this._compatibilityChecker,
+  }) {
     usesTargetOption();
     usesBuildModeOption();
     usesFlavorOption();
@@ -244,13 +240,26 @@ class BuildAndroidCommand extends PatrolCommand {
       appServerPort: super.appServerPort,
       testServerPort: super.testServerPort,
       uninstall: uninstall,
-      emitTestManifest:
-          optionalBoolArg('emit-test-manifest') ?? config.emitTestManifest,
+      testLayout: _androidTestBackend.detectTestLayout(),
+      // A --develop build bundles one target for a hot-restart session, which
+      // runs through runtime discovery.
+      emitTestManifest: resolveEmitTestManifest(
+        targetPlatform: TargetPlatform.android,
+        flag: optionalBoolArg('emit-test-manifest'),
+        pubspecValue: config.emitTestManifest,
+        testDirectory: config.projectTestDirectory,
+        logger: _logger,
+        defaultValue: !develop,
+      ),
     );
 
     try {
       await _androidTestBackend.build(androidOpts);
-      printApkPaths(flavor: flavor, buildMode: buildMode.androidName);
+      printApkPaths(
+        flavor: flavor,
+        buildMode: buildMode.androidName,
+        testLayout: androidOpts.testLayout,
+      );
     } catch (err, st) {
       _logger
         ..err('$err')
@@ -271,7 +280,11 @@ class BuildAndroidCommand extends PatrolCommand {
   ///
   /// [flavor] is the flavor of the app under test.
   /// [buildMode] is the build mode of the app under test.
-  void printApkPaths({String? flavor, required String buildMode}) {
+  void printApkPaths({
+    String? flavor,
+    required String buildMode,
+    required AndroidTestLayout testLayout,
+  }) {
     // Standard Android APK output paths (relative to project root)
     final baseApkPath = join('build', 'app', 'outputs', 'apk');
 
@@ -288,22 +301,28 @@ class BuildAndroidCommand extends PatrolCommand {
 
     final appApkPath = join(flavorPath, '$apkPrefix.apk');
 
-    // Test APK path - include flavor if present
+    final selfInstrumenting = testLayout == AndroidTestLayout.selfInstrumenting;
+    final testBaseApkPath = selfInstrumenting
+        ? join('build', 'patrolTest', 'outputs', 'apk')
+        : join('build', 'app', 'outputs', 'apk', 'androidTest');
+    final prefix = selfInstrumenting ? 'patrolTest' : 'app';
+    final suffix = selfInstrumenting ? '' : '-androidTest';
+    final testApkPrefix = flavor == null
+        ? '$prefix-${buildMode.toLowerCase()}'
+        : '$prefix-$flavor-${buildMode.toLowerCase()}';
     final String testApkPath;
     if (flavor != null) {
       testApkPath = join(
-        baseApkPath,
-        'androidTest',
+        testBaseApkPath,
         flavor,
         buildMode.toLowerCase(),
-        '$apkPrefix-androidTest.apk',
+        '$testApkPrefix$suffix.apk',
       );
     } else {
       testApkPath = join(
-        baseApkPath,
-        'androidTest',
+        testBaseApkPath,
         buildMode.toLowerCase(),
-        '$apkPrefix-androidTest.apk',
+        '$testApkPrefix$suffix.apk',
       );
     }
 

@@ -31,22 +31,17 @@ class Analytics {
   Analytics({
     required String measurementId,
     required String apiSecret,
-    required FileSystem fs,
-    required Platform platform,
+    required this._fs,
+    required this._platform,
     http.Client? httpClient,
-    required bool isCI,
-    required bool? envAnalyticsEnabled,
-    required Logger logger,
-  }) : _fs = fs,
-       _platform = platform,
-       _httpClient = httpClient ?? http.Client(),
-       _postUrl = _getAnalyticsUrl(measurementId, apiSecret),
-       _isCI = isCI,
-       _envAnalyticsEnabled = envAnalyticsEnabled,
-       _logger = logger;
+    required this._isCI,
+    required this._envAnalyticsEnabled,
+    required this._logger,
+  }) : _httpClient = httpClient ?? http.Client(),
+       _postUrl = _getAnalyticsUrl(measurementId, apiSecret);
 
   final FileSystem _fs;
-  final Platform _platform;
+  final NativePlatform _platform;
 
   final http.Client _httpClient;
   final String _postUrl;
@@ -56,6 +51,14 @@ class Analytics {
 
   final Logger _logger;
 
+  /// The environment variable that turns analytics on or off, over the config
+  /// file.
+  static const enabledEnvName = 'PATROL_ANALYTICS_ENABLED';
+
+  /// Set on a CLI run nobody watches, so its first run leaves the analytics
+  /// notice and the saved choice to the user's own first run.
+  static const skipFirstRunEnvName = 'PATROL_SKIP_FIRST_RUN';
+
   /// Sends an event to Google Analytics that command [name] run.
   ///
   /// Returns true if the event was sent, false otherwise.
@@ -63,19 +66,13 @@ class Analytics {
     FlutterVersion flutterVersion,
     String name, {
     Map<String, Object?> eventData = const {},
+    Logger? logger,
   }) async {
-    final uuid = _config?.clientId;
-    if (uuid == null) {
+    final config = _config;
+    if (config == null || !_sends(config)) {
       return false;
     }
-
-    /// If the environment variable `PATROL_ANALYTICS_ENABLED` is set,
-    /// use it to determine if the command should be sent.
-    /// If not set, use the value from the config file.
-    final enabled = _envAnalyticsEnabled ?? _config?.enabled ?? true;
-    if (!enabled) {
-      return false;
-    }
+    final uuid = config.clientId;
 
     try {
       await _httpClient.post(
@@ -92,7 +89,7 @@ class Analytics {
       );
       return true;
     } on Exception catch (e) {
-      _logger
+      (logger ?? _logger)
         ..info('Failed to post analytics')
         ..detail(e.toString());
       return false;
@@ -100,6 +97,15 @@ class Analytics {
   }
 
   bool get firstRun => _config == null;
+
+  /// Whether [sendCommand] would send an event now.
+  bool get willSend {
+    final config = _config;
+    return config != null && _sends(config);
+  }
+
+  /// `PATROL_ANALYTICS_ENABLED`, when set, wins over the config file.
+  bool _sends(AnalyticsConfig config) => _envAnalyticsEnabled ?? config.enabled;
 
   set enabled(bool newValue) {
     _config = AnalyticsConfig(clientId: const Uuid().v4(), enabled: newValue);
@@ -200,6 +206,18 @@ class FlutterVersion {
     final frameworkVersion = versionData['frameworkVersion'] as String;
     final channel = versionData['channel'] as String;
     return FlutterVersion(frameworkVersion, channel);
+  }
+
+  /// The version, or null when there is no Flutter CLI to ask.
+  ///
+  /// `patrol test-without-building --input` is meant for machines that have no
+  /// Flutter, so there the version is simply unknown.
+  static FlutterVersion? tryFromCLI(FlutterCommand flutterCommand) {
+    try {
+      return FlutterVersion.fromCLI(flutterCommand);
+    } on Object {
+      return null;
+    }
   }
 
   final String version;

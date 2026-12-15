@@ -1,10 +1,12 @@
-import 'package:dispose_scope/dispose_scope.dart';
+import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:file/file.dart';
+import 'package:meta/meta.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/devices.dart';
+import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:process/process.dart';
 
 /// Discovers Dart tests at build time by running a host `flutter test` in
@@ -17,12 +19,10 @@ import 'package:process/process.dart';
 /// to what runtime discovery would produce.
 class TestManifestGenerator {
   TestManifestGenerator({
-    required ProcessManager processManager,
-    required Directory rootDirectory,
-    required Logger logger,
-  }) : _processManager = processManager,
-       _rootDirectory = rootDirectory,
-       _logger = logger;
+    required this._processManager,
+    required this._rootDirectory,
+    required this._logger,
+  });
 
   final ProcessManager _processManager;
   final Directory _rootDirectory;
@@ -32,9 +32,7 @@ class TestManifestGenerator {
   /// path to the generated manifest, or `null` if discovery failed.
   ///
   /// A `null` result is terminal for the callers: both the iOS and the Android
-  /// backend abort the build, because once discovery is opted into there is no
-  /// usable runtime-discovery path left (the iOS static runner has no
-  /// `+testInvocations`).
+  /// backend abort the build instead of silently using runtime discovery.
   Future<String?> generate(
     FlutterAppOptions flutter,
     DisposeScope scope, {
@@ -44,9 +42,15 @@ class TestManifestGenerator {
         .childDirectory('build')
         .childDirectory('patrol')
         .childFile('patrol_test_manifest.json');
-    manifestFile.parent.createSync(recursive: true);
-    if (manifestFile.existsSync()) {
-      manifestFile.deleteSync();
+    final platformManifestFile = TestManifest.buildFile(
+      _rootDirectory,
+      targetPlatform,
+    );
+    for (final file in [manifestFile, platformManifestFile]) {
+      file.parent.createSync(recursive: true);
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
     }
 
     final task = _logger.task('Discovering Dart tests at build time');
@@ -59,22 +63,61 @@ class TestManifestGenerator {
             runInShell: true,
             workingDirectory: _rootDirectory.path,
           )
-          ..disposedBy(scope);
-    process.listenStdOut((l) => _logger.detail('\t$l')).disposedBy(scope);
-    process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
+          ..disposedByTree(scope);
+    final output = <String>[];
+    void onLine(String line) {
+      output.add(line);
+      _logger.detail('\t$line');
+    }
+
+    process.listenStdOut(onLine).disposedBy(scope);
+    process.listenStdErr(onLine).disposedBy(scope);
     final exitCode = await process.exitCode;
 
     if (exitCode != 0 || !manifestFile.existsSync()) {
-      task.fail(
-        'Build-time test discovery failed (exit code $exitCode); see the '
-        'output above (run with --verbose for the full host `flutter test` log)',
-      );
+      task.fail('Build-time test discovery failed (exit code $exitCode)');
+      if (_logger.level != Level.verbose) {
+        for (final line in failureExcerpt(output)) {
+          _logger.err('\t$line');
+        }
+        _logger.err('Run with --verbose for the full host `flutter test` log.');
+      }
       return null;
     }
 
     task.complete('Discovered Dart tests → ${manifestFile.path}');
     _reportDiscoveredTests(manifestFile, flutter);
+    _writeTestsToBundle(manifestFile, flutter.target);
+    manifestFile.copySync(platformManifestFile.path);
     return manifestFile.absolute.path;
+  }
+
+  /// The part of the host `flutter test` [output] that explains a failure:
+  /// from the first error on, or the last lines when no error is marked.
+  @visibleForTesting
+  static List<String> failureExcerpt(List<String> output, {int maxLines = 40}) {
+    final firstError = output.indexWhere(
+      (line) => line.contains('[E]') || line.contains('Error: '),
+    );
+    final start = firstError == -1
+        ? (output.length - maxLines).clamp(0, output.length)
+        : firstError;
+    return output.skip(start).take(maxLines).toList();
+  }
+
+  void _writeTestsToBundle(File manifestFile, String target) {
+    final fs = _rootDirectory.fileSystem;
+    final bundle = fs.file(fs.path.join(_rootDirectory.path, target));
+    final tests = TestManifest.parse(manifestFile.readAsStringSync()).tests;
+    final written = writeManifestTestsToBundle(bundle, [
+      for (final test in tests) test.dartName,
+    ]);
+    if (!written) {
+      _logger.detail(
+        '${bundle.path} has no manifest tests section, so the app cannot '
+        'report tests that discovery missed',
+      );
+    }
   }
 
   /// Prints a human-readable summary of the discovered tests on the visible

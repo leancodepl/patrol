@@ -1,38 +1,253 @@
 ---
 title: Patrol MCP
-description: AI-powered test automation with Patrol MCP server
+description: AI-powered test automation with the patrol mcp server
 ---
 
 ## Overview
 
-Patrol MCP is an MCP (Model Context Protocol) server that lets AI assistants
-run and manage Patrol tests in Flutter projects. It wraps `patrol develop`
-and exposes it as a set of MCP tools.
+`patrol mcp` is an MCP ([Model Context Protocol](https://modelcontextprotocol.io)) server that lets
+AI agents run and manage Patrol tests in Flutter projects. It wraps `patrol develop`, so the app is
+built once and every later run, of the same test file or another one, is a hot restart on the same
+app.
 
-- [patrol_mcp on pub.dev](https://pub.dev/packages/patrol_mcp)
-- [Setup guide & IDE configuration (README)](https://github.com/leancodepl/patrol/blob/master/packages/patrol_mcp/README.md)
+It ships with [`patrol_cli`](https://pub.dev/packages/patrol_cli) — there is no separate package to
+install, and the agent's tools always match the CLI that runs the tests.
 
+An agent gets:
 
-## Version Compatibility
+- `run` — runs a test file and waits for it to finish, hot-restarting a running session into it.
+- `test` — runs the whole suite, or chosen test files, with `patrol test`.
+- `devices` — lists attached Android and iOS devices and browsers to pass as `run`'s `device`.
+- `status` — the session's state and its recent output, and the last suite's result.
+- `screenshot` — a screenshot from the session's device.
+- `native-tree` — the native UI tree from the session's Android or iOS device.
+- `quit` — stops the session or the running suite.
 
-`patrol_mcp` must stay compatible with the `patrol` in your project. Its only
-constraint is on `patrol_cli`; the resolver then picks a `patrol_cli` (and its
-`patrol_log`) that also fits your `patrol`:
+## Setup
 
-| patrol_mcp  | patrol_cli |
-|-------------|------------|
-| 0.2.1+      | ^4.8.0     |
-| 0.1.4–0.2.0 | ^4.3.0     |
-| 0.1.3       | 4.3.1      |
-| 0.1.0–0.1.2 | ^4.3.0     |
+The server is the `mcp` subcommand of the CLI, so how you launch it follows how you have `patrol_cli`.
 
-`patrol_cli` 4.8.0 also requires `patrol` 4.9.0 or newer.
+### Globally activated CLI
 
-A version conflict means your `patrol` — or a `patrol_cli` you pin directly —
-falls outside that range.
+```sh
+dart pub global activate patrol_cli
+```
 
-## Getting Started
+```json
+{
+  "mcpServers": {
+    "patrol": {
+      "command": "patrol",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
-See the [full setup guide on GitHub](https://github.com/leancodepl/patrol/blob/master/packages/patrol_mcp/README.md)
-for installation steps, IDE-specific MCP configuration (Claude Code, Cursor,
-Copilot, Gemini CLI), environment variables, and troubleshooting.
+One server serves every project you open.
+
+### CLI as a project dev dependency
+
+```json
+{
+  "mcpServers": {
+    "patrol": {
+      "command": "dart",
+      "args": ["run", "patrol_cli:main", "mcp"]
+    }
+  }
+}
+```
+
+A server launched this way runs the project's pinned CLI, so it runs tests only in that project and
+the projects below it. Every `run` and `status` result names the CLI serving it in `cli`. A
+globally activated server serving a project that pins another `patrol_cli` adds `cliPinWarning`,
+which carries this block's `command` and `args` for the project's own config.
+
+Editors differ only in where that block goes:
+
+| Editor | Config file | Notes |
+| --- | --- | --- |
+| Claude Code | `.mcp.json` (project root) | Auto-discovered; you'll be prompted to approve on first use. |
+| Cursor | `.cursor/mcp.json` | Enable MCP under **Settings → Features → MCP**. |
+| Gemini CLI | `.gemini/settings.json` | `mcpServers` lives alongside other keys in this file. |
+| Google Antigravity | Global — open via MCP store → **Manage MCP Servers → View raw config** | Per-workspace config isn't supported. |
+| GitHub Copilot (CLI) | `.mcp.json` (project root), or `~/.copilot/mcp-config.json` (global) | Then run `/mcp` to confirm `patrol` is listed. |
+
+The VS Code Copilot extension uses `.vscode/mcp.json` with a `servers` key and an explicit
+`"type": "stdio"`:
+
+```json
+{
+  "servers": {
+    "patrol": {
+      "type": "stdio",
+      "command": "patrol",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+See [VS Code's MCP docs](https://code.visualstudio.com/docs/copilot/chat/mcp-servers) for starting
+the server.
+
+## Which project a run happens in
+
+`run` takes a `testFile` relative to the project, and every `run` and `status` result carries the
+`projectRoot` it happened in. The server finds that project from the first of these that leads to a
+`pubspec.yaml`:
+
+1. `projectRoot` on the `run` call.
+2. `--project-root` on the command line, or the `PROJECT_ROOT` environment variable.
+3. The workspace roots your editor advertises over MCP.
+4. `CLAUDE_PROJECT_DIR`.
+5. The working directory the server was started in.
+
+Within each of those, the project owning `testFile` wins over the nearest `pubspec.yaml` above it, so
+an app in a subdirectory (or a package in a pub workspace) is reached from the repository root.
+
+A session holds its project while it lives — the app, the device and the ports belong to it — so a
+`run` naming another project is refused until the loaded session is quit.
+
+A git worktree is a project of its own. `PROJECT_ROOT=.` in an editor config resolves to the tree the
+server was started in, so a test that lives in another worktree is reached by passing that worktree as
+`projectRoot`, or by naming `testFile` with its absolute path: the project owning the file wins over
+every configured signal, and moves the server once no session is running.
+
+## Options
+
+| Option | What it does |
+| --- | --- |
+| `--project-root` | The project to work in, when the editor's signals don't point at it. |
+| `--log-file` | Where the session writes its log. |
+| `--show-terminal` | Opens a macOS Terminal window with the live log, once per log file for the server's lifetime. When it does not open, results carry `terminalWarning`. |
+| after `--` | Flags for `patrol develop`, e.g. `patrol mcp -- --flavor dev --verbose`. |
+
+`PROJECT_ROOT`, `SHOW_TERMINAL` and `PATROL_FLAGS` work as well, and the CLI's own environment
+variables apply — `PATROL_FLUTTER_COMMAND` overrides which Flutter the develop session uses.
+
+Under FVM, the develop session uses the pinned Flutter automatically. The globally activated CLI runs
+under the Dart that activated it, which is independent of the project's pin.
+
+## Running in a browser
+
+`run` with `device: "chrome"` drives a web develop session, which needs Flutter 3.47 or newer. A
+browser is never picked automatically: with no `device`, `run` chooses an Android device, then an
+Android emulator, an iOS device and an iOS simulator. `screenshot` captures the tab in front through
+Chrome's debugging port, as on a phone it captures what is on screen, a tab the test opened
+included. `native-tree` is not available for a web session.
+
+## Version compatibility
+
+The server drives your project's `patrol` through this CLI, so the two have to match. See the
+[compatibility table](/documentation/compatibility-table) for the pairs.
+
+A `run` against a `patrol` this CLI cannot drive stops with the mismatch reported as
+`versionWarning`, which every `run` and `status` result carries. Pass `--no-check-compatibility` in
+the develop args to run anyway.
+
+## Coming from the `patrol_mcp` package
+
+`patrol mcp` supersedes the separate [`patrol_mcp`](https://pub.dev/packages/patrol_mcp) package.
+To migrate, drop `patrol_mcp` from your `pubspec.yaml` and point your editor's MCP config at
+`patrol mcp` (or `dart run patrol_cli:main mcp`) as above. `PATROL_FLAGS` becomes the arguments after
+`--`, which is what lets a value contain spaces.
+
+## Agent skills
+
+Patrol also ships [agent skills](/documentation/other/agent-skills) that complement this server: the
+MCP gives the agent the tools, while a skill teaches it how to use them to write tests well.
+
+## Running another test file
+
+A `run` on a running session hot-restarts it into the requested file, whichever file that is, so
+only the first `run` builds and installs the app. The native app does not depend on the test file,
+which is why only Dart changes reach a running session: test files and the app's `lib/`. A change
+that needs a native build (a new plugin, `android/` or `ios/`, a `--dart-define` read by native code)
+needs a new session.
+
+`dartDefines` on `run` sets `--dart-define` values on top of the session's own, e.g.
+`{"testFile": "patrol_test/login_test.dart", "dartDefines": {"API_URL": "https://staging.example.com"}}`.
+On a running Android, iOS or macOS session a changed value starts a new `flutter attach` with it,
+which takes about 10 seconds, and the value stays for later runs. On web a changed value takes
+`reset: true`, and so does removing a value.
+
+The app keeps the state the previous test left: its screens, its stored data and the permissions it
+was granted. Pass `reset: true` to quit the session and start a new one, which reinstalls the app
+with clean data unless the server runs with `-- --no-uninstall`.
+
+A file that does not compile is not run, the file the session already runs included: `run` returns
+the compiler output as its `warning` at once, and the session keeps the previous test. `status`
+keeps that `warning` until a hot restart takes effect, and its `summary` says the result is the
+previous program's. Fix the file and call `run` again.
+
+## When a test fails
+
+A failed `run` carries `error`: the first failing test's name and the error lines patrol reported
+for it. A `finishedFailed` run without `error` failed before any test did: the build, the app or
+the session itself, and `warning` and `output` say why. `output` holds the session's recent log,
+including what the build writes to stderr. `logFile` names the file holding the whole log; follow
+it with `tail -F` to watch a run as it goes.
+
+## Running the suite
+
+`test` runs `patrol test` once, without hot restart: the test files are built into one app, run in
+order, and the app is uninstalled at the end. Pass `targets` (files or directories relative to the
+project root) to run some of them, or none to run every test; `tags` and `excludeTags` filter them
+as `patrol test --tags` does. The run takes the server's develop flags (`--flavor`,
+`--dart-define`…), leaving out the ones only `patrol develop` takes and naming them in
+`droppedFlags`.
+
+A suite outlasts most request timeouts, so `test` waits up to `waitMinutes` (5 by default) and then
+returns the progress so far with `suiteState: running`. `status` with `waitMinutes` waits again, and
+its `suite` field carries the last suite's result. The result counts `passed`, `failed` and
+`skipped` tests and lists the first ten `failures`, each with its error. A suite that fails before
+any test does — a build that breaks, an app that never installs — carries a `warning` and the last
+lines of its `output` instead.
+
+A suite and a develop session both hold the device, so `test` refuses while a session runs and
+`run` refuses while a suite runs. `quit` stops either. Once a suite ends its app is gone, so
+`screenshot` and `native-tree` have nothing to show.
+
+## A run that goes quiet
+
+Once the app is up and while a run is in progress, `run` and `status` results carry
+`quietForSeconds` — how long the session has heard nothing from the device — and `lastTestEntry`,
+the last test it saw. Until the app comes up, while it may still be building, installing or
+launching, nothing counts as quiet. Once the quiet passes three minutes the result also carries a
+`stallNote` naming it, and a `run` that reaches its timeout says how long the quiet lasted. `quit`
+stops such a run; the next `run` starts a fresh session.
+
+## Analytics
+
+`patrol mcp` reports each tool call to the same anonymous usage analytics as the CLI: the tool, how
+the call ended, how long it took, the device platform, and whether the CLI is a global install, a
+project's dev dependency or a path. No paths, test names, errors or output are sent.
+
+A `run` ends as `passed`, `failed`, `session_error` (it failed before any test did), `refused`,
+`timed_out` or `ended` (the session ended without a result). A `test` ends as `passed`, `failed`,
+`cancelled`, `stopping` (a `quit` was stopping it), `refused`, `timed_out` or `ended` (it returned
+no suite state). Every other tool ends as `ok` or `error`, and a tool call that throws ends as
+`error`.
+
+It follows the CLI's consent. The server never asks itself: nothing is sent until the CLI has run
+once in a terminal and shown its analytics notice, and `PATROL_ANALYTICS_ENABLED=false` turns it
+off. A client started from the dock or a launcher doesn't read your shell profile, so set the
+variable in the server's config:
+
+```json
+"env": { "PATROL_ANALYTICS_ENABLED": "false" }
+```
+
+## Troubleshooting
+
+- Open your editor at the project root, or pass `--project-root`. When no signal leads to a project,
+  the tool call lists the ones it tried.
+- Run `dart pub get` in the Flutter project.
+- Confirm the MCP server is enabled in your editor's settings.
+- The chosen Flutter command, and everything else the session logs, goes to the server's stderr —
+  your editor's MCP log.
+- After a Dart or Flutter upgrade, run `patrol --version` once. The first start of a globally
+  activated CLI on a new SDK prints pub's resolution output to stdout, which some editors refuse in
+  place of the server's first message.
