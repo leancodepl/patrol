@@ -14,6 +14,19 @@
 
 #import <objc/runtime.h>
 
+// The Dart process cannot report a failed test once its connection is lost.
+static inline void PatrolLogDartTestConnectionFailure(NSString *name) {
+  NSDictionary *entry = @{
+    @"type" : @"test",
+    @"name" : name,
+    @"status" : @"failure",
+    @"error" : @"Lost the connection to the Dart test.",
+  };
+  NSData *data = [NSJSONSerialization dataWithJSONObject:entry options:0 error:NULL];
+  NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+  NSLog(@"PATROL_LOG %@", json);
+}
+
 // XCTest waits until an app is idle before it reads or acts on its elements.
 // While Springboard deletes an app, its icons animate and Springboard never
 // becomes idle, so every query waits for XCTest's app state timeout (a minute
@@ -530,6 +543,7 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
                        if (err != NULL) {                                                                           \
                          error = err;                                                                               \
                          status = @"CRASHED";                                                                       \
+                         PatrolLogDartTestConnectionFailure(dartTestName);                                          \
                        } else {                                                                                     \
                          response = r;                                                                              \
                          status = response.passed ? @"PASSED" : @"FAILED";                                          \
@@ -691,6 +705,7 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
                                   completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable e) {           \
                                     if (e != NULL) {                                                                   \
                                       error = e;                                                                       \
+                                      PatrolLogDartTestConnectionFailure(dartTestName);                                \
                                     } else {                                                                           \
                                       response = r;                                                                    \
                                     }                                                                                  \
