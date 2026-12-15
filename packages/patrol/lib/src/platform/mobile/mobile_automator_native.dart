@@ -1,10 +1,10 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:patrol/patrol.dart' show PatrolActionException;
 import 'package:patrol/src/platform/contracts/contracts.dart';
+import 'package:patrol/src/platform/droidsim_poc_client.dart';
 import 'package:patrol/src/platform/contracts/mobile_automator_client.dart';
 import 'package:patrol/src/platform/mobile/mobile_automator.dart';
 import 'package:patrol/src/platform/mobile/mobile_automator_config.dart';
@@ -40,7 +40,7 @@ abstract class NativeMobileAutomator implements MobileAutomator {
     }
     _config.logger('MobileAutomatorClient created, port: ${_config.port}');
     return _clientInstance = MobileAutomatorClient(
-      http.Client(),
+      createNativeHttpClient(),
       Uri.http('${_config.host}:${_config.port}'),
       timeout: _config.connectionTimeout,
     );

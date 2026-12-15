@@ -3,11 +3,13 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:http_multi_server/http_multi_server.dart';
 import 'package:patrol/patrol.dart';
 import 'package:patrol/src/common.dart';
 import 'package:patrol/src/platform/contracts/contracts.dart';
 import 'package:patrol/src/platform/contracts/patrol_app_service_server.dart';
+import 'package:patrol/src/platform/droidsim_poc_client.dart';
 import 'package:patrol/src/platform/mobile/patrol_runtime_ports.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:shelf/shelf.dart' as shelf;
@@ -34,6 +36,25 @@ Future<void> runAppService(PatrolAppService service) async {
   final pipeline = const shelf.Pipeline()
       .addMiddleware(shelf.logRequests())
       .addHandler(service.handle);
+
+  if (isDroidsimPoc) {
+    // POC droidsim: socket responses do not survive there, so serve over the plugin channel.
+    const MethodChannel('pl.leancode.patrol/main').setMethodCallHandler((
+      call,
+    ) async {
+      final args = call.arguments as Map<Object?, Object?>;
+      final response = await pipeline(
+        shelf.Request(
+          'POST',
+          Uri.parse('http://localhost/${args['path']}'),
+          body: args['body'] as String? ?? '',
+        ),
+      );
+      return response.readAsString();
+    });
+    print('PatrolAppService started on the plugin channel (droidsim POC)');
+    return;
+  }
 
   final server = await HttpMultiServer.loopback(service.port);
   server.idleTimeout = _idleTimeout;

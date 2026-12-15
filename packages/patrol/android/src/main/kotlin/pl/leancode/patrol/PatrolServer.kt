@@ -2,6 +2,7 @@ package pl.leancode.patrol
 
 import android.os.ConditionVariable
 import org.http4k.core.ContentType
+import org.http4k.core.HttpHandler
 import org.http4k.filter.ServerFilters
 import org.http4k.routing.RoutingHttpHandler
 import org.http4k.routing.routes
@@ -43,10 +44,17 @@ class PatrolServer {
         allRoutes.add(automator.router)
         allRoutes.addAll(extensionRoutes)
 
-        server = routes(*(allRoutes.toTypedArray()))
+        val app = routes(*(allRoutes.toTypedArray()))
             .withFilter(catcher)
             .withFilter(printer)
             .withFilter(ServerFilters.SetContentType(ContentType.TEXT_PLAIN))
+        handler = app
+        if (PatrolPlugin.isDroidsim) {
+            // POC droidsim: ports are host ports there, binding one would block parallel instances.
+            Logger.i("droidsim detected, serving requests over the plugin channel only")
+            return
+        }
+        server = app
             .asServer(KtorCIO(port))
             .start()
 
@@ -63,6 +71,9 @@ class PatrolServer {
 
     companion object {
         val appReady: ConditionVariable = ConditionVariable()
+
+        // POC droidsim: lets PatrolPlugin call the routes without a socket.
+        @Volatile var handler: HttpHandler? = null
     }
 }
 

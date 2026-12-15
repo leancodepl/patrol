@@ -2,13 +2,13 @@ import 'dart:io' as io;
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:patrol/patrol.dart' show PatrolActionException;
 import 'package:patrol/src/platform/android/android_automator.dart'
     as android_automator;
 import 'package:patrol/src/platform/android/android_automator_config.dart';
 import 'package:patrol/src/platform/contracts/android_automator_client.dart';
 import 'package:patrol/src/platform/contracts/contracts.dart';
+import 'package:patrol/src/platform/droidsim_poc_client.dart';
 import 'package:patrol/src/platform/mobile/fold_posture.dart';
 import 'package:patrol/src/platform/mobile/mobile_automator_native.dart';
 import 'package:patrol_log/patrol_log.dart';
@@ -52,7 +52,7 @@ class AndroidAutomator extends NativeMobileAutomator
     }
 
     _client = AndroidAutomatorClient(
-      http.Client(),
+      createNativeHttpClient(),
       Uri.http('${_config.host}:${_config.port}'),
       timeout: _config.connectionTimeout,
     );

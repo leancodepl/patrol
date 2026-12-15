@@ -36,6 +36,14 @@ android {
 
     }
 
+    // POC droidsim: release build fails lintVitalRelease on the MockLocation manifest entry.
+    lint {
+        checkReleaseBuilds = false
+    }
+
+    // POC droidsim: debug (JIT) Flutter cannot run there, so the test APK must target release.
+    testBuildType = System.getenv("PATROL_TEST_BUILD_TYPE") ?: "debug"
+
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
@@ -62,4 +70,7 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.3")
     androidTestUtil("androidx.test:orchestrator:1.5.1")
+    if (System.getenv("PATROL_TEST_BUILD_TYPE") == "release") {
+        "releaseImplementation"(project(":patrol"))
+    }
 }

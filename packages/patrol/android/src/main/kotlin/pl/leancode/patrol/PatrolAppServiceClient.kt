@@ -1,5 +1,6 @@
 package pl.leancode.patrol
 
+import com.google.gson.Gson
 import pl.leancode.patrol.contracts.Contracts
 import pl.leancode.patrol.contracts.PatrolAppServiceClientException
 import java.util.concurrent.TimeUnit
@@ -43,6 +44,10 @@ class PatrolAppServiceClient {
     @Throws(PatrolAppServiceClientException::class)
     fun listDartTests(): Contracts.DartGroupEntry {
         Logger.i("PatrolAppServiceClient.listDartTests()")
+        if (PatrolPlugin.isDroidsim) {
+            val json = PatrolPlugin.callAppService("listDartTests", null)
+            return Gson().fromJson(json, Contracts.ListDartTestsResponse::class.java).group
+        }
         val result = client.listDartTests()
         return result.group
     }
@@ -50,7 +55,12 @@ class PatrolAppServiceClient {
     @Throws(PatrolAppServiceClientException::class)
     fun runDartTest(name: String): Contracts.RunDartTestResponse {
         Logger.i("PatrolAppServiceClient.runDartTest($name)")
-        return client.runDartTest(Contracts.RunDartTestRequest(name))
+        val request = Contracts.RunDartTestRequest(name)
+        if (PatrolPlugin.isDroidsim) {
+            val json = PatrolPlugin.callAppService("runDartTest", Gson().toJson(request))
+            return Gson().fromJson(json, Contracts.RunDartTestResponse::class.java)
+        }
+        return client.runDartTest(request)
     }
 
     fun close() {
