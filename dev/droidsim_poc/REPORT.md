@@ -136,6 +136,12 @@ instances cannot both bind 8081 and 8082.
    then one `am instrument -e class ...` per test, spread over N instances. No
    orchestrator, no `clearPackageData`.
 
+7. `Automator.kt`: with `-e droidsimFrames true` a thread saves
+   `UiAutomation.takeScreenshot()` frames to the instance's `sdcard/frames`.
+   Used only to record the demo video (`--frames` in the runner), because
+   droidsim exposes no control socket during an instrumented run and this
+   session had no screen recording permission.
+
 Left out of the bundle: `patrol_test/volume_test.dart` (its tag `'ios '` has a
 trailing space, which throws while the bundle registers tests; unrelated bug).
 
@@ -157,6 +163,18 @@ dart run dev/droidsim_poc/droidsim_runner.dart \
   --test dev/e2e_app/build/app/outputs/apk/androidTest/release/app-release-androidTest.apk \
   --package pl.leancode.patrol.e2e_app --shards 4
 ```
+
+## Demo video
+
+`dev/droidsim_poc/patrol-on-droidsim.mp4` (not committed), 44.7 s, 16:9.
+Project: `~/Projects/patrol-droidsim-video`.
+
+- The four screens are real frames from four droidsim instances running 22
+  tests (21 passed, 1 skipped) in 25.9 s, played at 1x. The terminal lines are
+  the runner's real output at their real timestamps.
+- Frame dumping was on for that run, so it is footage, not a benchmark. The
+  numbers on the comparison card come from the runs in the table above.
+- No voice-over or music. Not reviewed by a human yet.
 
 ## Recommendation
 

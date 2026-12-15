@@ -129,6 +129,7 @@ class Automator private constructor() {
         configurator.keyInjectionDelay = 50
 
         applyDontSuppressAccessibilityServices(dontSuppressAccessibilityServices)
+        startFrameDump()
 
         Logger.i("Timeout: $timeoutMillis ms")
         Logger.i("Android UiAutomator configuration:")
@@ -140,6 +141,31 @@ class Automator private constructor() {
         Logger.i("\ttoolType: ${configurator.toolType}")
         Logger.i("\tuiAutomationFlags: ${configurator.uiAutomationFlags}")
         Logger.i("\tdontSuppressAccessibilityServices: $dontSuppressAccessibilityServices")
+    }
+
+    @Volatile private var frameDumpStarted = false
+
+    // POC droidsim: dumps real frames for the demo video when run with `-e droidsimFrames true`.
+    private fun startFrameDump() {
+        if (frameDumpStarted || InstrumentationRegistry.getArguments().getString("droidsimFrames") != "true") return
+        frameDumpStarted = true
+        val dir = java.io.File(System.getenv("EXTERNAL_STORAGE") ?: "/sdcard", "frames").apply { mkdirs() }
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                try {
+                    uiAutomation.takeScreenshot()?.let { bitmap ->
+                        java.io.File(dir, "${System.currentTimeMillis()}.jpg").outputStream().use {
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it)
+                        }
+                        bitmap.recycle()
+                    }
+                } catch (e: Throwable) {
+                    Logger.e("droidsim frame dump stopped", e)
+                    return@thread
+                }
+                Thread.sleep(40)
+            }
+        }
     }
 
     // Applied for both values every configure(): the Configurator persists across a test

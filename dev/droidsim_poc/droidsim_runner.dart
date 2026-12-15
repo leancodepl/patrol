@@ -4,7 +4,7 @@
 // Usage: dart run dev/droidsim_poc/droidsim_runner.dart \
 //   --app app-release.apk --test app-release-androidTest.apk \
 //   --package pl.leancode.patrol.e2e_app [--shards 4] [--timeout 120]
-//   [--filter regex] [--window] [--json out.json]
+//   [--filter regex] [--window] [--frames] [--json out.json]
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,6 +20,7 @@ Future<void> main(List<String> argv) async {
   final timeout = args['timeout'] ?? '120';
   final filter = args['filter'] == null ? null : RegExp(args['filter']!);
   final window = args.containsKey('window');
+  final frames = args.containsKey('frames');
   final instances = [for (var i = 0; i < shards; i++) 'patrol-$i'];
   final total = Stopwatch()..start();
 
@@ -57,6 +58,7 @@ Future<void> main(List<String> argv) async {
           final watch = Stopwatch()..start();
           final run = await _instrument(instance, package, timeout, [
             if (window) '--window',
+            if (frames) ...['-e', 'droidsimFrames', 'true'],
             '-e',
             'class',
             name,
