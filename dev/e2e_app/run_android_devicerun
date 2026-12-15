@@ -13,7 +13,7 @@ set -euo pipefail
 # Exits with 1 unless the session passes (gcloud itself exits with 0 on failed tests).
 
 APP_APK="build/app/outputs/apk/debug/app-debug.apk"
-TEST_APK="build/patrolTest/outputs/apk/debug/patrolTest-debug.apk"
+TEST_APK="build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 
 for apk in "$APP_APK" "$TEST_APK"; do
     if [ ! -f "$apk" ]; then
@@ -35,6 +35,7 @@ gcloud beta device-run sessions submit instrumentation \
 	--target-app="$APP_APK" \
 	--test="$TEST_APK" \
 	--orchestrator-version=auto \
+	--additional-test-options=clearPackageData=true \
 	--instrumentation-timeout=45m \
 	--orientation=portrait \
 	--video=on-failure \

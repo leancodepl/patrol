@@ -69,11 +69,9 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
         with:
+          # device-run flags need a recent gcloud (--target-app: 593+)
+          version: '>= 594.0.0'
           install_components: alpha
-
-      # setup-gcloud's version list stops at 591; device-run needs 594+
-      - name: Update Cloud SDK
-        run: gcloud components update --quiet
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
