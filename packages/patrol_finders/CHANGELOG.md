@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Add `PatrolFinder.waitUntilGone()` (and `PatrolTester.waitUntilGone()`), which waits until a
+  finder finds no widgets and throws `WaitUntilGoneTimeoutException` if it still does, and
+  `PatrolTester.waitUntil()`, which pumps until a condition returns true and throws
+  `TimeoutException` otherwise. Both default to `existsTimeout`. (#3391)
 - Add `isLinux` getter to `PatrolTester`. (#3308)
 
 ## 4.0.0-dev.1

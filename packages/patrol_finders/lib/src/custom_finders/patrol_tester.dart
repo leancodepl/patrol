@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -661,6 +663,88 @@ class PatrolTester {
           }
 
           return finder;
+        },
+      ),
+    );
+  }
+
+  /// Waits until [finder] finds no widgets, for example until a dialog closes
+  /// or a loading indicator goes away.
+  ///
+  /// Throws a [WaitUntilGoneTimeoutException] if [finder] still finds widgets
+  /// when the timeout passes.
+  ///
+  /// Timeout is globally set by [PatrolTesterConfig.existsTimeout] inside
+  /// [PatrolTester.config]. If you want to override this global setting, set
+  /// [timeout].
+  Future<void> waitUntilGone(
+    PatrolFinder finder, {
+    Duration? timeout,
+    bool enablePatrolLog = true,
+    String? description,
+  }) {
+    return TestAsyncUtils.guard(
+      () => wrapWithPatrolLog<void>(
+        action: 'waitUntilGone',
+        finder: finder,
+        color: AnsiCodes.cyan,
+        enablePatrolLog: enablePatrolLog,
+        description: description,
+        function: () async {
+          final duration = timeout ?? config.existsTimeout;
+          final end = tester.binding.clock.now().add(duration);
+
+          while (finder.evaluate().isNotEmpty) {
+            if (tester.binding.clock.now().isAfter(end)) {
+              throw WaitUntilGoneTimeoutException(
+                finder: finder,
+                duration: duration,
+              );
+            }
+
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        },
+      ),
+    );
+  }
+
+  /// Waits until [condition] returns true, pumping frames in between, for
+  /// conditions outside the widget tree.
+  ///
+  /// Throws a [TimeoutException] if [condition] is still false when the timeout
+  /// passes. Provide [description] to name the condition in the patrol log and
+  /// in the error.
+  ///
+  /// Timeout is globally set by [PatrolTesterConfig.existsTimeout] inside
+  /// [PatrolTester.config]. If you want to override this global setting, set
+  /// [timeout].
+  Future<void> waitUntil(
+    FutureOr<bool> Function() condition, {
+    Duration? timeout,
+    bool enablePatrolLog = true,
+    String? description,
+  }) {
+    return TestAsyncUtils.guard(
+      () => wrapWithPatrolLog<void>(
+        action: 'waitUntil',
+        color: AnsiCodes.cyan,
+        enablePatrolLog: enablePatrolLog,
+        description: description,
+        function: () async {
+          final duration = timeout ?? config.existsTimeout;
+          final end = tester.binding.clock.now().add(duration);
+
+          while (!await condition()) {
+            if (tester.binding.clock.now().isAfter(end)) {
+              throw TimeoutException(
+                'Condition was not met within $duration',
+                duration,
+              );
+            }
+
+            await tester.pump(const Duration(milliseconds: 100));
+          }
         },
       ),
     );

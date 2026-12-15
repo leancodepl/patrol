@@ -792,6 +792,55 @@ void main() {
       });
     });
 
+    group('waitUntilGone()', () {
+      patrolWidgetTest(
+        'throws exception when the widget is still found after timeout',
+        ($) async {
+          await $.pumpWidget(const MaterialApp(home: Text('some text')));
+
+          await expectLater(
+            () => $(
+              'some text',
+            ).waitUntilGone(timeout: const Duration(seconds: 1)),
+            throwsA(isA<WaitUntilGoneTimeoutException>()),
+          );
+        },
+      );
+
+      patrolWidgetTest('waits until widget is gone', ($) async {
+        await $.pumpWidget(
+          MaterialApp(
+            home: FutureBuilder(
+              future: Future<void>.delayed(const Duration(seconds: 3)),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.done) {
+                  return const Text('done');
+                } else {
+                  return const Text('in progress');
+                }
+              },
+            ),
+          ),
+        );
+
+        expect($('in progress').exists, true);
+
+        await $('in progress').waitUntilGone();
+
+        expect($('in progress').exists, false);
+        expect($('done').exists, true);
+      });
+
+      patrolWidgetTest('returns at once when nothing is found', ($) async {
+        await $.pumpWidget(const MaterialApp());
+        final start = $.tester.binding.clock.now();
+
+        await $('some text').waitUntilGone();
+
+        expect($.tester.binding.clock.now(), start);
+      });
+    });
+
     group('waitUntilVisible()', () {
       patrolWidgetTest(
         'throws exception when no visible widget is found within timeout',

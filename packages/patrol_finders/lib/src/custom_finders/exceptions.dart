@@ -45,6 +45,17 @@ class WaitUntilExistsTimeoutException extends PatrolTimeoutException {
   }) : super(message: 'Finder "$finder" did not find any widgets');
 }
 
+/// Indicates that [PatrolFinder] still found widgets when the allowed time ran
+/// out.
+class WaitUntilGoneTimeoutException extends PatrolTimeoutException {
+  /// Creates a new [WaitUntilGoneTimeoutException] with [finder] which still
+  /// found widgets when it timed out.
+  WaitUntilGoneTimeoutException({
+    required super.finder,
+    required super.duration,
+  }) : super(message: 'Finder "$finder" still found widgets');
+}
+
 /// Indicates that [PatrolFinder] did not find any visible widget in the allowed
 /// time and timed out.
 class WaitUntilVisibleTimeoutException extends PatrolTimeoutException {
