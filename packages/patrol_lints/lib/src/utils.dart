@@ -1,8 +1,12 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/file_system/file_system.dart';
 import 'package:analyzer/source/source_range.dart';
+import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 /// A replacement of [range] with [replacement], shared by a rule, which reports
 /// only when a replacement exists, and by its fix, which applies it.
@@ -312,4 +316,77 @@ SourceRange statementDeletionRange(Statement statement, String content) {
     return SourceRange(start, end - start);
   }
   return SourceRange(statement.offset, statement.length);
+}
+
+/// The `patrol` section of `pubspec.yaml` that the rules need.
+class PatrolConfig {
+  const PatrolConfig(this.testDirectory, this.testFileSuffix);
+
+  /// Reads the `patrol` section of `pubspec.yaml` in [root], like
+  /// `patrol_cli` does.
+  factory PatrolConfig.read(Folder root) {
+    var testDirectory = 'patrol_test';
+    var testFileSuffix = '_test.dart';
+    try {
+      final pubspec = loadYaml(
+        root.provider
+            .getFile(p.join(root.path, 'pubspec.yaml'))
+            .readAsStringSync(),
+      );
+      if (pubspec case {'patrol': final Map<Object?, Object?> patrol}) {
+        if (patrol['test_directory'] case final String directory) {
+          testDirectory = directory;
+        }
+        if (patrol['test_file_suffix'] case final String suffix) {
+          testFileSuffix = suffix;
+        }
+      }
+    } on Exception {
+      // Use the defaults when pubspec.yaml can't be read.
+    }
+    return PatrolConfig(testDirectory, testFileSuffix);
+  }
+
+  final String testDirectory;
+  final String testFileSuffix;
+}
+
+/// Name of the group that the test bundle of `patrol_cli` puts the tests of
+/// [path] in, like `permissions.location_test`, or null when [path] isn't in
+/// the test directory.
+String? bundleGroupName(String path, String root, PatrolConfig config) {
+  final testDirectory = p.join(root, config.testDirectory);
+  if (!p.isWithin(testDirectory, path)) {
+    return null;
+  }
+  final relative = p.withoutExtension(p.relative(path, from: testDirectory));
+  return p.split(relative).join('.');
+}
+
+/// Identifiers in [node] that refer to [element], and whether [node] has an
+/// identifier named `$`.
+(List<SimpleIdentifier>, bool usesDollar) referencesTo(
+  AstNode node,
+  Element element,
+) {
+  final collector = _ReferenceCollector(element);
+  node.accept(collector);
+  return (collector.found, collector.usesDollar);
+}
+
+class _ReferenceCollector extends RecursiveAstVisitor<void> {
+  _ReferenceCollector(this.element);
+
+  final Element element;
+  final found = <SimpleIdentifier>[];
+  bool usesDollar = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.name == r'$') {
+      usesDollar = true;
+    } else if (node.element == element) {
+      found.add(node);
+    }
+  }
 }

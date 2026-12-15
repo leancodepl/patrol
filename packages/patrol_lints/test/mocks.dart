@@ -48,7 +48,11 @@ void testWidgets(
   int? retry,
 }) {}
 
-void group(String description, void Function() body) {}
+void group(String description, void Function() body, {dynamic tags}) {}
+
+void setUp(dynamic Function() body) {}
+
+void tearDown(dynamic Function() body) {}
 
 void expect(dynamic actual, dynamic matcher) {}
 
@@ -72,13 +76,25 @@ class PatrolFinder implements Finder {
   Future<void> tap({Duration? visibleTimeout}) async {}
   Future<void> longPress() async {}
   Future<void> enterText(String text) async {}
-  Future<PatrolFinder> scrollTo() async => this;
+  Future<PatrolFinder> scrollTo({Finder? view}) async => this;
   Future<PatrolFinder> waitUntilVisible({Duration? timeout}) async => this;
   Future<PatrolFinder> waitUntilExists({Duration? timeout}) async => this;
 }
 
+class PatrolTesterConfig {
+  const PatrolTesterConfig({this.printLogs = false, this.settleTimeout});
+  final bool printLogs;
+  final Duration? settleTimeout;
+}
+
+extension ActionCombiner on Future<PatrolFinder> {
+  Future<void> tap() async {}
+}
+
 class PatrolTester {
+  PatrolTester({required WidgetTester tester, PatrolTesterConfig config = const PatrolTesterConfig()});
   WidgetTester get tester => WidgetTester();
+  Future<PatrolFinder> scrollUntilVisible({required Finder finder, Finder? view}) async => PatrolFinder();
   PatrolFinder call(dynamic matching) => PatrolFinder();
   Future<void> pump([Duration? duration]) async {}
   Future<void> pumpAndSettle() async {}
@@ -88,8 +104,10 @@ class PatrolTester {
 
 void patrolWidgetTest(
   String description,
-  Future<void> Function(PatrolTester $) callback,
-) {}
+  Future<void> Function(PatrolTester $) callback, {
+  dynamic tags,
+  PatrolTesterConfig config = const PatrolTesterConfig(),
+}) {}
 ''');
 
     newPackage('patrol').addFile('lib/patrol.dart', r'''
@@ -97,7 +115,12 @@ import 'package:patrol_finders/patrol_finders.dart';
 
 export 'package:patrol_finders/patrol_finders.dart';
 
+void patrolSetUp(dynamic Function() body) {}
+
+void patrolTearDown(dynamic Function() body) {}
+
 class PatrolIntegrationTester extends PatrolTester {
+  PatrolIntegrationTester() : super(tester: WidgetTester());
   PlatformAutomator get platform => PlatformAutomator();
 }
 
@@ -147,6 +170,7 @@ void patrolTest(
   bool? skip,
   Object? variant,
   dynamic tags,
+  PatrolTesterConfig config = const PatrolTesterConfig(printLogs: true),
 }) {}
 ''');
     super.setUp();
@@ -159,6 +183,10 @@ void patrolTest(
 ${framework.readAsStringSync()}
 
 void runApp(Widget app) {}
+
+class ListView {}
+
+class Scrollable {}
 
 class WidgetsFlutterBinding {
   static WidgetsFlutterBinding ensureInitialized() => WidgetsFlutterBinding();

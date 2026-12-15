@@ -4,9 +4,8 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
-import 'package:analyzer/file_system/file_system.dart';
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
+import 'package:patrol_lints/src/utils.dart';
 
 /// Flags a file in the Patrol test directory whose `main()` declares Patrol
 /// tests, but whose name doesn't end with the test file suffix, so
@@ -37,41 +36,9 @@ class PatrolTestFileNotFound extends AnalysisRule {
     }
     registry.addFunctionDeclaration(
       this,
-      _Visitor(this, context, _PatrolConfig.read(root), root.path),
+      _Visitor(this, context, PatrolConfig.read(root), root.path),
     );
   }
-}
-
-class _PatrolConfig {
-  const _PatrolConfig(this.testDirectory, this.testFileSuffix);
-
-  /// Reads the `patrol` section of `pubspec.yaml` in [root], like
-  /// `patrol_cli` does.
-  factory _PatrolConfig.read(Folder root) {
-    var testDirectory = 'patrol_test';
-    var testFileSuffix = '_test.dart';
-    try {
-      final pubspec = loadYaml(
-        root.provider
-            .getFile(p.join(root.path, 'pubspec.yaml'))
-            .readAsStringSync(),
-      );
-      if (pubspec case {'patrol': final Map<Object?, Object?> patrol}) {
-        if (patrol['test_directory'] case final String directory) {
-          testDirectory = directory;
-        }
-        if (patrol['test_file_suffix'] case final String suffix) {
-          testFileSuffix = suffix;
-        }
-      }
-    } on Exception {
-      // Use the defaults when pubspec.yaml can't be read.
-    }
-    return _PatrolConfig(testDirectory, testFileSuffix);
-  }
-
-  final String testDirectory;
-  final String testFileSuffix;
 }
 
 class _Visitor extends SimpleAstVisitor<void> {
@@ -79,7 +46,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   final AnalysisRule rule;
   final RuleContext context;
-  final _PatrolConfig config;
+  final PatrolConfig config;
   final String root;
 
   @override

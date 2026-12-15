@@ -61,9 +61,18 @@ test module.
 | `avoid_slash_in_patrol_test_names` | yes | no |
 | `unique_patrol_test_names` | yes | no |
 | `patrol_test_file_not_found` | yes | no |
+| `patrol_test_name_too_long` | yes | no |
+| `prefer_patrol_set_up` | yes | yes |
+| `await_patrol_actions` | yes | in async functions |
+| `patrol_tester_config_print_logs` | yes | yes |
+| `scroll_view_needs_scrollable` | yes | yes |
+| `valid_patrol_tags` | yes | no |
+| `unique_test_keys` | yes | no |
 | `prefer_patrol_finder_shorthand` | yes | yes |
 | `prefer_patrol_finders` | yes | yes |
 | `prefer_patrol_actions` | yes | yes |
+| `prefer_patrol_widget_test` | yes | yes |
+| `patrol_tester_named_dollar` | yes | yes |
 | `avoid_redundant_waits` | yes | yes |
 | `prefer_permission_helpers` | yes | yes |
 | `avoid_hardcoded_delays` | no | no |
@@ -90,8 +99,36 @@ example through Crashlytics setup copied from `main()`, can't fail, or hangs.
 or the name of its group, contains `/`.
 
 **`unique_patrol_test_names`**: Patrol tells tests apart by their names, so two
-tests in one group can't have the same name. Tests with a `variant` are
-skipped, because each variant gets its own name.
+tests, or two groups, in one group can't have the same name. Tests with a
+`variant` are skipped, because each variant gets its own name.
+
+**`patrol_test_name_too_long`**: Patrol cuts the full name of a test to 190
+characters, so two tests can end up with the same name. The full name is the
+path of the file in the test directory (like `features.login_test`), the names
+of the groups and the name of the test.
+
+**`prefer_patrol_set_up`**: `setUp` and `tearDown` run for every test in the
+app, also the tests that the native runner doesn't run at the moment, so their
+side effects happen once per test in the app. `patrolSetUp` and
+`patrolTearDown` run only for the test that runs.
+
+**`await_patrol_actions`**: a Patrol action without `await`, like
+`$(#login).tap();`. The test goes on before the action ends, and its errors are
+lost.
+
+**`patrol_tester_config_print_logs`**: the default config of `patrolTest`
+prints the test steps, but a new `PatrolTesterConfig` doesn't. The fix adds
+`printLogs: true`.
+
+**`scroll_view_needs_scrollable`**: `ListView`, `GridView` and other scroll
+views build a `Scrollable` but aren't one, so `scrollTo(view: $(ListView))`
+can't scroll. The fix adds `.$(Scrollable)`.
+
+**`valid_patrol_tags`**: tags must be Dart identifiers, which may also contain
+hyphens, or `--tags` can't select them.
+
+**`unique_test_keys`**: two `Key` fields of a class, like a class of test keys,
+with the same value. A finder for either key finds the widgets of both.
 
 **`patrol_test_file_not_found`**: a file in the Patrol test directory
 (`patrol_test/`, or `test_directory` in the `patrol` section of
@@ -126,6 +163,13 @@ arguments that `$()` can't express, like `skipOffstage: false`, is left alone.
 `$.tester.tap(find.byKey(key))` becomes `$(key).tap()`, and
 `$.tester.pumpAndSettle()` becomes `$.pumpAndSettle()`. Patrol actions wait for
 the widget to be visible and settle afterwards.
+
+**`prefer_patrol_widget_test`**: a `testWidgets` that creates its own
+`PatrolTester(tester: tester)` becomes a `patrolWidgetTest`.
+
+**`patrol_tester_named_dollar`**: name the tester of `patrolTest` and
+`patrolWidgetTest` `$`, as all Patrol examples do. The rules about finders and
+actions look for `$`.
 
 ### Simpler tests
 

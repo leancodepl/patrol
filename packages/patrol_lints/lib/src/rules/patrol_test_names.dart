@@ -70,16 +70,16 @@ class _SlashVisitor extends SimpleAstVisitor<void> {
   }
 }
 
-/// Flags a `patrolTest` with the same name as an earlier `patrolTest` in the
-/// same group. Patrol tells tests apart by their names.
+/// Flags a `patrolTest` or a `group` with the same name as an earlier test
+/// or group in the same group. Patrol tells tests apart by their full names.
 class UniquePatrolTestNames extends AnalysisRule {
   UniquePatrolTestNames()
     : super(name: code.lowerCaseName, description: code.problemMessage);
 
   static const code = LintCode(
     'unique_patrol_test_names',
-    'Another Patrol test in this group has the same name.',
-    correctionMessage: 'Give each test in a group a different name.',
+    'Another {0} in this group has the same name.',
+    correctionMessage: 'Give each {0} in a group a different name.',
     severity: DiagnosticSeverity.WARNING,
   );
 
@@ -91,6 +91,9 @@ class UniquePatrolTestNames extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
+    if (!importsPatrol(context.libraryElement)) {
+      return;
+    }
     registry.addBlock(this, _UniqueVisitor(this));
   }
 }
@@ -102,11 +105,20 @@ class _UniqueVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitBlock(Block node) {
-    final seen = <String>{};
+    final seenTests = <String>{};
+    final seenGroups = <String>{};
     for (final statement in node.statements) {
       if (statement case ExpressionStatement(
         expression: final MethodInvocation invocation,
-      ) when _isPatrolTest(invocation)) {
+      )) {
+        final (seen, kind) = _isPatrolTest(invocation)
+            ? (seenTests, 'test')
+            : _isGroup(invocation)
+            ? (seenGroups, 'group')
+            : (null, '');
+        if (seen == null) {
+          continue;
+        }
         final hasVariant = invocation.argumentList.arguments.any(
           (a) => a is NamedArgument && a.name.lexeme == 'variant',
         );
@@ -116,9 +128,87 @@ class _UniqueVisitor extends SimpleAstVisitor<void> {
           continue;
         }
         if (!seen.add(name)) {
-          rule.reportAtNode(literal);
+          rule.reportAtNode(literal, arguments: [kind]);
         }
       }
+    }
+  }
+}
+
+/// Patrol cuts full test names to this many characters.
+const _maxTestNameLength = 190;
+
+/// Flags a `patrolTest` whose full name, made of the name of its file, its
+/// groups and its own name, is longer than Patrol keeps. Patrol cuts it, so
+/// two tests can end up with the same name.
+class PatrolTestNameTooLong extends AnalysisRule {
+  PatrolTestNameTooLong()
+    : super(name: code.lowerCaseName, description: code.problemMessage);
+
+  static const code = LintCode(
+    'patrol_test_name_too_long',
+    'The full name of this test has {0} characters, and Patrol cuts it to '
+        '$_maxTestNameLength.',
+    correctionMessage:
+        'Shorten the name of the test or of its groups. The full name also '
+        'has the path of the file in the test directory.',
+    severity: DiagnosticSeverity.WARNING,
+  );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    final root = context.package?.root;
+    if (root == null) {
+      return;
+    }
+    registry.addMethodInvocation(
+      this,
+      _LengthVisitor(this, context, PatrolConfig.read(root), root.path),
+    );
+  }
+}
+
+class _LengthVisitor extends SimpleAstVisitor<void> {
+  _LengthVisitor(this.rule, this.context, this.config, this.root);
+
+  final AnalysisRule rule;
+  final RuleContext context;
+  final PatrolConfig config;
+  final String root;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final path = context.currentUnit?.file.path;
+    final literal = _nameLiteral(node);
+    if (path == null || literal == null || !_isPatrolTest(node)) {
+      return;
+    }
+    final fileGroup = bundleGroupName(path, root, config);
+    if (fileGroup == null) {
+      return;
+    }
+    final names = <String>[];
+    for (AstNode? current = node; current != null; current = current.parent) {
+      if (current is! MethodInvocation ||
+          (current != node && !_isGroup(current))) {
+        continue;
+      }
+      final name = _nameLiteral(current)?.stringValue;
+      if (name == null) {
+        // A name computed at runtime, so the length is unknown.
+        return;
+      }
+      names.insert(0, name);
+    }
+    final length = [fileGroup, ...names].join(' ').length;
+    if (length > _maxTestNameLength) {
+      rule.reportAtNode(literal, arguments: [length]);
     }
   }
 }

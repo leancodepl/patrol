@@ -3,7 +3,6 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
@@ -79,9 +78,11 @@ class AvoidTestWidgetsInPatrolTests extends AnalysisRule {
     if (parameterElement == null) {
       return const [];
     }
-    final references = _References(parameterElement);
-    callback.body.accept(references);
-    if (references.usesDollar) {
+    final (references, usesDollar) = referencesTo(
+      callback.body,
+      parameterElement,
+    );
+    if (usesDollar) {
       return const [];
     }
     return [
@@ -90,29 +91,12 @@ class AvoidTestWidgetsInPatrolTests extends AnalysisRule {
         'patrolTest',
       ),
       Replacement(SourceRange(parameter.offset, parameter.length), r'$'),
-      for (final reference in references.found)
+      for (final reference in references)
         Replacement(
           SourceRange(reference.offset, reference.length),
           r'$.tester',
         ),
     ];
-  }
-}
-
-class _References extends RecursiveAstVisitor<void> {
-  _References(this.element);
-
-  final Element element;
-  final found = <SimpleIdentifier>[];
-  bool usesDollar = false;
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    if (node.name == r'$') {
-      usesDollar = true;
-    } else if (node.element == element) {
-      found.add(node);
-    }
   }
 }
 
