@@ -67,11 +67,10 @@ jobs:
       - name: Preload Flutter artifacts
         run: flutter precache --ios
 
-      - name: Set up Melos and activate workspace
-        working-directory: .
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
+        with:
+          melos-version: '8.11.0'
 
       - name: Set up Patrol CLI
         working-directory: packages/patrol_cli

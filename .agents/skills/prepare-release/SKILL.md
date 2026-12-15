@@ -98,7 +98,7 @@ Read every run:
      (`gh api repos/leancodepl/patrol/pulls/<n>/comments`). Bot threads (Copilot)
      are sometimes real bugs — say which.
    - A "real" failure can still be a known flake that only shows at step level
-     (e.g. Linux `patrol develop` dying in `melos bootstrap`). For a PR that is
+     (e.g. Linux `patrol develop` dying in the Melos bootstrap step). For a PR that is
      otherwise ready, check the failed step: `gh run view <run-id> --log-failed | tail -50`.
    - An approval older than the last push, or followed by new threads from the
      same reviewer, is stale even though GitHub still says `APPROVED`.
@@ -170,24 +170,27 @@ For each PR:
      `cd packages/patrol_cli && dart run lib/src/compatibility_checker/generate_compatibility_table.dart && dart test test/compatibility_checker/`
      (writes `docs/documentation/compatibility-table.mdx`).
 5. **Commit** — on CI's Flutter (prepend `~/fvm/versions/<ver>/bin` to `PATH`),
-   run `melos bootstrap` from the repo root. Commit the edits above together
-   with the lockfile changes it makes (e.g. `dev/e2e_app/pubspec.lock`), and
-   only those: `Prepare patrol_log 0.10.2 release`. The checks in the next step
-   read the commit, not the working tree. Release PRs open at the same time can
-   conflict in the lockfiles; after one merges, merge `origin/master` into the
-   others and re-run `melos bootstrap`.
+   run `flutter pub get` (or `melos bootstrap`) from the repo root. Commit the
+   edits above together with the changes it makes to the workspace lockfile
+   (`pubspec.lock` in the repo root), and only those:
+   `Prepare patrol_log 0.10.2 release`. The checks in the next step read the
+   commit, not the working tree. Release PRs open at the same time can
+   conflict in the lockfile; after one merges, merge `origin/master` into the
+   others and re-run `flutter pub get`.
 6. **Verify the commit**, still on CI's Flutter; amend it with any fixes:
    - the publish dry-run the package's prepare workflow uses
      (`flutter pub publish --dry-run` or `dart pub publish --dry-run`, see
      `packages.md`). For patrol, the file list must include
-     `skills/patrol-*/SKILL.md`. The dry-run resolves through melos' path
-     overrides, so it can't catch a too-low sibling floor;
+     `skills/patrol-*/SKILL.md`. The dry-run resolves the siblings from their
+     paths through the pub workspace, so it can't catch a too-low sibling floor;
    - `tool/check_dependency_floors.sh <pkg>`, which analyzes the package
      against its sibling floors from pub.dev. A "not on pub.dev yet" line means
-     a sibling this PR needs isn't published, so the PR is early. It rewrites
-     the package's overrides, lockfile and `analysis_options.yaml`; undo with
-     `git checkout -- packages/<pkg>/analysis_options.yaml` and `melos bootstrap`
-     before amending anything;
+     a sibling this PR needs isn't published, so the PR is early. It detaches
+     the package from the workspace and rewrites its `pubspec.yaml`, overrides,
+     lockfile and `analysis_options.yaml`; undo with
+     `git checkout -- packages/<pkg>/pubspec.yaml packages/<pkg>/analysis_options.yaml`,
+     `rm packages/<pkg>/pubspec_overrides.yaml packages/<pkg>/pubspec.lock` and
+     `flutter pub get` before amending anything;
    - `tool/check_changelog.sh`, then `scripts/unreleased.sh <pkg>` again with
      `BASE=HEAD`: the package shows its new version and no Unreleased section.
 7. **Open the PR** against `master`. Body: the version, two or three

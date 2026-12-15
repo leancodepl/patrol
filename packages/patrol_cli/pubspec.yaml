@@ -14,6 +14,8 @@ screenshots:
 environment:
   sdk: '>=3.8.0 <4.0.0'
 
+resolution: workspace
+
 # Deps spanning two majors keep `sdk:` low: pub picks the newest major on new
 # SDKs, the previous one on old ones.
 dependencies:

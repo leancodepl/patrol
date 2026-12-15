@@ -203,12 +203,14 @@ jobs:
           flutter-version: ${{ matrix.flutter-version }}
           channel: ${{ matrix.flutter-channel }}
 
-      # No `melos bootstrap` on purpose: its pubspec_overrides.yaml would hide a
-      # constraint pub.dev can't satisfy, which is what this job checks.
-      - name: flutter pub get, without the workspace overrides
+      # Detached from the pub workspace on purpose: the workspace resolves the
+      # sibling packages from their paths, which would hide a constraint
+      # pub.dev can't satisfy, which is what this job checks. --no-example:
+      # the example app is a workspace member and can't resolve on its own.
+      - name: flutter pub get, outside of the workspace
         run: |
-          rm -f pubspec_overrides.yaml
-          flutter pub get
+          sed -i '/^resolution: workspace$/d' pubspec.yaml
+          flutter pub get --no-example
 
       # `--dry-run` runs this internally but discards the analyzer's stderr,
       # reporting an empty issue list. Running it here keeps the real output.
@@ -239,11 +241,10 @@ jobs:
           flutter-version: ${{ matrix.flutter-version }}
           channel: ${{ matrix.flutter-channel }}
 
-      - name: Set up Melos and activate workspace
-        working-directory: .
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
+        with:
+          melos-version: '8.11.0'
 
       - name: flutter pub get
         run: flutter pub get

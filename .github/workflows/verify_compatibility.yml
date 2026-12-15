@@ -19,8 +19,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     
-    - name: Set up Dart
-      uses: dart-lang/setup-dart@v1
+    # Flutter, not only Dart: the pub workspace that patrol_cli is a member of
+    # also contains Flutter packages.
+    - name: Set up Flutter
+      uses: subosito/flutter-action@v2
+      with:
+        flutter-version: '3.50.x'
+        channel: stable
     
     - name: Install dependencies
       run: |

@@ -15,7 +15,8 @@ on:
       - 'dev/e2e_app/**'
       - 'schema.dart'
       - 'gen_from_schema'
-      - 'melos.yaml'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
       - '.github/workflows/prepare-e2e_app.yaml'
       - '!**.md'
       - '!**.mdx'
@@ -252,11 +253,10 @@ jobs:
           flutter-version: ${{ matrix.flutter-version }}
           channel: ${{ matrix.flutter-channel }}
 
-      - name: Set up Melos and activate workspace
-        working-directory: .
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
+        with:
+          melos-version: '8.11.0'
 
       - name: flutter pub get
         run: flutter pub get

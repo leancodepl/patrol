@@ -7,6 +7,8 @@ environment:
   sdk: '>=3.8.0 <4.0.0'
   flutter: '>=3.32.0'
 
+resolution: workspace
+
 dependencies:
   cupertino_icons: ^1.0.6
   flutter:
