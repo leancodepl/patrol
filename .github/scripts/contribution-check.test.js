@@ -155,6 +155,19 @@ test('headings inside code fences do not split sections', () => {
   assert.match(sections.get('logs'), /part of the log output/);
 });
 
+test('a longer fence is not closed by a shorter one or by a fence with text', () => {
+  const evidence = '````md\n```\n## AI usage\n```\n```` not a closing fence\n## Checklist\n````';
+  const result = check.checkPullRequest({ title: 'Fix', body: prBody({ evidence }), labels: [] });
+  assert.deepEqual(ids(result), []);
+  assert.equal(result.aiUsage, 'ai-verified');
+  assert.equal(check.meaningfulText('````md\n````'), '');
+});
+
+test('inline code in triple backticks does not open a fence', () => {
+  const result = check.checkPullRequest({ title: 'Fix', body: prBody({ tested: '```Android 15 emulator (API 35)```' }), labels: [] });
+  assert.deepEqual(ids(result), []);
+});
+
 test('valid feature request, including "None" as alternatives', () => {
   assert.deepEqual(ids(check.checkIssue(featureBody())), []);
   assert.deepEqual(ids(check.checkIssue(featureBody({ 'Alternatives / workarounds you tried': 'None' }))), []);
@@ -349,6 +362,23 @@ test('complete on first run: stays quiet', () => {
   assert.deepEqual(ops, { addLabels: [], removeLabels: [], comment: null });
 });
 
+test('complete PR on first run: comments on a missing changelog or linked issue notes, not on the checklist alone', () => {
+  const planFor = (result) => check.plan({ kind: 'pr', author: 'a', result, existingBody: null, currentLabels: [] });
+  const pr = (extra = {}) => check.checkPullRequest({ title: 'Fix', body: prBody(), labels: [], ...extra });
+
+  const changelog = planFor(pr({ files: ['packages/patrol/lib/a.dart'] }));
+  assert.equal(changelog.comment.action, 'create');
+  assert.match(changelog.comment.body, /✅[\s\S]*not blocking[\s\S]*CHANGELOG/);
+  assert.deepEqual(changelog.addLabels, []);
+
+  const closed = planFor(check.applyLinkedIssueFindings(pr(), [{ number: 3202, exists: true, isPr: false, state: 'closed' }]));
+  assert.match(closed.comment.body, /#3202 is closed/);
+
+  const unticked = pr({ body: prBody({ checklist: '- [ ] docs' }) });
+  assert.equal(unticked.notes.length, 1);
+  assert.equal(planFor(unticked).comment, null);
+});
+
 test('readState ignores labels it does not manage and malformed state', () => {
   const body = `${check.MARKER}\n<!-- patrol-contribution-check:state {"status":"incomplete","problems":["x"],"added":["P0","needs more info"]} -->`;
   assert.deepEqual(check.readState(body).added, ['needs more info']);
@@ -430,8 +460,8 @@ test('run(): incomplete issue gets a comment and labels', async () => {
   const github = fakeGithub();
   await runIssue(github, issueContext(bugBody({ 'patrol version': '.' })));
   const kinds = github.calls.map((c) => c[0]);
-  assert.deepEqual(kinds, ['get', 'paginate', 'addLabels', 'createComment']);
-  assert.deepEqual(github.calls[2][1], ['needs more info', 'waiting for response']);
+  assert.deepEqual(kinds, ['get', 'paginate', 'createComment', 'addLabels']);
+  assert.deepEqual(github.calls[3][1], ['needs more info', 'waiting for response']);
 });
 
 test('run(): edited and fixed issue updates the comment and removes labels', async () => {
@@ -474,6 +504,14 @@ test('run(): a label re-added by a maintainer is kept', async () => {
   ctx.payload.action = 'edited';
   await runIssue(github, ctx);
   assert.deepEqual(github.calls.filter((c) => c[0] === 'removeLabel').map((c) => c[1]), ['needs more info']);
+});
+
+test('run(): no labels are added when saving the comment fails', async () => {
+  process.env.CONTRIBUTION_CHECK_SINCE = '2026-11-01';
+  const github = fakeGithub();
+  github.rest.issues.createComment = async () => { throw new Error('502'); };
+  await assert.rejects(runIssue(github, issueContext(bugBody({ 'patrol version': '.' }))), /502/);
+  assert.ok(!github.calls.some((c) => c[0] === 'addLabels'));
 });
 
 test('run(): a marker comment from someone else is not treated as ours', async () => {

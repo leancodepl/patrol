@@ -65,10 +65,14 @@ function parseSections(body, levels = '3', startsSection = () => true) {
   };
 
   for (const line of (body || '').replace(/\r\n/g, '\n').split('\n')) {
-    const fenceMatch = line.match(/^\s*(```|~~~)/);
-    if (fenceMatch) {
-      if (fence === null) fence = fenceMatch[1];
-      else if (fenceMatch[1] === fence) fence = null;
+    const [, marker, rest] = line.match(/^\s*(`{3,}|~{3,})(.*)$/) || [];
+    if (marker) {
+      if (fence === null) {
+        // "```code```" on one line is inline code, not an opening fence.
+        if (marker[0] === '~' || !rest.includes('`')) fence = marker;
+      } else if (marker[0] === fence[0] && marker.length >= fence.length && rest.trim() === '') {
+        fence = null;
+      }
     }
     const heading = fence === null ? line.match(headingRe) : null;
     const key = heading ? normalizeKey(heading[2]) : null;
@@ -89,7 +93,7 @@ function meaningfulText(value) {
   return stripHtmlComments(value)
     .replace(/<\/?details>/gi, '')
     .replace(/<summary>[\s\S]*?<\/summary>/gi, '')
-    .replace(/^\s*(```|~~~)[\w-]*\s*$/gm, '')
+    .replace(/^\s*(`{3,}|~{3,})[\w-]*\s*$/gm, '')
     .trim();
 }
 
@@ -324,7 +328,9 @@ function packagesMissingChangelog(files) {
 
 /**
  * @param {{ title: string, body: string, labels: string[], closingIssues?: number[], files?: string[] }} pr
- * @returns {{ problems: Array<{id,title,detail}>, notes: string[], linkedIssues: number[], exemption: string|null, aiUsage: string|null, template: boolean }}
+ * @returns {{ problems: Array<{id,title,detail}>, notes: string[], notify: boolean, linkedIssues: number[], exemption: string|null, aiUsage: string|null, template: boolean }}
+ *   `notify`: the notes are worth a comment even when there are no problems. Unticked
+ *   checklist items alone aren't, as they often just don't apply.
  */
 function checkPullRequest(pr) {
   const body = pr.body || '';
@@ -398,7 +404,7 @@ function checkPullRequest(pr) {
     notes.push(`Code changed in ${missingChangelog.map((p) => `\`${p}\``).join(', ')} without a CHANGELOG.md entry — please add one under \`## Unreleased\`.`);
   }
 
-  return { problems, notes, linkedIssues, exemption, aiUsage, template: hasTemplate };
+  return { problems, notes, notify: missingChangelog.length > 0, linkedIssues, exemption, aiUsage, template: hasTemplate };
 }
 
 /**
@@ -419,9 +425,11 @@ function applyLinkedIssueFindings(result, findings) {
   }
   for (const issue of issues) {
     if (issue.state === 'closed') {
+      result.notify = true;
       result.notes.push(`#${issue.number} is closed — is it still the right issue for this PR?`);
     }
     if (issue.checkedProblems && issue.checkedProblems.length > 0) {
+      result.notify = true;
       result.notes.push(`The linked issue #${issue.number} is missing: ${issue.checkedProblems.join(', ')}. Please update it too — it helps reviewers.`);
     }
   }
@@ -505,10 +513,10 @@ function plan({ kind, author, result, existingBody, currentLabels }) {
     return ops;
   }
 
-  if (!existingBody) return ops; // complete and never commented: stay quiet
+  if (!existingBody && !result.notify) return ops; // complete and never commented: stay quiet
   ops.removeLabels = (prev ? prev.added : []).filter((l) => currentLabels.includes(l));
   const body = renderComment({ kind, author, result, state: { status: 'complete', problems: [], added: [] } });
-  if (body !== existingBody) ops.comment = { action: 'update', body };
+  if (body !== existingBody) ops.comment = { action: existingBody ? 'update' : 'create', body };
   return ops;
 }
 
@@ -628,9 +636,8 @@ async function processItem({ github, owner, repo, kind, item, since, core }) {
     currentLabels: labels,
   });
 
-  if (ops.addLabels.length > 0) {
-    await github.rest.issues.addLabels({ owner, repo, issue_number: item.number, labels: ops.addLabels });
-  }
+  // The comment records which labels are the bot's, so it is saved before adding them and
+  // after removing them. If a call fails halfway, no label is left without a known owner.
   if (ops.removeLabels.length > 0) {
     // A label the bot added may have been removed and re-added by a maintainer since. Then it's theirs.
     const events = await listIssueEvents(github, owner, repo, item.number);
@@ -647,6 +654,9 @@ async function processItem({ github, owner, repo, kind, item, since, core }) {
     await github.rest.issues.createComment({ owner, repo, issue_number: item.number, body: ops.comment.body });
   } else if (ops.comment?.action === 'update') {
     await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: ops.comment.body });
+  }
+  if (ops.addLabels.length > 0) {
+    await github.rest.issues.addLabels({ owner, repo, issue_number: item.number, labels: ops.addLabels });
   }
   core.info(`#${item.number}: labels +[${ops.addLabels}] -[${ops.removeLabels}], comment: ${ops.comment?.action || 'none'}`);
 }
