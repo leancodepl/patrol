@@ -86,6 +86,90 @@ void main() {
 ''',
   );
 
+  Future<void> test_local_dollar_in_widget_and_golden_tests() => assertFixed(
+    r'''
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+void main() {
+  testWidgets('golden', (tester) async {
+    final $ = PatrolTester(tester: tester);
+    await $.pumpWidget(const Scaffold());
+    await expectLater([!find.byType(Scaffold)!], matchesGoldenFile('a.png'));
+  });
+  testWidgets('t', (tester) async {
+    final $ = PatrolTester(tester: tester);
+    await $.pump();
+    await tester.runAsync(() async {
+      expect([!find.text('a')!], findsOneWidget);
+    });
+  });
+}
+''',
+    r'''
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+void main() {
+  testWidgets('golden', (tester) async {
+    final $ = PatrolTester(tester: tester);
+    await $.pumpWidget(const Scaffold());
+    await expectLater($(Scaffold), matchesGoldenFile('a.png'));
+  });
+  testWidgets('t', (tester) async {
+    final $ = PatrolTester(tester: tester);
+    await $.pump();
+    await tester.runAsync(() async {
+      expect($('a'), findsOneWidget);
+    });
+  });
+}
+''',
+  );
+
+  Future<void> test_top_level_dollar() => assertFixed(
+    r'''
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+late PatrolTester $;
+
+void main() {
+  setUp(() => expect([!find.text('a')!], findsOneWidget));
+}
+''',
+    r'''
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+late PatrolTester $;
+
+void main() {
+  setUp(() => expect($('a'), findsOneWidget));
+}
+''',
+  );
+
+  Future<void> test_local_dollar_declared_later_ignored() =>
+      assertNoDiagnostics(r'''
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+void main() {
+  testWidgets('t', (tester) async {
+    expect(find.text('a'), findsOneWidget);
+    final $ = PatrolTester(tester: tester);
+    await $.pump();
+  });
+  testWidgets('t', (tester) async {
+    final $ = 1;
+    expect(find.text('a'), $);
+  });
+}
+''');
+
   Future<void> test_without_dollar_ignored() => assertNoDiagnostics('''
 import 'package:flutter_test/flutter_test.dart';
 

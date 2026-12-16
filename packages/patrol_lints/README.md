@@ -49,8 +49,10 @@ agent that only runs `dart analyze`.
 A file counts as a Patrol test when it imports `package:patrol`, directly or
 through a library that exports it, like a shared `common.dart`. Rules about
 finders and actions apply wherever a `PatrolTester` named `$` is in scope: a
-test callback, a helper that takes `$`, or a class with a `$` field, like a
-test module.
+test callback, a helper that takes `$`, a class with a `$` field, like a test
+module, or a variable, like `final $ = PatrolTester(tester: tester);`. They
+don't need `package:patrol`, so they also apply to widget and golden tests that
+use only `patrol_finders`.
 
 | Rule | On by default | Quick fix |
 |---|---|---|

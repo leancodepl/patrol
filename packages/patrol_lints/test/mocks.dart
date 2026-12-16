@@ -33,6 +33,7 @@ class WidgetTester {
   Future<void> pump([Duration? duration]) async {}
   Future<int> pumpAndSettle([Duration duration = const Duration(milliseconds: 100)]) async => 0;
   Future<void> pumpWidget(Widget widget, {Duration? duration}) async {}
+  Future<T?> runAsync<T>(Future<T> Function() callback) async => null;
 }
 
 class TestWidgetsFlutterBinding {
@@ -56,7 +57,11 @@ void tearDown(dynamic Function() body) {}
 
 void expect(dynamic actual, dynamic matcher) {}
 
+Future<void> expectLater(dynamic actual, dynamic matcher) async {}
+
 const Object findsOneWidget = Object();
+
+Object matchesGoldenFile(Object key) => Object();
 ''');
 
     newPackage('integration_test').addFile('lib/integration_test.dart', '''

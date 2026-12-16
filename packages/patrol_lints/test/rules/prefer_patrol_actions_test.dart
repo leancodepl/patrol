@@ -57,6 +57,35 @@ void main() {
 ''',
   );
 
+  Future<void> test_local_dollar_in_widget_test() => assertFixed(
+    r'''
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+void main() {
+  testWidgets('t', (tester) async {
+    final $ = PatrolTester(tester: tester);
+    await [!tester.tap(find.text('a'))!];
+    await [!tester.pumpAndSettle()!];
+    await $(#b).tap();
+  });
+}
+''',
+    r'''
+import 'package:flutter_test/flutter_test.dart';
+import 'package:patrol_finders/patrol_finders.dart';
+
+void main() {
+  testWidgets('t', (tester) async {
+    final $ = PatrolTester(tester: tester);
+    await $('a').tap();
+    await $.pumpAndSettle();
+    await $(#b).tap();
+  });
+}
+''',
+  );
+
   Future<void> test_not_equivalent_ignored() => assertNoDiagnostics(r'''
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';

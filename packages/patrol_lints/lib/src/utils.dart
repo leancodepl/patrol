@@ -81,10 +81,16 @@ bool importsPatrol(LibraryElement? library) {
 }
 
 /// Returns the type of a `$` that is in scope at [node]: a parameter of an
-/// enclosing function, or a getter of the enclosing class (like a `$` field of
-/// a test module). Returns null when there is no `$` or it isn't a
-/// `PatrolTester`.
+/// enclosing function, a local variable declared before [node], like
+/// `final $ = PatrolTester(tester: tester);` in a `testWidgets` or a golden
+/// test, a getter of the enclosing class (like a `$` field of a test module),
+/// or a top-level variable of the file. Returns null when there is no `$` or
+/// it isn't a `PatrolTester`.
 DartType? patrolTesterInScope(AstNode node) {
+  DartType? patrolTesterOrNull(DartType? type) =>
+      isPatrolTester(type) ? type : null;
+
+  AstNode? child;
   for (AstNode? current = node; current != null; current = current.parent) {
     final parameters = switch (current) {
       FunctionExpression(:final parameters) => parameters,
@@ -94,8 +100,22 @@ DartType? patrolTesterInScope(AstNode node) {
     };
     for (final parameter in parameters?.parameters ?? <FormalParameter>[]) {
       if (parameter.name?.lexeme == r'$') {
-        final type = parameter.declaredFragment?.element.type;
-        return isPatrolTester(type) ? type : null;
+        return patrolTesterOrNull(parameter.declaredFragment?.element.type);
+      }
+    }
+
+    if (current is Block && child is Statement) {
+      final index = current.statements.indexOf(child);
+      for (final statement
+          in current.statements.take(index).toList().reversed) {
+        if (statement is! VariableDeclarationStatement) {
+          continue;
+        }
+        for (final variable in statement.variables.variables) {
+          if (variable.name.lexeme == r'$') {
+            return patrolTesterOrNull(variable.declaredFragment?.element.type);
+          }
+        }
       }
     }
 
@@ -107,12 +127,22 @@ DartType? patrolTesterInScope(AstNode node) {
     if (enclosingClass != null) {
       final library = enclosingClass.library;
       final getter = enclosingClass.lookUpGetter(name: r'$', library: library);
-      if (getter == null) {
-        return null;
+      if (getter != null) {
+        return patrolTesterOrNull(getter.returnType);
       }
-      final type = getter.returnType;
-      return isPatrolTester(type) ? type : null;
     }
+
+    if (current is CompilationUnit) {
+      for (final declaration
+          in current.declarations.whereType<TopLevelVariableDeclaration>()) {
+        for (final variable in declaration.variables.variables) {
+          if (variable.name.lexeme == r'$') {
+            return patrolTesterOrNull(variable.declaredFragment?.element.type);
+          }
+        }
+      }
+    }
+    child = current;
   }
   return null;
 }
