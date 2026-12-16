@@ -51,6 +51,8 @@ jobs:
       - name: Check out the check script (default branch)
         uses: actions/checkout@v4
         with:
+          # Also when dispatched manually from another branch.
+          ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/scripts
           persist-credentials: false
 

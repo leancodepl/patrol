@@ -123,6 +123,19 @@ test('unticked confirmation checkbox is reported', () => {
   assert.deepEqual(ids(check.checkIssue(body)), ['issue:checks']);
 });
 
+test('a deleted confirmation checkbox is reported', () => {
+  const body = bugBody({ Checks: '- [X] I searched existing issues and this bug hasn\'t been reported yet.' });
+  assert.deepEqual(ids(check.checkIssue(body)), ['issue:checks']);
+});
+
+test('placeholders in dropdown fields are reported', () => {
+  assert.deepEqual(ids(check.checkIssue(bugBody({ Platform: '.', 'Device type': 'n/a' }))), ['issue:device-type', 'issue:platform']);
+  for (const value of ['.', 'n/a', 'None']) {
+    assert.deepEqual(ids(check.checkIssue(featureBody({ 'Willing to contribute a PR?': value }))), ['issue:willing-to-contribute-a-pr']);
+  }
+  assert.deepEqual(ids(check.checkIssue(featureBody({ 'Willing to contribute a PR?': 'No' }))), []);
+});
+
 test('logs replaced by an explanation are accepted', () => {
   const body = bugBody({ Logs: 'N/A — this is a mismatch between the doc comment and the code, no command to run.' });
   assert.deepEqual(ids(check.checkIssue(body)), []);
@@ -165,6 +178,23 @@ test('valid PR has no problems and links the issue', () => {
   assert.deepEqual(result.linkedIssues, [3202]);
   assert.equal(result.aiUsage, 'ai-verified');
   assert.equal(result.exemption, null);
+});
+
+test('custom ### subheadings stay inside their PR section', () => {
+  const result = check.checkPullRequest({
+    title: 'Fix', labels: [],
+    body: prBody({
+      what: '### Root cause\n\n`maxY` was computed from `bounds.top`, so the height was always zero.',
+      tested: '### Android\n\nAPI 35 emulator, Pixel 7.',
+      evidence: '### Before\n\n![before](https://github.com/user-attachments/assets/a)\n\n### After\n\n![after](https://github.com/user-attachments/assets/b)',
+    }),
+  });
+  assert.deepEqual(ids(result), []);
+});
+
+test('a subheading alone does not fill a PR section, and Evidence is still separate', () => {
+  const result = check.checkPullRequest({ title: 'Fix', body: prBody({ what: '### Root cause', tested: '### Android', evidence: '' }), labels: [] });
+  assert.deepEqual(ids(result), ['pr:evidence', 'pr:testing', 'pr:what-why']);
 });
 
 test('PR without an issue is flagged (template example #1234 is ignored)', () => {
@@ -358,6 +388,7 @@ function fakeGithub({ comments = [], issues = {}, closing = [], files = [], pull
   };
   return {
     calls,
+    issues,
     rest,
     paginate: async (method) => {
       calls.push(['paginate', method]);
@@ -387,13 +418,20 @@ function issueContext(body, extra = {}) {
   };
 }
 
+/** Runs an `issues` event. `current` is what the API returns, when it differs from the payload. */
+function runIssue(github, context, current = {}) {
+  const { issue } = context.payload;
+  github.issues[issue.number] = { ...issue, ...current };
+  return check.run({ github, context, core });
+}
+
 test('run(): incomplete issue gets a comment and labels', async () => {
   process.env.CONTRIBUTION_CHECK_SINCE = '2026-11-01';
   const github = fakeGithub();
-  await check.run({ github, context: issueContext(bugBody({ 'patrol version': '.' })), core });
+  await runIssue(github, issueContext(bugBody({ 'patrol version': '.' })));
   const kinds = github.calls.map((c) => c[0]);
-  assert.deepEqual(kinds, ['paginate', 'addLabels', 'createComment']);
-  assert.deepEqual(github.calls[1][1], ['needs more info', 'waiting for response']);
+  assert.deepEqual(kinds, ['get', 'paginate', 'addLabels', 'createComment']);
+  assert.deepEqual(github.calls[2][1], ['needs more info', 'waiting for response']);
 });
 
 test('run(): edited and fixed issue updates the comment and removes labels', async () => {
@@ -402,26 +440,56 @@ test('run(): edited and fixed issue updates the comment and removes labels', asy
   const github = fakeGithub({ comments: [{ id: 77, user: { login: 'github-actions[bot]' }, body: first.comment.body }] });
   const ctx = issueContext(bugBody(), { labels: [{ name: 'needs more info' }, { name: 'waiting for response' }] });
   ctx.payload.action = 'edited';
-  await check.run({ github, context: ctx, core });
+  await runIssue(github, ctx);
   assert.deepEqual(github.calls.filter((c) => c[0] === 'removeLabel').map((c) => c[1]), ['needs more info', 'waiting for response']);
   const update = github.calls.find((c) => c[0] === 'updateComment');
   assert.equal(update[1], 77);
 });
 
+test('run(): uses the current issue, not the snapshot from a queued event', async () => {
+  process.env.CONTRIBUTION_CHECK_SINCE = '2026-11-01';
+  const first = check.plan({ kind: 'issue', author: 'reporter', result: incompleteIssue(), existingBody: null, currentLabels: [] });
+  const github = fakeGithub({ comments: [{ id: 78, user: { login: 'github-actions[bot]' }, body: first.comment.body }] });
+  // The author fixed the issue before the first run added the labels, so the payload has none of them.
+  const ctx = issueContext(bugBody(), { labels: [] });
+  ctx.payload.action = 'edited';
+  await runIssue(github, ctx, { labels: [{ name: 'needs more info' }, { name: 'waiting for response' }] });
+  assert.deepEqual(github.calls.filter((c) => c[0] === 'removeLabel').map((c) => c[1]), ['needs more info', 'waiting for response']);
+});
+
+test('run(): a label re-added by a maintainer is kept', async () => {
+  process.env.CONTRIBUTION_CHECK_SINCE = '2026-11-01';
+  const first = check.plan({ kind: 'issue', author: 'reporter', result: incompleteIssue(), existingBody: null, currentLabels: [] });
+  const labeled = (name, login) => ({ event: 'labeled', label: { name }, actor: { login } });
+  const github = fakeGithub({
+    comments: [{ id: 79, user: { login: 'github-actions[bot]' }, body: first.comment.body }],
+    events: [
+      labeled('needs more info', 'github-actions[bot]'),
+      labeled('waiting for response', 'github-actions[bot]'),
+      { event: 'unlabeled', label: { name: 'waiting for response' }, actor: { login: 'pdenert' } },
+      labeled('waiting for response', 'pdenert'),
+    ],
+  });
+  const ctx = issueContext(bugBody(), { labels: [{ name: 'needs more info' }, { name: 'waiting for response' }] });
+  ctx.payload.action = 'edited';
+  await runIssue(github, ctx);
+  assert.deepEqual(github.calls.filter((c) => c[0] === 'removeLabel').map((c) => c[1]), ['needs more info']);
+});
+
 test('run(): a marker comment from someone else is not treated as ours', async () => {
   process.env.CONTRIBUTION_CHECK_SINCE = '2026-11-01';
   const github = fakeGithub({ comments: [{ id: 5, user: { login: 'mallory' }, body: `${check.MARKER} <!-- patrol-contribution-check:state {"status":"incomplete","problems":[],"added":[]} -->` }] });
-  await check.run({ github, context: issueContext(bugBody({ 'patrol version': '.' })), core });
+  await runIssue(github, issueContext(bugBody({ 'patrol version': '.' })));
   assert.ok(github.calls.some((c) => c[0] === 'createComment'));
   assert.ok(!github.calls.some((c) => c[0] === 'updateComment'));
 });
 
-test('run(): skips old issues, bots and closed items without API calls', async () => {
+test('run(): skips old issues, bots and closed items without touching them', async () => {
   process.env.CONTRIBUTION_CHECK_SINCE = '2026-11-01';
   for (const extra of [{ created_at: '2025-01-01T00:00:00Z' }, { user: { login: 'dependabot[bot]', type: 'Bot' } }, { state: 'closed' }]) {
     const github = fakeGithub();
-    await check.run({ github, context: issueContext('nothing', extra), core });
-    assert.deepEqual(github.calls, []);
+    await runIssue(github, issueContext('nothing', extra));
+    assert.deepEqual(github.calls, [['get', 4000]]);
   }
 });
 
@@ -432,7 +500,7 @@ test('run(): skip-issue-check on an issue waives the checklist', async () => {
   const ctx = issueContext('free-form team issue', { labels: [{ name: 'skip-issue-check' }, { name: 'needs more info' }, { name: 'waiting for response' }] });
   ctx.payload.action = 'labeled';
   ctx.payload.label = { name: 'skip-issue-check' };
-  await check.run({ github, context: ctx, core });
+  await runIssue(github, ctx);
   const update = github.calls.find((c) => c[0] === 'updateComment');
   assert.match(update[2], /waived/);
   assert.match(update[2], /\*\*pdenert\*\*/);
@@ -444,7 +512,7 @@ test('run(): skip-issue-check added without triage access is ignored', async () 
   const ctx = issueContext('free-form issue', { labels: [{ name: 'skip-issue-check' }] });
   ctx.payload.action = 'labeled';
   ctx.payload.label = { name: 'skip-issue-check' };
-  await check.run({ github, context: ctx, core });
+  await runIssue(github, ctx);
   const created = github.calls.find((c) => c[0] === 'createComment');
   assert.match(created[1], /Issue form/);
   assert.match(created[1], /without triage access to this repository, so it is ignored/);
@@ -467,7 +535,7 @@ test('run(): unrelated label change on an issue is ignored', async () => {
   const ctx = issueContext('anything');
   ctx.payload.action = 'labeled';
   ctx.payload.label = { name: 'package: patrol' };
-  await check.run({ github, context: ctx, core });
+  await runIssue(github, ctx);
   assert.deepEqual(github.calls, []);
 });
 

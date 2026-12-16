@@ -48,9 +48,11 @@ function stripHtmlComments(text) {
  * Splits markdown into sections keyed by heading text. Headings inside fenced
  * code blocks are ignored. `levels` is a regex fragment for the allowed number
  * of `#` characters (issue forms always render fields as `### Label`).
+ * `startsSection(level, key)` can reject a heading, which then stays part of the
+ * section it appears in.
  */
-function parseSections(body, levels = '3') {
-  const headingRe = new RegExp(`^#{${levels}}\\s+(.+?)\\s*#*\\s*$`);
+function parseSections(body, levels = '3', startsSection = () => true) {
+  const headingRe = new RegExp(`^(#{${levels}})\\s+(.+?)\\s*#*\\s*$`);
   const sections = new Map();
   let current = null;
   let buffer = [];
@@ -69,9 +71,10 @@ function parseSections(body, levels = '3') {
       else if (fenceMatch[1] === fence) fence = null;
     }
     const heading = fence === null ? line.match(headingRe) : null;
-    if (heading) {
+    const key = heading ? normalizeKey(heading[2]) : null;
+    if (heading && startsSection(heading[1].length, key)) {
       flush();
-      current = normalizeKey(heading[1]);
+      current = key;
       buffer = [];
     } else if (current !== null) {
       buffer.push(line);
@@ -138,14 +141,14 @@ const BUG_FIELDS = [
   { key: 'patrol doctor output', kind: 'text', min: 30, hint: 'The full output of `patrol doctor`.' },
   { key: 'flutter doctor output', kind: 'text', min: 30, hint: 'The full output of `flutter doctor --verbose`.' },
   { key: 'ai usage', kind: 'ai', hint: 'Pick one of the three options.' },
-  { key: 'checks', kind: 'checks', hint: 'Please confirm both checks at the bottom of the form.' },
+  { key: 'checks', kind: 'checks', count: 2, hint: 'Please confirm both checks at the bottom of the form.' },
 ];
 
 const FEATURE_FIELDS = [
   { key: 'use case', kind: 'text', min: 20, hint: 'The problem you are running into that led to this request.' },
   { key: 'proposal', kind: 'text', min: 20, hint: 'What the feature would look like — API ideas or code samples help.' },
   { key: 'alternatives / workarounds you tried', kind: 'text', min: 2, allowNone: true, hint: 'What you tried so far and why it isn\'t enough (or say you haven\'t tried anything).' },
-  { key: 'willing to contribute a pr?', kind: 'choice', hint: 'Let us know whether you\'d like to implement it.' },
+  { key: 'willing to contribute a pr?', kind: 'choice', accept: ['no'], hint: 'Let us know whether you\'d like to implement it.' },
   { key: 'ai usage', kind: 'ai', hint: 'Pick one of the three options.' },
 ];
 
@@ -190,7 +193,7 @@ function checkField(field, raw) {
     }
     case 'choice': {
       const text = meaningfulText(value);
-      if (text === '' || text === 'None') return 'is missing';
+      if (isJunk(text) && !field.accept?.includes(text.toLowerCase())) return 'is missing';
       return null;
     }
     case 'ai': {
@@ -198,7 +201,8 @@ function checkField(field, raw) {
     }
     case 'checks': {
       const boxes = parseCheckboxes(value);
-      if (boxes.length === 0 || boxes.some((b) => !b.checked)) return 'are not confirmed';
+      // A deleted confirmation counts as not confirmed.
+      if (boxes.length < field.count || boxes.some((b) => !b.checked)) return 'are not confirmed';
       return null;
     }
     default: {
@@ -254,6 +258,18 @@ function checkIssue(body) {
 // ---------------------------------------------------------------------------
 
 const PR_SECTIONS = ['related issue', 'what and why', 'how was this tested', 'ai usage', 'checklist'];
+
+const isEvidenceHeading = (key) => key.startsWith('evidence');
+
+/** Authors may structure a section with their own `###` subheadings; those don't end it. */
+function parsePrSections(body) {
+  return parseSections(body, '2,3', (level, key) => level === 2 || PR_SECTIONS.includes(key) || isEvidenceHeading(key));
+}
+
+/** Section text without `#` markers, so a bare subheading isn't longer than its words. */
+function prText(raw) {
+  return meaningfulText(raw || '').replace(/^#{1,6}\s+/gm, '').trim();
+}
 
 /** True when the Evidence section holds something concrete: media, a link, a code block or real text. */
 function hasEvidence(raw) {
@@ -313,7 +329,7 @@ function packagesMissingChangelog(files) {
 function checkPullRequest(pr) {
   const body = pr.body || '';
   const labels = pr.labels || [];
-  const sections = parseSections(body, '2,3');
+  const sections = parsePrSections(body);
   const hasTemplate = PR_SECTIONS.some((s) => sections.has(s));
   const problems = [];
   const notes = [];
@@ -337,11 +353,11 @@ function checkPullRequest(pr) {
   }
 
   if (hasTemplate) {
-    const what = meaningfulText(sections.get('what and why') || '');
+    const what = prText(sections.get('what and why'));
     if (what.length < 20 || isJunk(what)) {
       problems.push({ id: 'pr:what-why', title: 'What and why', detail: 'Please describe what this PR changes and why it\'s the right fix.' });
     }
-    const tested = meaningfulText(sections.get('how was this tested') || '');
+    const tested = prText(sections.get('how was this tested'));
     if (tested.length < 10 || isJunk(tested)) {
       problems.push({
         id: 'pr:testing',
@@ -349,7 +365,7 @@ function checkPullRequest(pr) {
         detail: 'Please list the platform(s) and device(s) you ran it on, e.g. "Android 15 emulator (API 35)".',
       });
     }
-    const evidenceKey = [...sections.keys()].find((k) => k.startsWith('evidence'));
+    const evidenceKey = [...sections.keys()].find(isEvidenceHeading);
     if (!hasEvidence(evidenceKey ? sections.get(evidenceKey) : '')) {
       problems.push({
         id: 'pr:evidence',
@@ -468,7 +484,8 @@ function sameSet(a, b) {
 /**
  * Decides what to do with the sticky comment and the labels.
  * Labels are added when the set of problems changes and removed only if the
- * bot itself added them (tracked in the hidden state line).
+ * bot itself added them (tracked in the hidden state line; processItem also
+ * checks that nobody has re-added them since).
  */
 function plan({ kind, author, result, existingBody, currentLabels }) {
   const prev = existingBody ? readState(existingBody) : null;
@@ -532,6 +549,15 @@ async function lookupIssues(github, owner, repo, numbers, since) {
   return findings;
 }
 
+/** Login of whoever added `label` most recently, or null. */
+function lastLabeledBy(events, label) {
+  return events.filter((e) => e.event === 'labeled' && e.label?.name === label).at(-1)?.actor?.login || null;
+}
+
+function listIssueEvents(github, owner, repo, number) {
+  return github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: number, per_page: 100 });
+}
+
 const WAIVER_ROLES = new Set(['admin', 'maintain', 'write', 'triage']);
 
 /**
@@ -540,9 +566,7 @@ const WAIVER_ROLES = new Set(['admin', 'maintain', 'write', 'triage']);
  * (e.g. against an automation adding the label) and lets the comment say who waived it.
  */
 async function verifyWaiver({ github, owner, repo, number }) {
-  const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: number, per_page: 100 });
-  const last = events.filter((e) => e.event === 'labeled' && e.label?.name === LABEL_SKIP).at(-1);
-  const actor = last?.actor?.login || null;
+  const actor = lastLabeledBy(await listIssueEvents(github, owner, repo, number), LABEL_SKIP);
   if (!actor) return { valid: false, actor };
   try {
     const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
@@ -607,6 +631,11 @@ async function processItem({ github, owner, repo, kind, item, since, core }) {
   if (ops.addLabels.length > 0) {
     await github.rest.issues.addLabels({ owner, repo, issue_number: item.number, labels: ops.addLabels });
   }
+  if (ops.removeLabels.length > 0) {
+    // A label the bot added may have been removed and re-added by a maintainer since. Then it's theirs.
+    const events = await listIssueEvents(github, owner, repo, item.number);
+    ops.removeLabels = ops.removeLabels.filter((l) => [BOT_LOGIN, null].includes(lastLabeledBy(events, l)));
+  }
   for (const label of ops.removeLabels) {
     try {
       await github.rest.issues.removeLabel({ owner, repo, issue_number: item.number, name: label });
@@ -663,7 +692,10 @@ async function run({ github, context, core }) {
     if ((action === 'labeled' || action === 'unlabeled') && context.payload.label?.name !== LABEL_SKIP) {
       return core.info('Label change unrelated to the check');
     }
-    return processItem({ github, owner, repo, kind: 'issue', item: context.payload.issue, since, core });
+    // Runs for one issue are queued, so the payload may predate what an earlier run
+    // did (e.g. labels it added). Always work on the current issue.
+    const { data: item } = await github.rest.issues.get({ owner, repo, issue_number: context.payload.issue.number });
+    return processItem({ github, owner, repo, kind: 'issue', item, since, core });
   }
   if (eventName === 'schedule' || eventName === 'workflow_dispatch') {
     return sweepPullRequests({
