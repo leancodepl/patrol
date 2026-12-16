@@ -227,7 +227,7 @@ class MacOSAutomator implements macos_automator.MacOSAutomator {
         'tapAlertButton() failed: no native alert, dialog, or sheet is visible',
       );
     }
-    return tap(
+    return await tap(
       IOSSelector(text: label, elementType: IOSElementType.button),
       appId: appId,
       timeout: effectiveTimeout,

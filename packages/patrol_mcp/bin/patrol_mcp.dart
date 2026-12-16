@@ -250,10 +250,10 @@ Future<int> main(List<String> args) async {
                   content: [TextContent(text: jsonEncode(payload))],
                   structuredContent: payload,
                 );
-              } catch (e) {
+              } catch (err) {
                 return CallToolResult(
                   content: [
-                    TextContent(text: 'Failed to list attached devices: $e'),
+                    TextContent(text: 'Failed to list attached devices: $err'),
                   ],
                   isError: true,
                 );
@@ -338,9 +338,9 @@ Future<int> main(List<String> args) async {
       ..writeln();
     _printUsage(_buildParser());
     return 1;
-  } catch (e, st) {
+  } catch (err, st) {
     stderr
-      ..writeln('Error: $e')
+      ..writeln('Error: $err')
       ..writeln(st.toString());
     return 1;
   }
@@ -363,8 +363,8 @@ Future<int> _runStdio(McpServer server, PatrolSession patrolSession) async {
     logger.info('Running MCP server on stdio');
     await server.connect(transport);
     logger.info('Server started');
-  } catch (e, st) {
-    logger.severe('Error when starting the Stdio transport', e, st);
+  } catch (err, st) {
+    logger.severe('Error when starting the Stdio transport', err, st);
     return 1;
   }
 

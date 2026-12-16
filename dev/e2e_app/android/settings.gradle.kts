@@ -18,9 +18,9 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // Kotlin 2.3 metadata needs the D8 8.13.19 bundled since AGP 8.13.2.
-    id("com.android.application") version "8.13.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+    // Flutter 3.50 needs at least AGP 9.1.1, Gradle 9.3.1 and Kotlin 2.4.10.
+    id("com.android.application") version "9.3.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
 }
 
 include(":app")
