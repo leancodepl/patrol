@@ -1,0 +1,69 @@
+name: contribution check
+
+# Deterministic check (no AI, no secrets) that issues follow the issue forms and
+# PRs follow the PR template. Keeps one sticky checklist comment per item and the
+# `needs more info` / `waiting for response` labels in sync. See CONTRIBUTING.md.
+#
+# No `pull_request_target` (blocked by default in public repositories from
+# 2026-12-02):
+# - issues are checked right away on `issues` events, which run in this
+#   repository's context and involve no PR code;
+# - pull requests are checked by a sweep every 15 minutes that reads recently
+#   updated PRs through the API only (title, body, labels, changed file names).
+#   PR code is never checked out or executed, and fork PRs need no
+#   "approve and run" for the check to happen.
+
+on:
+  issues:
+    types: [opened, edited, reopened, labeled, unlabeled]
+  schedule:
+    # Every 15 minutes, off the top of the hour (GitHub delays :00 schedules).
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Check one PR now (its number). Leave empty to sweep recently updated PRs.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: contribution-check-${{ github.event.issue.number || 'pr-sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Issue label events only matter for the `skip-issue-check` override.
+    if: >-
+      github.repository == 'leancodepl/patrol' &&
+      (github.event_name != 'issues' ||
+       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       github.event.label.name == 'skip-issue-check')
+
+    steps:
+      - name: Check out the check script (default branch)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Run contribution check
+        uses: actions/github-script@v7
+        env:
+          # Items created before this date are ignored. Set the repository
+          # variable to the rollout date.
+          CONTRIBUTION_CHECK_SINCE: ${{ vars.CONTRIBUTION_CHECK_SINCE || '2026-12-01' }}
+          # Sweep window; overlaps the 15-minute schedule so delayed runs miss nothing.
+          LOOKBACK_MINUTES: '45'
+          PR_NUMBER: ${{ inputs.pr }}
+        with:
+          script: |
+            const { run } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/contribution-check.js`);
+            await run({ github, context, core });
