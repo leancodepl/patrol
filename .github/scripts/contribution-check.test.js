@@ -615,6 +615,20 @@ test('sweep: skip-issue-check added by a non-collaborator does not exempt', asyn
   assert.match(created[1], /\*\*mallory\*\* without triage access/);
 });
 
+test('sweep: a linked issue that is waived or opened by a bot is not reported as incomplete', async () => {
+  const issue = { number: 3202, state: 'open', body: 'free-form', created_at: '2026-11-03T10:00:00Z', user: { login: 'pdenert', type: 'User' }, labels: [] };
+  const skip = { labels: [{ name: 'skip-issue-check' }] };
+  const sweep = async (linked, options = {}) => {
+    const github = fakeGithub({ pulls: [sweepPr(5006, { body: prBody() })], issues: { 3202: { ...issue, ...linked } }, ...options });
+    await check.sweepPullRequests({ github, owner: 'leancodepl', repo: 'patrol', since: new Date('2026-11-01'), core, prNumber: 5006 });
+    return github.calls.find((c) => c[0] === 'createComment')?.[1];
+  };
+  assert.match(await sweep({}), /#3202 is missing: Issue form/);
+  assert.equal(await sweep(skip, { events: [skipEvent('pdenert')], roles: { pdenert: 'admin' } }), undefined);
+  assert.match(await sweep(skip, { events: [skipEvent('mallory')] }), /#3202 is missing: Issue form/);
+  assert.equal(await sweep({ user: { login: 'dependabot[bot]', type: 'Bot' } }), undefined);
+});
+
 test('evidence: media, links, code and real text count; placeholders do not', () => {
   assert.equal(check.hasEvidence('<!-- Show that you actually ran it. -->'), false);
   assert.equal(check.hasEvidence('tested'), false);

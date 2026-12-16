@@ -539,13 +539,21 @@ async function fetchClosingIssues(github, owner, repo, number) {
     .map((n) => n.number);
 }
 
+function labelNames(item) {
+  return (item.labels || []).map((l) => (typeof l === 'string' ? l : l.name));
+}
+
 async function lookupIssues(github, owner, repo, numbers, since) {
   const findings = [];
   for (const number of numbers.slice(0, 5)) {
     try {
       const { data } = await github.rest.issues.get({ owner, repo, issue_number: number });
       const finding = { number, exists: true, isPr: Boolean(data.pull_request), state: data.state };
-      if (!finding.isPr && (!since || new Date(data.created_at) >= since)) {
+      // Same exceptions as when the issue itself is checked.
+      const checked = !finding.isPr && !isBot(data.user) && (!since || new Date(data.created_at) >= since);
+      const waived = checked && labelNames(data).includes(LABEL_SKIP)
+        && (await verifyWaiver({ github, owner, repo, number })).valid;
+      if (checked && !waived) {
         finding.checkedProblems = checkIssue(data.body || '').problems.map((p) => p.title);
       }
       findings.push(finding);
@@ -592,7 +600,7 @@ async function processItem({ github, owner, repo, kind, item, since, core }) {
   if (kind === 'pr' && item.draft) return core.info(`#${item.number}: draft — checked once it's ready for review`);
   if (since && new Date(item.created_at) < since) return core.info(`#${item.number}: created before the rollout date — skipping`);
 
-  let labels = (item.labels || []).map((l) => (typeof l === 'string' ? l : l.name));
+  let labels = labelNames(item);
   let waiver = null;
   if (labels.includes(LABEL_SKIP)) {
     waiver = await verifyWaiver({ github, owner, repo, number: item.number });
