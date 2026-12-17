@@ -56,7 +56,8 @@ after patrol_cli. patrol and patrol_cli don't depend on each other, so they go
 out together, in either order (#3357 merged before #3356, and both tags were
 pushed at once). Skip the packages not being released. Each package has its
 own release PR and its own tag on that PR's merge commit. A PR that bumps a
-sibling constraint is opened only after that sibling is on pub.dev.
+sibling constraint is opened only after that sibling is on pub.dev, except for
+a sibling's breaking version (see "Breaking versions" below).
 
 ## Local dependency resolution
 
@@ -107,6 +108,37 @@ Otherwise leave it: `^0.10.0` already allows 0.10.2, and users get it with
 `pub upgrade`. A raised floor narrows what users can mix, and it changes the
 dependent's pubspec, so `tool/check_changelog.sh` wants a changelog entry and
 the dependent needs a release of its own.
+
+### Breaking versions
+
+The workspace resolves every sibling from its path, so every dependent's
+constraint has to allow the version in the tree. A breaking version (a major,
+or a 0.x minor: `^0.10.0` doesn't allow 0.11.0) makes `flutter pub get` fail
+for the whole repo until the dependents allow it:
+
+```text
+Because patrol_workspace depends on patrol_finders which depends on patrol_log ^0.10.0, patrol_log ^0.10.0 is required.
+So, because patrol_workspace depends on patrol_log, version solving failed.
+```
+
+So the breaking package's release PR also raises the constraint of every
+dependent to the new version (`patrol_log: ^0.11.0`), and adds an entry under
+each dependent's `## Unreleased` ("Require patrol_log ^0.11.0"), which
+`tool/check_changelog.sh` asks for. Then:
+
+- The dependents' published versions keep their old constraint, so each
+  dependent still needs its own release, in the usual order and after the
+  breaking version is on pub.dev. Its release PR doesn't change the constraint
+  again.
+- In the breaking package's PR, a dependent's job that resolves against pub.dev
+  (patrol-prepare `Resolve against published dependencies`, patrol_mcp-prepare
+  `Smoke (floor patrol_cli)`) runs because the dependent's `pubspec.yaml`
+  changed, and fails with "doesn't match any versions": the new version isn't
+  published yet. That is expected in this PR only. The same jobs have to pass
+  in the dependent's own release PR.
+- `tool/check_dependency_floors.sh <dependent>` reports the new floor as the
+  version in the tree. Run it again in the dependent's release PR, where the
+  floor is on pub.dev.
 
 ## Compatibility table
 
