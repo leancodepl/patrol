@@ -9,6 +9,7 @@ import static org.junit.Assume.*;
 
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnitRunner;
@@ -113,7 +114,10 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 Logger.INSTANCE.e("Failed to close PatrolAppServiceClient", e);
             }
         }
-        AppUnderTestCloser.close(getTargetContext(), CLOSE_APP_TIMEOUT_MS);
+        // Only Android 14 is known to kill the next test's process, see AppUnderTestCloser.
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            AppUnderTestCloser.close(getTargetContext(), CLOSE_APP_TIMEOUT_MS);
+        }
         super.finish(resultCode, results);
     }
 

@@ -21,11 +21,12 @@ import java.util.concurrent.TimeUnit
 internal object AppUnderTestCloser {
     private const val POLL_INTERVAL_MS = 20L
 
-    /** Must not be called on the main thread. Never throws, and returns after [timeoutMs] at the latest. */
+    /** Must not be called on the main thread. Never throws, and gives up after about [timeoutMs]. */
     @JvmStatic
     fun close(context: Context, timeoutMs: Long) {
         val start = SystemClock.uptimeMillis()
         val deadline = start + timeoutMs
+        val closingTaskIds = mutableSetOf<Int>()
         try {
             while (true) {
                 val remaining = deadline - SystemClock.uptimeMillis()
@@ -33,7 +34,7 @@ internal object AppUnderTestCloser {
                     Logger.e("Activities still open after $timeoutMs ms, finishing anyway")
                     return
                 }
-                if (finishOpenActivities(remaining) == 0 && !hasTasks(context)) {
+                if (finishOpenActivities(remaining, closingTaskIds) == 0 && !hasAnyTask(context, closingTaskIds)) {
                     Logger.i("Closed the app under test in ${SystemClock.uptimeMillis() - start} ms")
                     return
                 }
@@ -46,15 +47,24 @@ internal object AppUnderTestCloser {
         }
     }
 
-    /** Returns how many activities aren't destroyed yet, or null if the main thread didn't answer in time. */
-    private fun finishOpenActivities(timeoutMs: Long): Int? {
+    /**
+     * Adds the tasks it removes to [closingTaskIds]. Returns how many activities aren't destroyed yet,
+     * or null if the main thread didn't answer in time.
+     */
+    private fun finishOpenActivities(timeoutMs: Long, closingTaskIds: MutableSet<Int>): Int? {
         var open: Int? = null
         val done = CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post {
+        val handler = Handler(Looper.getMainLooper())
+        val finishActivities = Runnable {
             try {
                 val activities = openActivities()
                 activities.filterNot { it.isFinishing }.forEach {
-                    if (it.isTaskRoot) it.finishAndRemoveTask() else it.finish()
+                    if (it.isTaskRoot) {
+                        closingTaskIds += it.taskId
+                        it.finishAndRemoveTask()
+                    } else {
+                        it.finish()
+                    }
                 }
                 open = activities.size
             } catch (e: Exception) {
@@ -63,7 +73,13 @@ internal object AppUnderTestCloser {
                 done.countDown()
             }
         }
-        return if (done.await(timeoutMs, TimeUnit.MILLISECONDS)) open else null
+        handler.post(finishActivities)
+        try {
+            return if (done.await(timeoutMs, TimeUnit.MILLISECONDS)) open else null
+        } finally {
+            // Don't let it run later, when the results are already being reported.
+            handler.removeCallbacks(finishActivities)
+        }
     }
 
     private fun openActivities(): Set<Activity> {
@@ -74,8 +90,15 @@ internal object AppUnderTestCloser {
             .toSet()
     }
 
-    private fun hasTasks(context: Context): Boolean {
+    /** Ignores the app's other tasks, such as ones that only remain in Recents, because nothing removes them. */
+    private fun hasAnyTask(context: Context, taskIds: Set<Int>): Boolean {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        return manager.appTasks.isNotEmpty()
+        return manager.appTasks.any { task ->
+            try {
+                task.taskInfo.id in taskIds
+            } catch (e: IllegalArgumentException) {
+                false // The task was removed in the meantime.
+            }
+        }
     }
 }
