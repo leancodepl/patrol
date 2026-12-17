@@ -476,28 +476,18 @@ class PatrolFinder implements MatchFinder {
     enablePatrolLog: enablePatrolLog,
   );
 
-  /// Returns a finder matching widget of type [T] which also fulfills
-  /// [predicate].
+  /// Keeps only matches of this finder whose widget is of type [T] and
+  /// satisfies [predicate].
   ///
   /// See also:
   /// * [CommonFinders.byWidgetPredicate]
   PatrolFinder which<T extends Widget>(bool Function(T widget) predicate) {
-    return PatrolFinder(
-      finder: find.descendant(
-        matchRoot: true,
-        of: this,
-        matching: find.byWidgetPredicate((widget) {
-          if (widget is! T) {
-            return false;
-          }
-          final foundWidgets = evaluate().map((e) => e.widget);
-          if (!foundWidgets.contains(widget)) {
-            return false;
-          }
-          return predicate(widget);
-        }),
-      ),
-      tester: tester,
+    return _select(
+      description: '$T widgets matching the predicate',
+      selector: (candidates) => candidates.where((element) {
+        final widget = element.widget;
+        return widget is T && predicate(widget);
+      }),
     );
   }
 

@@ -1174,6 +1174,29 @@ void main() {
         );
       });
 
+      patrolWidgetTest('counts nested matches only once', ($) async {
+        await $.pumpWidget(app);
+
+        expect($(Column).which<Column>((_) => true), findsNWidgets(2));
+      });
+
+      patrolWidgetTest('scans the parent finder only once', ($) async {
+        await $.pumpWidget(app);
+
+        var buttonsChecked = 0;
+        final buttons = find.byWidgetPredicate((widget) {
+          if (widget is! ElevatedButton) {
+            return false;
+          }
+          buttonsChecked++;
+          return true;
+        });
+
+        final disabled = $(buttons).which<ElevatedButton>((b) => !b.enabled);
+        expect(disabled.evaluate(), hasLength(2));
+        expect(buttonsChecked, 4);
+      });
+
       patrolWidgetTest('finds zero widgets if type does not match', ($) async {
         await $.pumpWidget(app);
 
