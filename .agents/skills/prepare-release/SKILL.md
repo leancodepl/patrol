@@ -71,6 +71,10 @@ Read every run:
      Example: patrol allowed `equatable` 3.x, but patrol_log 0.10.1 on pub.dev
      still pinned `equatable: ^2.1.0`, so patrol_log 0.10.2 had to go out first
      and patrol, patrol_finders and patrol_cli needed `patrol_log: ^0.10.2`.
+     A breaking version (a major, or a 0.x minor) works the other way round:
+     the workspace can't resolve until every dependent allows it, so its
+     release PR raises the dependents' constraints too. See "Breaking versions"
+     in `packages.md`.
    - **Paired features** — patrol + patrol_cli changes that only work together
      are released back to back (two PRs, merged and tagged together), and an
      opt-in one gets a row in the compatibility table's opt-in section (see
@@ -119,6 +123,9 @@ package that needs a sibling's new version (see "When to bump a sibling
 constraint" in `packages.md`) gets its PR only once that sibling is on pub.dev:
 branch it from `origin/master` after the sibling's PR is merged and tagged. That
 way every PR resolves against published versions, and CI's pub.dev jobs pass.
+The exception is a sibling's breaking version, whose own PR already raises the
+dependents' constraints ("Breaking versions" in `packages.md`); the dependents'
+release PRs still come after it is on pub.dev.
 Packages that don't need a new sibling version can have their PRs open at the
 same time. Prepare what can be opened now, list the ones that wait (and on
 what), and stop; preparing those is a later run, after [Publish](#3-publish).
@@ -142,7 +149,9 @@ For each PR:
    - In this package's PR, bump its constraint on a sibling (`patrol_log:
      ^0.10.2`) when it needs the sibling's new version, which must already be on
      pub.dev. "When to bump a sibling constraint" in `packages.md` lists the
-     cases; don't bump it otherwise. The pubspec change needs a changelog entry
+     cases; don't bump it otherwise. When this package's new version is
+     breaking, this PR also raises every dependent's constraint on it, or the
+     workspace doesn't resolve ("Breaking versions" in `packages.md`). The pubspec change needs a changelog entry
      (`tool/check_changelog.sh`), e.g. "Require patrol_log ^0.10.2, which allows
      equatable 3.x".
    - The compatibility table lives in patrol_cli, so its changes go in
