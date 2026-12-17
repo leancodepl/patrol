@@ -165,6 +165,13 @@ class PubspecReader {
     }
   }
 
+  /// Gets the app's `version` from pubspec.yaml.
+  String? getAppVersion() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return yaml['version']?.toString();
+  }
+
   PatrolPubspecConfig read() {
     final filePath = _fs.path.join(_projectRoot.path, 'pubspec.yaml');
     final file = _fs.file(filePath);

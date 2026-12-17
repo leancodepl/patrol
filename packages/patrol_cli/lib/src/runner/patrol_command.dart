@@ -238,6 +238,17 @@ abstract class PatrolCommand extends Command<int> {
     );
   }
 
+  void usesKernelOnlyOption() {
+    argParser.addFlag(
+      'kernel-only',
+      negatable: false,
+      help:
+          "Compile only the test bundle's Dart kernel to build/patrol/kernel/, "
+          'without Gradle or Xcode, to swap into a debug build with runtime '
+          'discovery as kernel_blob.bin. Needs --no-emit-test-manifest.',
+    );
+  }
+
   /// Registers `--only`, which selects already-built tests by their Dart name or
   /// by test file. Selection happens natively (the entry is mapped to the
   /// generated test method or class through the build-time manifest), so it needs

@@ -103,6 +103,30 @@ class FlutterAppOptions {
   }
 }
 
+/// Encodes dart-defines the way Flutter's Gradle plugin and Xcode script pass
+/// them to `flutter assemble`.
+String encodeDartDefines(Map<String, String> dartDefines) => dartDefines.entries
+    .map((e) => base64Encode(utf8.encode('${e.key}=${e.value}')))
+    .join(',');
+
+/// The `flutter assemble` invocation of the target that compiles the Dart
+/// kernel (`app.dill`, which a debug build copies as-is to `kernel_blob.bin`).
+List<String> _kernelAssembleInvocationStart(
+  FlutterAppOptions flutter, {
+  required String outputDir,
+}) {
+  return [
+    ...[flutter.command.executable, ...flutter.command.arguments],
+    'assemble',
+    '--no-version-check',
+    '--suppress-analytics',
+    '--output=$outputDir',
+    '-dTargetFile=${flutter.target}',
+    '-dBuildMode=${flutter.buildMode.name}',
+    'kernel_snapshot_program',
+  ];
+}
+
 class AndroidAppOptions {
   const AndroidAppOptions({
     required this.flutter,
@@ -193,6 +217,21 @@ class AndroidAppOptions {
     );
   }
 
+  /// Translates these options into the `flutter assemble` invocation that
+  /// compiles only the Dart kernel, with the same inputs the Flutter Gradle
+  /// plugin passes for this build.
+  List<String> toKernelAssembleInvocation({required String outputDir}) {
+    return [
+      ..._kernelAssembleInvocationStart(flutter, outputDir: outputDir),
+      '-dTargetPlatform=android',
+      '-dTrackWidgetCreation=true',
+      // Gradle passes the variant's flavor name, which is empty without
+      // flavors, and an empty flavor still defines FLUTTER_APP_FLAVOR.
+      '-dFlavor=${flutter.flavor ?? ''}',
+      '--DartDefines=${encodeDartDefines(flutter.dartDefines)}',
+    ];
+  }
+
   List<String> toGradleTestDependencies({required bool isWindows}) {
     final List<String> cmd;
     if (isWindows) {
@@ -244,22 +283,8 @@ class AndroidAppOptions {
     final target = '-Ptarget=${flutter.target}';
     cmd.add(target);
 
-    // Create modifiable Map
-    final effectiveDartDefines = Map<String, String>.of(flutter.dartDefines);
-
-    // Add Dart defines encoded in base64
-    if (effectiveDartDefines.isNotEmpty) {
-      final dartDefinesString = StringBuffer();
-      for (var i = 0; i < effectiveDartDefines.length; i++) {
-        final entry = effectiveDartDefines.entries.elementAt(i);
-        final pair = utf8.encode('${entry.key}=${entry.value}');
-        dartDefinesString.write(base64Encode(pair));
-        if (i != effectiveDartDefines.length - 1) {
-          dartDefinesString.write(',');
-        }
-      }
-
-      cmd.add('-Pdart-defines=$dartDefinesString');
+    if (flutter.dartDefines.isNotEmpty) {
+      cmd.add('-Pdart-defines=${encodeDartDefines(flutter.dartDefines)}');
     }
 
     /// In Android Gradle Plugin 8.1.0 default behaviour has been changed
@@ -385,6 +410,28 @@ class IOSAppOptions {
     ];
 
     return cmd;
+  }
+
+  /// Translates these options into the `flutter assemble` invocation that
+  /// compiles only the Dart kernel, with the same inputs Xcode passes for this
+  /// build.
+  ///
+  /// [dartDefines] must be the full list that `flutter build ios
+  /// --config-only` writes to `Generated.xcconfig`: the merged
+  /// `--dart-define`s plus Flutter's own `FLUTTER_*` defines.
+  List<String> toKernelAssembleInvocation({
+    required String outputDir,
+    required Map<String, String> dartDefines,
+  }) {
+    return [
+      ..._kernelAssembleInvocationStart(flutter, outputDir: outputDir),
+      '-dTargetPlatform=ios',
+      // `flutter build ios` has no --track-widget-creation flag, so it writes
+      // TRACK_WIDGET_CREATION=false for Xcode.
+      '-dTrackWidgetCreation=false',
+      if (flutter.flavor case final flavor?) '-dFlavor=$flavor',
+      '--DartDefines=${encodeDartDefines(dartDefines)}',
+    ];
   }
 
   /// Translates these options into a proper `xcodebuild build-for-testing`

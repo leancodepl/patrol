@@ -1,3 +1,9 @@
+## Unreleased
+
+- Add `--kernel-only` to `patrol build android` and `patrol build ios`. It compiles only the test
+  bundle's Dart kernel, without Gradle or Xcode, to swap into a debug build with runtime discovery.
+  See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel). (#3484)
+
 ## 5.0.0-dev.3
 
 - Device-farm coverage with the `:patrolTest` layout: Android test builds now register

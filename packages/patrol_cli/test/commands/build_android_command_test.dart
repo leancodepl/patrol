@@ -200,6 +200,32 @@ void main() {
           verify(() => mockTestBundler.deleteEntrypointProxy(any())).called(1);
         });
 
+        test('with --kernel-only compiles the develop kernel', () async {
+          when(
+            () => mockAndroidTestBackend.buildKernel(any()),
+          ).thenAnswer((_) async => MemoryFileSystem().file('app.dill'));
+
+          final result = await runCommand([
+            '--develop',
+            '--kernel-only',
+            '--target',
+            'patrol_test/app_test.dart',
+          ]);
+
+          expect(result, equals(0));
+          verifyNever(() => mockAndroidTestBackend.build(any()));
+          final opts =
+              verify(
+                    () => mockAndroidTestBackend.buildKernel(captureAny()),
+                  ).captured.single
+                  as AndroidAppOptions;
+          expect(
+            opts.flutter.dartDefines,
+            containsPair('PATROL_HOT_RESTART', 'true'),
+          );
+          verify(() => mockTestBundler.deleteEntrypointProxy(any())).called(1);
+        });
+
         test('requires exactly one target', () async {
           when(
             () => mockTestFinder.findTests(any(), any(), any()),
@@ -217,6 +243,53 @@ void main() {
           );
           verifyNever(() => mockAndroidTestBackend.build(any()));
         });
+      });
+
+      group('--kernel-only', () {
+        setUp(() {
+          when(
+            () => mockAndroidTestBackend.buildKernel(any()),
+          ).thenAnswer((_) async => MemoryFileSystem().file('app.dill'));
+        });
+
+        test(
+          'compiles the kernel of the same build instead of the APKs',
+          () async {
+            final result = await runCommand([
+              '--kernel-only',
+              '--no-emit-test-manifest',
+              '--flavor',
+              'dev',
+            ]);
+
+            expect(result, equals(0));
+            verifyNever(() => mockAndroidTestBackend.build(any()));
+            final opts =
+                verify(
+                      () => mockAndroidTestBackend.buildKernel(captureAny()),
+                    ).captured.single
+                    as AndroidAppOptions;
+            expect(opts.flutter.flavor, equals('dev'));
+            expect(opts.flutter.dartDefines, containsPair('PATROL_WAIT', '0'));
+            verify(
+              () =>
+                  mockTestBundler.createTestBundle(any(), any(), any(), any()),
+            ).called(1);
+          },
+        );
+
+        for (final args in [
+          ['--release', '--no-emit-test-manifest'],
+          ['--emit-test-manifest'],
+        ]) {
+          test('fails with ${args.join(' ')}', () async {
+            await expectLater(
+              runCommand(['--kernel-only', ...args]),
+              throwsA(isA<ToolExit>()),
+            );
+            verifyNever(() => mockAndroidTestBackend.buildKernel(any()));
+          });
+        }
       });
 
       test('builds Android app with default options', () async {
