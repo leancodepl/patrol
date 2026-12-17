@@ -77,6 +77,9 @@ use only `patrol_finders`.
 | `patrol_tester_named_dollar` | yes | yes |
 | `avoid_redundant_waits` | yes | yes |
 | `prefer_permission_helpers` | yes | yes |
+| `prefer_patrol_target_platform` | yes | for Android, iOS, macOS and web |
+| `prefer_chained_patrol_actions` | yes | yes |
+| `prefer_cross_platform_selector` | yes | yes |
 | `avoid_hardcoded_delays` | no | no |
 
 ### Mistakes that break tests
@@ -157,6 +160,14 @@ with the same value. A finder for either key finds the widgets of both.
 `pubspec.yaml`) whose `main()` declares tests, but whose name doesn't end with
 `_test.dart` (or `test_file_suffix`), so `patrol test` skips it.
 
+**`prefer_patrol_target_platform`**: `Platform.isIOS`, `defaultTargetPlatform`
+or `kIsWeb` in `skip:` of a Patrol test, or in an `if` around one. Build-time
+test discovery registers the tests on your computer too, where these describe
+the computer, so the manifest and the device disagree about which tests exist.
+`patrolTargetPlatform` describes the device in both runs:
+`skip: Platform.isIOS` becomes
+`skip: patrolTargetPlatform == PatrolTargetPlatform.iOS`.
+
 ### Patrol API instead of flutter_test
 
 **`prefer_patrol_finder_shorthand`**: `$()` takes keys, text, types, icons and
@@ -204,6 +215,17 @@ wait until the widget is visible. The fix removes the wait.
 `grantPermissionOnlyThisTime()` or `denyPermission()` instead of tapping its
 button by text, like `$.platform.mobile.tap(Selector(text: 'Allow'))`. These
 methods find the button on Android and iOS.
+
+**`prefer_chained_patrol_actions`**: `tap()` and `enterText()` work on a
+`Future<PatrolFinder>` too, so `await (await $(#save).scrollTo()).tap();`, or
+`await $(#save).scrollTo();` followed by `await $(#save).tap();`, becomes
+`await $(#save).scrollTo().tap();`.
+
+**`prefer_cross_platform_selector`**:
+`MobileSelector(android: AndroidSelector(text: x), ios: IOSSelector(label: x))`
+with the same `x` becomes `Selector(text: x)`. On iOS, `text` matches the
+label, title, value or placeholder value, so it can find a bit more than
+`label` alone.
 
 **`avoid_hardcoded_delays`** (off by default): `Future.delayed()` and `sleep()`
 in test code. A fixed delay is too short on a slow device and wastes time on a

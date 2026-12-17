@@ -11,10 +11,13 @@ import 'package:patrol_lints/src/rules/patrol_test_file_not_found.dart';
 import 'package:patrol_lints/src/rules/patrol_test_names.dart';
 import 'package:patrol_lints/src/rules/patrol_tester_config_print_logs.dart';
 import 'package:patrol_lints/src/rules/patrol_tester_named_dollar.dart';
+import 'package:patrol_lints/src/rules/prefer_chained_patrol_actions.dart';
+import 'package:patrol_lints/src/rules/prefer_cross_platform_selector.dart';
 import 'package:patrol_lints/src/rules/prefer_patrol_actions.dart';
 import 'package:patrol_lints/src/rules/prefer_patrol_finder_shorthand.dart';
 import 'package:patrol_lints/src/rules/prefer_patrol_finders.dart';
 import 'package:patrol_lints/src/rules/prefer_patrol_set_up.dart';
+import 'package:patrol_lints/src/rules/prefer_patrol_target_platform.dart';
 import 'package:patrol_lints/src/rules/prefer_patrol_widget_test.dart';
 import 'package:patrol_lints/src/rules/prefer_permission_helpers.dart';
 import 'package:patrol_lints/src/rules/scroll_view_needs_scrollable.dart';
@@ -98,6 +101,21 @@ class PatrolLintsPlugin extends Plugin {
       ..registerFixForRule(
         PreferPermissionHelpers.code,
         PreferPermissionHelpersFix.new,
+      )
+      ..registerWarningRule(PreferChainedPatrolActions())
+      ..registerFixForRule(
+        PreferChainedPatrolActions.code,
+        PreferChainedPatrolActionsFix.new,
+      )
+      ..registerWarningRule(PreferPatrolTargetPlatform())
+      ..registerFixForRule(
+        PreferPatrolTargetPlatform.code,
+        PreferPatrolTargetPlatformFix.new,
+      )
+      ..registerWarningRule(PreferCrossPlatformSelector())
+      ..registerFixForRule(
+        PreferCrossPlatformSelector.code,
+        PreferCrossPlatformSelectorFix.new,
       );
   }
 }

@@ -80,7 +80,7 @@ class PatrolFinder implements Finder {
   PatrolFinder containing(dynamic matching) => this;
   Future<void> tap({Duration? visibleTimeout}) async {}
   Future<void> longPress() async {}
-  Future<void> enterText(String text) async {}
+  Future<void> enterText(String text, {Duration? visibleTimeout}) async {}
   Future<PatrolFinder> scrollTo({Finder? view}) async => this;
   Future<PatrolFinder> waitUntilVisible({Duration? timeout}) async => this;
   Future<PatrolFinder> waitUntilExists({Duration? timeout}) async => this;
@@ -93,7 +93,8 @@ class PatrolTesterConfig {
 }
 
 extension ActionCombiner on Future<PatrolFinder> {
-  Future<void> tap() async {}
+  Future<void> tap({Duration? visibleTimeout}) async {}
+  Future<void> enterText(String text, {Duration? visibleTimeout}) async {}
 }
 
 class PatrolTester {
@@ -129,26 +130,36 @@ class PatrolIntegrationTester extends PatrolTester {
   PlatformAutomator get platform => PlatformAutomator();
 }
 
-class Selector {
+abstract interface class CompoundSelector {}
+
+enum PatrolTargetPlatform { android, iOS, macOS, web }
+
+PatrolTargetPlatform get patrolTargetPlatform => PatrolTargetPlatform.android;
+
+class MobileSelector implements CompoundSelector {
+  MobileSelector({IOSSelector? ios, AndroidSelector? android});
+}
+
+class Selector implements CompoundSelector {
   Selector({this.text, this.resourceId});
   String? text;
   String? resourceId;
 }
 
-class IOSSelector {
+class IOSSelector implements CompoundSelector {
   const IOSSelector({this.text, this.label, this.identifier});
   final String? text;
   final String? label;
   final String? identifier;
 }
 
-class AndroidSelector {
+class AndroidSelector implements CompoundSelector {
   const AndroidSelector({this.text});
   final String? text;
 }
 
 class MobileAutomator {
-  Future<void> tap(Selector selector, {Duration? timeout}) async {}
+  Future<void> tap(CompoundSelector selector, {Duration? timeout}) async {}
   Future<void> grantPermissionWhenInUse() async {}
   Future<void> grantPermissionOnlyThisTime() async {}
   Future<void> denyPermission() async {}
@@ -196,6 +207,18 @@ class Scrollable {}
 class WidgetsFlutterBinding {
   static WidgetsFlutterBinding ensureInitialized() => WidgetsFlutterBinding();
 }
+''');
+    final constants = getFile(
+      p.join(flutterRoot, 'lib', 'src', 'foundation', 'constants.dart'),
+    );
+    constants.writeAsStringSync('''
+${constants.readAsStringSync()}
+
+const bool kIsWeb = false;
+
+enum TargetPlatform { android, fuchsia, iOS, linux, macOS, windows }
+
+TargetPlatform get defaultTargetPlatform => TargetPlatform.android;
 ''');
     final assertions = getFile(
       p.join(flutterRoot, 'lib', 'src', 'foundation', 'assertions.dart'),
