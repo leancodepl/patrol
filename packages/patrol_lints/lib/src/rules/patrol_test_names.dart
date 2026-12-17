@@ -4,24 +4,87 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
-bool _isPatrolTest(MethodInvocation node) =>
-    isTopLevelFunction(node.methodName.element, 'patrolTest', 'patrol');
+/// Whether [unit] declares Patrol tests: it imports `package:patrol`, or calls
+/// `patrolTest` or a helper that wraps it.
+bool _declaresPatrolTests(
+  CompilationUnit unit,
+  RuleContext context,
+  TestDeclarations declarations,
+) {
+  if (importsPatrol(context.libraryElement)) {
+    return true;
+  }
+  final finder = _TestCallFinder(declarations);
+  unit.accept(finder);
+  return finder.found;
+}
 
-bool _isGroup(MethodInvocation node) =>
-    isTopLevelFunction(node.methodName.element, 'group', 'flutter_test') ||
-    isTopLevelFunction(node.methodName.element, 'group', 'test_api') ||
-    isTopLevelFunction(node.methodName.element, 'group', 'test_core');
+class _TestCallFinder extends RecursiveAstVisitor<void> {
+  _TestCallFinder(this.declarations);
 
-StringLiteral? _nameLiteral(MethodInvocation node) =>
-    switch (node.argumentList.arguments.firstOrNull) {
-      final StringLiteral literal => literal,
-      _ => null,
-    };
+  final TestDeclarations declarations;
+  bool found = false;
 
-/// Flags a `/` in the name of a `patrolTest` or of a `group` in a Patrol test.
-/// The name becomes a file name on the device, so Patrol refuses to run it.
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (found) {
+      return;
+    }
+    if (declarations.declaresTest(node)) {
+      found = true;
+      return;
+    }
+    super.visitMethodInvocation(node);
+  }
+}
+
+/// Runs [onUnit] for a file that declares Patrol tests.
+class _UnitVisitor extends SimpleAstVisitor<void> {
+  _UnitVisitor(this.context, this.onUnit);
+
+  final RuleContext context;
+  final void Function(CompilationUnit unit, TestDeclarations declarations)
+  onUnit;
+
+  @override
+  void visitCompilationUnit(CompilationUnit node) {
+    final declarations = TestDeclarations();
+    if (_declaresPatrolTests(node, context, declarations)) {
+      onUnit(node, declarations);
+    }
+  }
+}
+
+class _CallVisitor extends RecursiveAstVisitor<void> {
+  _CallVisitor(this.onCall);
+
+  final void Function(MethodInvocation node) onCall;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    onCall(node);
+    super.visitMethodInvocation(node);
+  }
+}
+
+class _BlockVisitor extends RecursiveAstVisitor<void> {
+  _BlockVisitor(this.onBlock);
+
+  final void Function(Block node) onBlock;
+
+  @override
+  void visitBlock(Block node) {
+    onBlock(node);
+    super.visitBlock(node);
+  }
+}
+
+/// Flags a `/` in the name of a `patrolTest` or of a `group` in a Patrol test,
+/// also when a helper that wraps them adds it. The name becomes a file name on
+/// the device, so Patrol refuses to run it.
 class AvoidSlashInPatrolTestNames extends AnalysisRule {
   AvoidSlashInPatrolTestNames()
     : super(name: code.lowerCaseName, description: code.problemMessage);
@@ -41,32 +104,20 @@ class AvoidSlashInPatrolTestNames extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
-      return;
-    }
-    registry.addMethodInvocation(this, _SlashVisitor(this));
-  }
-}
-
-class _SlashVisitor extends SimpleAstVisitor<void> {
-  _SlashVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (!_isPatrolTest(node) && !_isGroup(node)) {
-      return;
-    }
-    final literal = _nameLiteral(node);
-    final text = switch (literal) {
-      StringInterpolation(:final elements) =>
-        elements.whereType<InterpolationString>().map((e) => e.value).join(),
-      _ => literal?.stringValue,
-    };
-    if (literal != null && text != null && text.contains('/')) {
-      rule.reportAtNode(literal);
-    }
+    registry.addCompilationUnit(
+      this,
+      _UnitVisitor(context, (unit, declarations) {
+        unit.accept(
+          _CallVisitor((node) {
+            for (final name in declarations.declaredBy(node)) {
+              if (name.knownText.contains('/')) {
+                reportAtNode(name.node);
+              }
+            }
+          }),
+        );
+      }),
+    );
   }
 }
 
@@ -91,44 +142,31 @@ class UniquePatrolTestNames extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
-      return;
-    }
-    registry.addBlock(this, _UniqueVisitor(this));
+    registry.addCompilationUnit(
+      this,
+      _UnitVisitor(context, (unit, declarations) {
+        unit.accept(_BlockVisitor((block) => _check(block, declarations)));
+      }),
+    );
   }
-}
 
-class _UniqueVisitor extends SimpleAstVisitor<void> {
-  _UniqueVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitBlock(Block node) {
-    final seenTests = <String>{};
-    final seenGroups = <String>{};
+  void _check(Block node, TestDeclarations declarations) {
+    final seen = {for (final kind in DeclarationKind.values) kind: <String>{}};
     for (final statement in node.statements) {
       if (statement case ExpressionStatement(
         expression: final MethodInvocation invocation,
       )) {
-        final (seen, kind) = _isPatrolTest(invocation)
-            ? (seenTests, 'test')
-            : _isGroup(invocation)
-            ? (seenGroups, 'group')
-            : (null, '');
-        if (seen == null) {
-          continue;
-        }
         final hasVariant = invocation.argumentList.arguments.any(
           (a) => a is NamedArgument && a.name.lexeme == 'variant',
         );
-        final literal = _nameLiteral(invocation);
-        final name = literal?.stringValue;
-        if (hasVariant || literal == null || name == null) {
+        if (hasVariant) {
           continue;
         }
-        if (!seen.add(name)) {
-          rule.reportAtNode(literal, arguments: [kind]);
+        for (final name in declarations.declaredBy(invocation)) {
+          final value = name.value;
+          if (value != null && !seen[name.kind]!.add(value)) {
+            reportAtNode(name.node, arguments: [name.kind.name]);
+          }
         }
       }
     }
@@ -167,48 +205,55 @@ class PatrolTestNameTooLong extends AnalysisRule {
     if (root == null) {
       return;
     }
-    registry.addMethodInvocation(
+    final config = PatrolConfig.read(root);
+    registry.addCompilationUnit(
       this,
-      _LengthVisitor(this, context, PatrolConfig.read(root), root.path),
+      _UnitVisitor(context, (unit, declarations) {
+        final path = context.currentUnit?.file.path;
+        final fileGroup = path == null
+            ? null
+            : bundleGroupName(path, root.path, config);
+        if (fileGroup == null) {
+          return;
+        }
+        unit.accept(
+          _CallVisitor((node) => _check(node, fileGroup, declarations)),
+        );
+      }),
     );
   }
-}
 
-class _LengthVisitor extends SimpleAstVisitor<void> {
-  _LengthVisitor(this.rule, this.context, this.config, this.root);
-
-  final AnalysisRule rule;
-  final RuleContext context;
-  final PatrolConfig config;
-  final String root;
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final path = context.currentUnit?.file.path;
-    final literal = _nameLiteral(node);
-    if (path == null || literal == null || !_isPatrolTest(node)) {
-      return;
-    }
-    final fileGroup = bundleGroupName(path, root, config);
-    if (fileGroup == null) {
-      return;
-    }
-    final names = <String>[];
-    for (AstNode? current = node; current != null; current = current.parent) {
-      if (current is! MethodInvocation ||
-          (current != node && !_isGroup(current))) {
+  void _check(
+    MethodInvocation node,
+    String fileGroup,
+    TestDeclarations declarations,
+  ) {
+    for (final name in declarations.declaredBy(node)) {
+      final value = name.value;
+      if (name.kind != DeclarationKind.test || value == null) {
         continue;
       }
-      final name = _nameLiteral(current)?.stringValue;
-      if (name == null) {
-        // A name computed at runtime, so the length is unknown.
-        return;
+      final names = [value];
+      for (
+        var current = node.parent;
+        current != null;
+        current = current.parent
+      ) {
+        if (current is! MethodInvocation ||
+            !declarations.declaresGroupOnly(current)) {
+          continue;
+        }
+        final groupName = declarations.declaredBy(current).firstOrNull?.value;
+        if (groupName == null) {
+          // A name computed at runtime, so the length is unknown.
+          return;
+        }
+        names.insert(0, groupName);
       }
-      names.insert(0, name);
-    }
-    final length = [fileGroup, ...names].join(' ').length;
-    if (length > _maxTestNameLength) {
-      rule.reportAtNode(literal, arguments: [length]);
+      final length = [fileGroup, ...names].join(' ').length;
+      if (length > _maxTestNameLength) {
+        reportAtNode(name.node, arguments: [length]);
+      }
     }
   }
 }

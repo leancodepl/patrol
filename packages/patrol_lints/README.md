@@ -109,6 +109,26 @@ characters, so two tests can end up with the same name. The full name is the
 path of the file in the test directory (like `features.login_test`), the names
 of the groups and the name of the test.
 
+These three rules also check tests and groups declared through your own
+helpers that wrap `patrolTest` or `group`, in any shape and in any file:
+
+```dart
+// common.dart
+void appTest(String description, PatrolTesterCallback body) =>
+    patrolTest('app: $description', body);
+
+// login_test.dart
+appTest('login', ($) async { ... }); // full name: 'app: login'
+```
+
+The rules read the helper and follow how it builds the name from its
+parameters, including helpers that call other helpers. When the name is
+computed in a way they can't follow, like with a value known only at runtime,
+the rules skip that test. In the IDE, after you change only the body of a
+helper, diagnostics in the files that use it can stay out of date until you
+edit those files or restart the analysis server. `dart analyze` is always up
+to date.
+
 **`prefer_patrol_set_up`**: `setUp` and `tearDown` run for every test in the
 app, also the tests that the native runner doesn't run at the moment, so their
 side effects happen once per test in the app. `patrolSetUp` and
