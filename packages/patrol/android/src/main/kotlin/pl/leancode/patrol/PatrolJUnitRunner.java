@@ -47,6 +47,9 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     /** Simple name of the class written by build-time test discovery (`patrol build android --emit-test-manifest`). */
     private static final String GENERATED_TESTS_CLASS = "PatrolGeneratedTests";
 
+    /** How long {@link #finish} waits for the app under test to close. */
+    private static final long CLOSE_APP_TIMEOUT_MS = 5000;
+
     @Override
     protected boolean shouldWaitForActivitiesToComplete() {
         return false;
@@ -110,6 +113,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                 Logger.INSTANCE.e("Failed to close PatrolAppServiceClient", e);
             }
         }
+        AppUnderTestCloser.close(getTargetContext(), CLOSE_APP_TIMEOUT_MS);
         super.finish(resultCode, results);
     }
 
