@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show ProcessResult, ProcessSignal;
+import 'dart:io' show ProcessException, ProcessResult, ProcessSignal;
 
 import 'package:dispose_scope/dispose_scope.dart';
 import 'package:file/file.dart';
@@ -10,6 +10,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
+import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/testing.dart';
@@ -17,6 +19,7 @@ import 'package:process/process.dart';
 import 'package:test/test.dart';
 
 import '../src/fakes.dart' show FakeProcess;
+import '../src/mocks.dart';
 
 const legacyRunnerLine = 'PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests)';
 
@@ -26,6 +29,14 @@ final _pngBytes = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0];
 /// Binary plist signature - what XCTest's automatic "UI Snapshot" element-tree
 /// attachments look like (not an image).
 final _bplistBytes = <int>[0x62, 0x70, 0x6C, 0x69, 0x73, 0x74, 0x30, 0x30];
+
+/// First bytes of an ISO media (.mp4/.mov) file: box size, then `ftyp`.
+final _mp4Bytes = <int>[0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74];
+
+/// The 60-byte "pending attachment" text stub XCTest leaves for a killed run.
+final _stubBytes = utf8.encode(
+  'Unexpected Error: Finished test run with pending attachment.',
+);
 
 void main() {
   group('BuildMode', () {
@@ -677,7 +688,7 @@ void main() {
     });
   });
 
-  group('IOSTestBackend.extractScreenshots', () {
+  group('IOSTestBackend.extractAttachments', () {
     late IOSTestBackend iosTestBackend;
     late MockProcessManager processManager;
     late FileSystem fs;
@@ -766,9 +777,9 @@ void main() {
         },
       );
 
-      await iosTestBackend.extractScreenshots(
+      await iosTestBackend.extractAttachments(
         xcresultPath: 'build/out.xcresult',
-        outputDir: 'screenshots',
+        screenshotsOutputDir: 'screenshots',
       );
 
       final testDir = rootDirectory
@@ -824,9 +835,9 @@ void main() {
         },
       );
 
-      await iosTestBackend.extractScreenshots(
+      await iosTestBackend.extractAttachments(
         xcresultPath: 'build/out.xcresult',
-        outputDir: 'screenshots',
+        screenshotsOutputDir: 'screenshots',
       );
 
       final testDir = rootDirectory
@@ -863,9 +874,9 @@ void main() {
         files: {'a': _pngBytes, 'b': _pngBytes, 'c': _pngBytes},
       );
 
-      await iosTestBackend.extractScreenshots(
+      await iosTestBackend.extractAttachments(
         xcresultPath: 'build/out.xcresult',
-        outputDir: 'screenshots',
+        screenshotsOutputDir: 'screenshots',
       );
 
       List<String> filesIn(String dir) {
@@ -891,9 +902,9 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsBytesSync(_pngBytes);
 
-        await iosTestBackend.extractScreenshots(
+        await iosTestBackend.extractAttachments(
           xcresultPath: 'build/missing.xcresult',
-          outputDir: 'screenshots',
+          screenshotsOutputDir: 'screenshots',
         );
 
         verifyNever(
@@ -910,14 +921,864 @@ void main() {
       fs.directory('build/out.xcresult').createSync(recursive: true);
       stubExport(manifest: [], files: {}, exitCode: 1);
 
-      await iosTestBackend.extractScreenshots(
+      await iosTestBackend.extractAttachments(
         xcresultPath: 'build/out.xcresult',
-        outputDir: 'screenshots',
+        screenshotsOutputDir: 'screenshots',
       );
 
       expect(rootDirectory.childDirectory('screenshots').existsSync(), isFalse);
     });
+
+    test('saves screen recordings named like Android videos', () async {
+      fs.directory('build/out.xcresult').createSync(recursive: true);
+      stubExport(
+        manifest: [
+          {
+            'testIdentifier':
+                'RunnerUITests/login_test+logs+in+with+a+valid+password',
+            'attachments': [
+              attachment(
+                'a.mp4',
+                'Screen Recording 2026-08-04 at 08.49.20.mp4',
+              ),
+              attachment('b', 'Complete Issue Description.txt', failure: true),
+              attachment('c', 'patrol_failure', failure: true),
+            ],
+          },
+          {
+            // Killed develop session: only a text stub, no real video.
+            'testIdentifier': 'RunnerUITests/testPatrolDevelopSession',
+            'attachments': [
+              attachment('d.mp4', 'Screen Recording 2026-08-04 at 08.38.36'),
+            ],
+          },
+        ],
+        files: {
+          'a.mp4': _mp4Bytes,
+          'b': utf8.encode('Assertion Failure'),
+          'c': _pngBytes,
+          'd.mp4': _stubBytes,
+        },
+      );
+
+      final saved = await iosTestBackend.extractAttachments(
+        xcresultPath: 'build/out.xcresult',
+        videoConfig: const VideoRecordingConfig(
+          enabled: true,
+          outputDirectory: 'videos',
+        ),
+        deviceId: 'ABCD-1234',
+      );
+
+      final files = rootDirectory
+          .childDirectory('videos')
+          .listSync()
+          .map((e) => e.basename)
+          .toList();
+      expect(files, hasLength(1));
+      expect(
+        files.single,
+        matches(
+          RegExp(r'^patrol_logs_in_with_a_valid_password_ABCD-1234_\d+\.mp4$'),
+        ),
+      );
+      expect(saved.single, endsWith(files.single));
+      expect(
+        rootDirectory
+            .childDirectory('videos')
+            .childFile(files.single)
+            .readAsBytesSync(),
+        _mp4Bytes,
+      );
+      // No screenshots dir was requested, so none is created.
+      expect(rootDirectory.childDirectory('screenshots').existsSync(), isFalse);
+    });
+
+    /// What `patrol build ios` leaves after a build-time discovery build.
+    void writeBuildTimeDiscoveryBuild() {
+      fs.file('build/ios_integ/patrol_test_discovery_mode')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('build-time');
+    }
+
+    void writeTestManifest(String contents) {
+      fs.file('build/patrol/ios/patrol_test_manifest.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(contents);
+    }
+
+    const loginManifest = '''
+{"group":{"name":"","type":"group","skip":false,"entries":[
+  {"name":"login_test","type":"group","skip":false,"entries":[
+    {"name":"logs in with a valid password","type":"test","skip":false}
+  ]}
+]}}
+''';
+
+    const staticSelector =
+        'PatrolGeneratedTests_login_test/test_logs_in_with_a_valid_password';
+
+    /// Extracts one recording of [testId] and returns the saved file name.
+    Future<String> savedVideoFor(String testId) async {
+      fs.directory('build/out.xcresult').createSync(recursive: true);
+      stubExport(
+        manifest: [
+          {
+            'testIdentifier': testId,
+            'attachments': [
+              attachment(
+                'a.mp4',
+                'Screen Recording 2026-08-04 at 08.49.20.mp4',
+              ),
+            ],
+          },
+        ],
+        files: {'a.mp4': _mp4Bytes},
+      );
+
+      await iosTestBackend.extractAttachments(
+        xcresultPath: 'build/out.xcresult',
+        videoConfig: const VideoRecordingConfig(
+          enabled: true,
+          outputDirectory: 'videos',
+        ),
+        deviceId: 'sim',
+      );
+
+      return rootDirectory
+          .childDirectory('videos')
+          .listSync()
+          .map((e) => e.basename)
+          .single;
+    }
+
+    test('names static-runner recordings after the Dart test', () async {
+      writeBuildTimeDiscoveryBuild();
+      writeTestManifest(loginManifest);
+
+      // What xcresult reports: `<class>/<method>`, without the target.
+      expect(
+        await savedVideoFor(staticSelector),
+        matches(RegExp(r'^patrol_logs_in_with_a_valid_password_sim_\d+\.mp4$')),
+      );
+    });
+
+    test('maps a static-runner id with a target prefix too', () async {
+      writeBuildTimeDiscoveryBuild();
+      writeTestManifest(loginManifest);
+
+      expect(
+        await savedVideoFor('RunnerUITests/$staticSelector'),
+        matches(RegExp(r'^patrol_logs_in_with_a_valid_password_sim_\d+\.mp4$')),
+      );
+    });
+
+    test('keeps a slash in a runtime-runner test name', () async {
+      expect(
+        await savedVideoFor('RunnerUITests/login_test+A/B+flow+works'),
+        matches(RegExp(r'^patrol_A_B_flow_works_sim_\d+\.mp4$')),
+      );
+    });
+
+    test('ignores the build manifest with the runtime runner', () async {
+      writeTestManifest('not json');
+
+      expect(
+        await savedVideoFor('RunnerUITests/login_test+logs+in'),
+        matches(RegExp(r'^patrol_logs_in_sim_\d+\.mp4$')),
+      );
+    });
+
+    test(
+      'saves static-runner videos when the manifest is unreadable',
+      () async {
+        writeBuildTimeDiscoveryBuild();
+        writeTestManifest('{"group": 1}');
+
+        expect(
+          await savedVideoFor(staticSelector),
+          matches(
+            RegExp(r'^patrol_test_logs_in_with_a_valid_password_sim_\d+'),
+          ),
+        );
+      },
+    );
+
+    test('ignores .mov attachments and leaves no export dir behind', () async {
+      fs.directory('build/out.xcresult').createSync(recursive: true);
+      stubExport(
+        manifest: [
+          {
+            'testIdentifier': 'RunnerUITests/a_test+first',
+            'attachments': [attachment('a.mov', 'Screen Recording.mov')],
+          },
+        ],
+        files: {'a.mov': _mp4Bytes},
+      );
+
+      final saved = await iosTestBackend.extractAttachments(
+        xcresultPath: 'build/out.xcresult',
+        videoConfig: const _FixedNameVideoConfig(),
+        deviceId: 'sim',
+      );
+
+      expect(saved, isEmpty);
+      expect(fs.directory('build').listSync().map((e) => e.basename), [
+        'out.xcresult',
+      ]);
+    });
+
+    test('decodes a literal plus in a runtime-runner test name', () async {
+      fs.directory('build/out.xcresult').createSync(recursive: true);
+      stubExport(
+        manifest: [
+          {
+            'testIdentifier': 'RunnerUITests/login_test+adds+1__PLUS__1',
+            'attachments': [attachment('a.mp4', 'Screen Recording.mp4')],
+          },
+        ],
+        files: {'a.mp4': _mp4Bytes},
+      );
+
+      await iosTestBackend.extractAttachments(
+        xcresultPath: 'build/out.xcresult',
+        videoConfig: const VideoRecordingConfig(
+          enabled: true,
+          outputDirectory: 'videos',
+        ),
+        deviceId: 'sim',
+      );
+
+      final files = rootDirectory
+          .childDirectory('videos')
+          .listSync()
+          .map((e) => e.basename);
+      expect(files.single, matches(RegExp(r'^patrol_adds_1_1_sim_\d+\.mp4$')));
+    });
+
+    test('a recording that fails to copy does not lose the others', () async {
+      fs.directory('build/out.xcresult').createSync(recursive: true);
+      // A directory in the way makes the first copy throw.
+      fs.directory('videos/a_test_first.mp4').createSync(recursive: true);
+      stubExport(
+        manifest: [
+          {
+            'testIdentifier': 'RunnerUITests/a_test+first',
+            'attachments': [attachment('a.mp4', 'Screen Recording.mp4')],
+          },
+          {
+            'testIdentifier': 'RunnerUITests/a_test+second',
+            'attachments': [attachment('b.mp4', 'Screen Recording.mp4')],
+          },
+        ],
+        files: {'a.mp4': _mp4Bytes, 'b.mp4': _mp4Bytes},
+      );
+
+      final saved = await iosTestBackend.extractAttachments(
+        xcresultPath: 'build/out.xcresult',
+        videoConfig: const _FixedNameVideoConfig(),
+        deviceId: 'sim',
+      );
+
+      expect(saved.single, endsWith('a_test_second.mp4'));
+      expect(fs.file('videos/a_test_second.mp4').existsSync(), isTrue);
+    });
+
+    test('one export serves both screenshots and videos', () async {
+      fs.directory('build/out.xcresult').createSync(recursive: true);
+      stubExport(
+        manifest: [
+          {
+            'testIdentifier': 'RunnerUITests/RunnerUITests/test_login',
+            'attachments': [
+              attachment(
+                'a.mp4',
+                'Screen Recording 2026-08-04 at 08.49.20.mp4',
+              ),
+              attachment('b', 'patrol_failure', failure: true),
+            ],
+          },
+        ],
+        files: {'a.mp4': _mp4Bytes, 'b': _pngBytes},
+      );
+
+      final saved = await iosTestBackend.extractAttachments(
+        xcresultPath: 'build/out.xcresult',
+        screenshotsOutputDir: 'screenshots',
+        videoConfig: const VideoRecordingConfig(
+          enabled: true,
+          outputDirectory: 'videos',
+        ),
+        deviceId: 'sim',
+      );
+
+      verify(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      ).called(1);
+      expect(saved, hasLength(1));
+      expect(
+        rootDirectory
+            .childDirectory('screenshots')
+            .childDirectory('RunnerUITests_RunnerUITests_test_login')
+            .childFile('patrol_failure_0.png')
+            .existsSync(),
+        isTrue,
+      );
+    });
   });
+
+  group('IOSTestBackend.writeRecordingXcTestRun', () {
+    late IOSTestBackend iosTestBackend;
+    late MockProcessManager processManager;
+    late FileSystem fs;
+    late Map<String, dynamic> plist;
+    late int plutilExitCode;
+    late int plistBuddyExitCode;
+    late List<List<String>> plistBuddyCalls;
+    late FakeLogger logger;
+    String? plutilStdout;
+
+    const products = 'build/ios_integ/Build/Products';
+    const xctestrun = '$products/Runner_iphonesimulator26.4-arm64.xctestrun';
+    const copy = '/$products/patrol_record_video_42.xctestrun';
+
+    setUp(() {
+      processManager = MockProcessManager();
+      fs = MemoryFileSystem.test();
+      fs.file(xctestrun)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('original');
+      plutilExitCode = 0;
+      plistBuddyExitCode = 0;
+      plistBuddyCalls = [];
+      logger = FakeLogger();
+      plutilStdout = null;
+      iosTestBackend = IOSTestBackend(
+        processManager: processManager,
+        platform: TestNativePlatform(),
+        fs: fs,
+        rootDirectory: fs.currentDirectory,
+        parentDisposeScope: DisposeScope(),
+        logger: logger,
+      );
+
+      when(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      ).thenAnswer((invocation) async {
+        final args = (invocation.positionalArguments.first as List)
+            .cast<String>();
+        if (args.first == 'plutil') {
+          final stdout = plutilStdout ?? jsonEncode(plist);
+          return ProcessResult(0, plutilExitCode, stdout, '');
+        }
+        plistBuddyCalls.add(args);
+        return ProcessResult(0, plistBuddyExitCode, '', '');
+      });
+    });
+
+    Future<String?> write() => iosTestBackend.writeRecordingXcTestRun(
+      fs.file(xctestrun).absolute.path,
+      timestamp: 42,
+    );
+
+    List<String> commands() {
+      final args = plistBuddyCalls.single;
+      return [
+        for (var i = 0; i < args.length - 1; i++)
+          if (args[i] == '-c') args[i + 1],
+      ];
+    }
+
+    test('patches a copy of a format-1 xctestrun', () async {
+      plist = {
+        'RunnerUITests': {'SystemAttachmentLifetime': 'deleteOnSuccess'},
+      };
+
+      expect(await write(), copy);
+
+      expect(commands(), [
+        'Set :RunnerUITests:SystemAttachmentLifetime keepAlways',
+        'Add :RunnerUITests:PreferredScreenCaptureFormat string screenRecording',
+      ]);
+      expect(plistBuddyCalls.single.last, copy);
+      expect(fs.file(copy).readAsStringSync(), 'original');
+      expect(fs.file(xctestrun).readAsStringSync(), 'original');
+    });
+
+    test('patches every runner target of a format-2 xctestrun '
+        '(scheme with a test plan)', () async {
+      plist = {
+        'TestConfigurations': [
+          {
+            'TestTargets': [
+              {
+                'BlueprintName': 'RunnerTests',
+                'SystemAttachmentLifetime': 'deleteOnSuccess',
+              },
+              {
+                'BlueprintName': 'RunnerUITests',
+                'SystemAttachmentLifetime': 'deleteOnSuccess',
+                'PreferredScreenCaptureFormat': 'screenRecording',
+              },
+            ],
+          },
+          {
+            'TestTargets': [
+              {
+                'BlueprintName': 'RunnerUITests',
+                'SystemAttachmentLifetime': 'keepNever',
+                'PreferredScreenCaptureFormat': 'screenshots',
+              },
+            ],
+          },
+        ],
+      };
+
+      expect(await write(), copy);
+
+      const first = 'TestConfigurations:0:TestTargets:1';
+      const second = 'TestConfigurations:1:TestTargets:0';
+      expect(commands(), [
+        'Set :$first:SystemAttachmentLifetime keepAlways',
+        'Set :$second:SystemAttachmentLifetime keepAlways',
+        'Set :$second:PreferredScreenCaptureFormat screenRecording',
+      ]);
+    });
+
+    test('writes no copy when the original already keeps recordings', () async {
+      plist = {
+        'RunnerUITests': {
+          'SystemAttachmentLifetime': 'keepAlways',
+          'PreferredScreenCaptureFormat': 'screenRecording',
+        },
+      };
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(fs.file(copy).existsSync(), isFalse);
+    });
+
+    test('writes no copy when the runner target is not found', () async {
+      plist = {
+        'TestConfigurations': [
+          {
+            'TestTargets': [
+              {'BlueprintName': 'Other'},
+            ],
+          },
+        ],
+      };
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(fs.file(copy).existsSync(), isFalse);
+      expect(logger.warnings.single, contains('Could not find RunnerUITests'));
+    });
+
+    test('writes no copy when plutil fails', () async {
+      plist = {};
+      plutilExitCode = 1;
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(logger.warnings.single, contains('Could not read the xctestrun'));
+    });
+
+    test('writes no copy when plutil prints no JSON', () async {
+      plist = {};
+      plutilStdout = 'not json';
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(logger.warnings.single, contains('Could not read the xctestrun'));
+    });
+
+    test('returns null instead of throwing when the copy fails', () async {
+      plist = {
+        'RunnerUITests': {'SystemAttachmentLifetime': 'deleteOnSuccess'},
+      };
+      // A directory in the copy's place makes copySync throw.
+      fs.directory(copy).createSync(recursive: true);
+
+      expect(await write(), isNull);
+      expect(plistBuddyCalls, isEmpty);
+      expect(fs.file(xctestrun).readAsStringSync(), 'original');
+    });
+
+    test('deletes the copy when PlistBuddy fails', () async {
+      plist = {
+        'RunnerUITests': {'SystemAttachmentLifetime': 'deleteOnSuccess'},
+      };
+      plistBuddyExitCode = 1;
+
+      expect(await write(), isNull);
+      expect(fs.file(copy).existsSync(), isFalse);
+    });
+
+    test('a leftover copy is never picked as the xctestrun', () async {
+      fs.file(copy).createSync();
+
+      final found = await iosTestBackend.xcTestRunPath(
+        real: false,
+        scheme: 'Runner',
+        sdkVersion: '26.4',
+      );
+
+      expect(fs.path.normalize(found), fs.file(xctestrun).absolute.path);
+    });
+  });
+
+  group('IOSTestBackend.iosMajorVersion', () {
+    test('reads simulator runtimes and device versions', () {
+      expect(
+        IOSTestBackend.iosMajorVersion(
+          'com.apple.CoreSimulator.SimRuntime.iOS-16-2',
+        ),
+        16,
+      );
+      expect(IOSTestBackend.iosMajorVersion('iOS 26.3 23D127'), 26);
+      expect(IOSTestBackend.iosMajorVersion('iOS 12.1'), 12);
+      expect(IOSTestBackend.iosMajorVersion('iOS unknown version'), isNull);
+      expect(IOSTestBackend.iosMajorVersion(null), isNull);
+    });
+  });
+
+  group('IOSTestBackend.iosVideoSource', () {
+    late IOSTestBackend iosTestBackend;
+    late MockProcessManager processManager;
+    late FakeLogger logger;
+    late String xcodeVersion;
+
+    const xcode15 = 'Xcode 15.4\nBuild version 15F31d';
+    const ios16Simulator = 'com.apple.CoreSimulator.SimRuntime.iOS-16-2';
+    const ios17Simulator = 'com.apple.CoreSimulator.SimRuntime.iOS-17-0';
+    const ios16Device = 'iOS 16.7 20H19';
+
+    Device device({required bool real, String? sdk}) => Device(
+      name: 'iPhone',
+      id: 'UDID',
+      targetPlatform: TargetPlatform.iOS,
+      real: real,
+      sdk: sdk,
+    );
+
+    setUp(() {
+      processManager = MockProcessManager();
+      logger = FakeLogger();
+      xcodeVersion = 'Xcode 26.4\nBuild version 17E192';
+      iosTestBackend = IOSTestBackend(
+        processManager: processManager,
+        platform: TestNativePlatform(),
+        fs: MemoryFileSystem.test(),
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
+        parentDisposeScope: DisposeScope(),
+        logger: logger,
+      );
+      when(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      ).thenAnswer((_) async => ProcessResult(0, 0, xcodeVersion, ''));
+    });
+
+    Future<IOSVideoSource?> sourceFor(
+      Device device, {
+      bool interruptible = false,
+    }) => iosTestBackend.iosVideoSource(device, interruptible: interruptible);
+
+    test('takes videos from the .xcresult on Xcode 16+ and iOS 17+', () async {
+      expect(
+        await sourceFor(device(real: false, sdk: ios17Simulator)),
+        IOSVideoSource.xcresult,
+      );
+      expect(
+        await sourceFor(device(real: true, sdk: 'iOS 26.3 23D127')),
+        IOSVideoSource.xcresult,
+      );
+      expect(
+        await sourceFor(device(real: true)),
+        IOSVideoSource.xcresult,
+        reason: 'an unknown iOS version is treated as current',
+      );
+      expect(logger.warnings, isEmpty);
+    });
+
+    test('records an iOS 16 simulator with simctl', () async {
+      expect(
+        await sourceFor(device(real: false, sdk: ios16Simulator)),
+        IOSVideoSource.simctl,
+      );
+      expect(logger.warnings, isEmpty);
+      verifyNever(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      );
+    });
+
+    test('records a simulator with simctl on Xcode older than 16', () async {
+      xcodeVersion = xcode15;
+
+      expect(
+        await sourceFor(device(real: false, sdk: ios17Simulator)),
+        IOSVideoSource.simctl,
+      );
+      expect(logger.warnings, isEmpty);
+    });
+
+    test('warns that an iOS 16 physical device needs iOS 17', () async {
+      expect(await sourceFor(device(real: true, sdk: ios16Device)), isNull);
+      expect(logger.warnings.single, contains('requires iOS 17 or newer'));
+      verifyNever(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      );
+    });
+
+    test('warns that a physical device needs Xcode 16', () async {
+      xcodeVersion = xcode15;
+
+      expect(await sourceFor(device(real: true, sdk: 'iOS 26.3')), isNull);
+      expect(logger.warnings.single, contains('requires Xcode 16 or newer'));
+    });
+
+    test('records with simctl in patrol develop', () async {
+      expect(
+        await sourceFor(
+          device(real: false, sdk: ios17Simulator),
+          interruptible: true,
+        ),
+        IOSVideoSource.simctl,
+      );
+      verifyNever(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      );
+    });
+  });
+
+  group('IOSTestBackend.execute', () {
+    late IOSTestBackend iosTestBackend;
+    late MockProcessManager processManager;
+    late FileSystem fs;
+    late String xcodeVersion;
+    late int xcodebuildExitCode;
+    late bool xcodebuildStartThrows;
+    List<String>? xcodebuildArgs;
+    bool? xctestrunExistedAtStart;
+
+    const products = 'build/ios_integ/Build/Products';
+    const xctestrun = '/$products/Runner_iphoneos26.4-arm64.xctestrun';
+    const device = Device(
+      name: 'iPhone',
+      id: 'UDID',
+      targetPlatform: TargetPlatform.iOS,
+      real: true,
+    );
+    final options = IOSAppOptions(
+      flutter: const FlutterAppOptions(
+        command: FlutterCommand('flutter'),
+        target: 'patrol_test/test_bundle.dart',
+        flavor: null,
+        buildMode: BuildMode.debug,
+        dartDefines: {},
+        dartDefineFromFilePaths: [],
+        buildName: null,
+        buildNumber: null,
+      ),
+      bundleId: 'com.company.app',
+      scheme: 'Runner',
+      configuration: 'Debug',
+      simulator: false,
+      osVersion: 'latest',
+      appServerPort: 8080,
+      testServerPort: 8081,
+    );
+    const recordVideo = VideoRecordingConfig(
+      enabled: true,
+      outputDirectory: 'videos',
+    );
+
+    MockProcess fakeProcess(Future<int> exitCode) {
+      final process = MockProcess();
+      when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+      when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+      when(() => process.exitCode).thenAnswer((_) => exitCode);
+      when(() => process.kill(any())).thenReturn(true);
+      return process;
+    }
+
+    setUpAll(() => registerFallbackValue(ProcessSignal.sigterm));
+
+    setUp(() {
+      processManager = MockProcessManager();
+      fs = MemoryFileSystem.test();
+      fs.file(xctestrun)
+        ..createSync(recursive: true)
+        ..writeAsStringSync('original');
+      xcodeVersion = 'Xcode 26.4\nBuild version 17E192';
+      xcodebuildExitCode = 0;
+      xcodebuildStartThrows = false;
+      xcodebuildArgs = null;
+      xctestrunExistedAtStart = null;
+      iosTestBackend = IOSTestBackend(
+        processManager: processManager,
+        platform: TestNativePlatform(environment: {}),
+        fs: fs,
+        rootDirectory: fs.currentDirectory,
+        parentDisposeScope: DisposeScope(),
+        logger: FakeLogger(),
+      );
+
+      when(
+        () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+      ).thenAnswer((invocation) async {
+        final args = (invocation.positionalArguments.first as List)
+            .cast<String>();
+        final stdout = switch (args) {
+          ['xcodebuild', '-showsdks', ...] =>
+            '[{"platform":"iphonesimulator","sdkVersion":"26.4"}]',
+          ['xcodebuild', '-version'] => xcodeVersion,
+          ['plutil', ...] =>
+            '{"RunnerUITests":{"SystemAttachmentLifetime":"deleteOnSuccess"}}',
+          _ => '',
+        };
+        return ProcessResult(0, 0, stdout, '');
+      });
+
+      when(
+        () => processManager.start(
+          any(),
+          runInShell: any(named: 'runInShell'),
+          environment: any(named: 'environment'),
+          workingDirectory: any(named: 'workingDirectory'),
+        ),
+      ).thenAnswer((invocation) async {
+        final args = (invocation.positionalArguments.first as List)
+            .cast<String>();
+        if (args.first != 'xcodebuild') {
+          return fakeProcess(Completer<int>().future);
+        }
+        xcodebuildArgs = args;
+        xctestrunExistedAtStart = fs
+            .file(args[args.indexOf('-xctestrun') + 1])
+            .existsSync();
+        if (xcodebuildStartThrows) {
+          throw const ProcessException('xcodebuild', []);
+        }
+        return fakeProcess(Future.value(xcodebuildExitCode));
+      });
+    });
+
+    Future<void> execute({
+      VideoRecordingConfig? videoConfig,
+      bool interruptible = false,
+      Device target = device,
+    }) => iosTestBackend.execute(
+      options,
+      target,
+      interruptible: interruptible,
+      showFlutterLogs: false,
+      hideTestSteps: true,
+      clearTestSteps: false,
+      videoConfig: videoConfig,
+    );
+
+    String passedXcTestRun() => fs.path.normalize(
+      xcodebuildArgs![xcodebuildArgs!.indexOf('-xctestrun') + 1],
+    );
+
+    void verifyXcTestRunUntouched() {
+      verifyNever(
+        () => processManager.run(
+          any(that: contains('plutil')),
+          runInShell: any(named: 'runInShell'),
+        ),
+      );
+      expect(passedXcTestRun(), xctestrun);
+    }
+
+    void verifyCopyRemoved() {
+      expect(fs.directory(products).listSync().map((e) => e.basename), [
+        'Runner_iphoneos26.4-arm64.xctestrun',
+      ]);
+      expect(fs.file(xctestrun).readAsStringSync(), 'original');
+    }
+
+    test('runs patrol test --record-video against a patched copy', () async {
+      await execute(videoConfig: recordVideo);
+
+      expect(passedXcTestRun(), endsWith('.xctestrun'));
+      expect(passedXcTestRun(), isNot(xctestrun));
+      expect(xctestrunExistedAtStart, isTrue);
+      verifyCopyRemoved();
+    });
+
+    test('removes the copy when xcodebuild fails', () async {
+      xcodebuildExitCode = 65;
+
+      await expectLater(
+        execute(videoConfig: recordVideo),
+        throwsA(isA<ToolExit>()),
+      );
+
+      expect(passedXcTestRun(), isNot(xctestrun));
+      verifyCopyRemoved();
+    });
+
+    test('removes the copy when xcodebuild does not start', () async {
+      xcodebuildStartThrows = true;
+
+      await expectLater(
+        execute(videoConfig: recordVideo),
+        throwsA(isA<ProcessException>()),
+      );
+
+      expect(passedXcTestRun(), isNot(xctestrun));
+      verifyCopyRemoved();
+    });
+
+    test('leaves the xctestrun alone without --record-video', () async {
+      await execute();
+
+      verifyXcTestRunUntouched();
+    });
+
+    test('leaves the xctestrun alone in patrol develop', () async {
+      await execute(videoConfig: recordVideo, interruptible: true);
+
+      verifyXcTestRunUntouched();
+    });
+
+    test('leaves the xctestrun alone on a physical iOS 16 device', () async {
+      await execute(
+        videoConfig: recordVideo,
+        target: const Device(
+          name: 'iPhone',
+          id: 'UDID',
+          targetPlatform: TargetPlatform.iOS,
+          real: true,
+          sdk: 'iOS 16.7 20H19',
+        ),
+      );
+
+      verifyXcTestRunUntouched();
+    });
+
+    test('leaves the xctestrun alone with Xcode older than 16', () async {
+      xcodeVersion = 'Xcode 15.4\nBuild version 15F31d';
+
+      await execute(videoConfig: recordVideo);
+
+      verifyXcTestRunUntouched();
+    });
+  });
+}
+
+/// Names each video after its test only, so tests can predict the file name.
+class _FixedNameVideoConfig extends VideoRecordingConfig {
+  const _FixedNameVideoConfig()
+    : super(enabled: true, outputDirectory: 'videos');
+
+  @override
+  String generateVideoFilename({
+    required String deviceId,
+    required String testName,
+  }) => '${testName.replaceAll(' ', '_')}.mp4';
 }
 
 class FakeProcessManager extends Fake implements ProcessManager {}
@@ -935,11 +1796,22 @@ class FakeLogger extends Fake implements Logger {
   ProgressTask task(String message) => FakeProgressTask();
 
   @override
+  R routeStdout<R>(R Function() body) => body();
+
+  final warnings = <String>[];
+
+  @override
   void warn(
     String? message, {
     String tag = 'WARN',
     String? Function(String?)? style,
-  }) {}
+  }) => warnings.add(message ?? '');
 }
 
-class FakeProgressTask extends Fake implements ProgressTask {}
+class FakeProgressTask extends Fake implements ProgressTask {
+  @override
+  void complete([String? update]) {}
+
+  @override
+  void fail([String? update]) {}
+}

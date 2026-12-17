@@ -47,6 +47,7 @@ class DeviceFinder {
           id: deviceJson['id'] as String,
           targetPlatform: targetPlatform,
           real: !(deviceJson['emulator'] as bool),
+          sdk: deviceJson['sdk'] as String?,
         ),
       );
     }
@@ -236,6 +237,7 @@ class Device {
     required this.id,
     required this.targetPlatform,
     required this.real,
+    this.sdk,
   });
 
   /// The [Device] that `patrol test` bundles for [name], letting the caller
@@ -248,6 +250,10 @@ class Device {
   final String id;
   final TargetPlatform targetPlatform;
   final bool real;
+
+  /// OS name and version as reported by `flutter devices`, e.g. `iOS 26.3
+  /// 23D127` or `com.apple.CoreSimulator.SimRuntime.iOS-16-2`.
+  final String? sdk;
 
   String get description {
     switch (targetPlatform) {

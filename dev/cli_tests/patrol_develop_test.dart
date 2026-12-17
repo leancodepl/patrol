@@ -64,6 +64,119 @@ void main() {
 }
 ''';
 
+/// A passing test named [name], which the skip stages put next to their
+/// skipped tests. Two tests of one file need two names, since the last test is
+/// found by name.
+String _passingTest([
+  String name = 'This test is used to `test patrol develop`',
+]) =>
+    '''
+  patrol(
+    '$name',
+    (\$) async {
+      await createApp(\$);
+
+      await \$(FloatingActionButton).tap();
+      expect(\$(#counterText).text, '1');
+    },
+  );
+''';
+
+/// Printed by a `setUp` that only skipped tests have, so it must not appear.
+const skippedSetUpMarker = 'SKIPPED_TEST_SETUP_RAN';
+
+String _testFile(String body) =>
+    '''
+import 'package:flutter/material.dart';
+
+import 'common.dart';
+
+void main() {
+$body}
+''';
+
+/// The name of the test whose `setUp` throws.
+const setUpThrowsTestName = 'This test has a setUp that throws';
+
+/// The name of the failure entry logged for a `setUpAll` that throws.
+const setUpAllFailureName = '(setUpAll)';
+
+/// Files the test hot restarts into, in order. Each stage ends when `done`
+/// holds for its output: the end of the run, or for a throwing `setUp` or
+/// `setUpAll`, the failure entry.
+final skipStages =
+    <({String name, String contents, bool Function(String) done})>[
+      (
+        name: 'a skipped last test',
+        done: _endsRun,
+        contents: _testFile('''
+${_passingTest()}
+  patrol('This skipped test is the last one in the file', (\$) async {},
+      skip: true);
+'''),
+      ),
+      (
+        name: 'a skipped test in the middle',
+        done: _endsRun,
+        contents: _testFile('''
+${_passingTest()}
+  group('skipped tests', () {
+    setUp(() => print('$skippedSetUpMarker'));
+    patrol('This skipped test is in the middle', (\$) async {}, skip: true);
+  });
+${_passingTest('This test runs after the skipped one')}'''),
+      ),
+      (
+        name: 'a skipped group at the end',
+        done: _endsRun,
+        contents: _testFile('''
+${_passingTest()}
+  group('skipped group', () {
+    setUp(() => print('$skippedSetUpMarker'));
+    patrol('This test is in a skipped group', (\$) async {});
+  }, skip: true);
+'''),
+      ),
+      (
+        name: 'only skipped tests',
+        done: _endsRun,
+        contents: _testFile(r'''
+  patrol('This test is skipped', ($) async {}, skip: true);
+'''),
+      ),
+      (
+        name: 'a plain testWidgets last',
+        done: _endsRun,
+        contents: _testFile('''
+${_passingTest()}
+  testWidgets('This plain test is the last one', (tester) async {});
+'''),
+      ),
+      (
+        name: 'a last test whose setUp throws',
+        done: (output) =>
+            output.contains('❌') && output.contains(setUpThrowsTestName),
+        contents: _testFile('''
+  setUp(() => throw StateError('setUp failed'));
+  patrol('$setUpThrowsTestName', (\$) async {});
+'''),
+      ),
+      (
+        name: 'a setUpAll that throws',
+        done: (output) =>
+            output.contains('❌') && output.contains(setUpAllFailureName),
+        contents: _testFile(r'''
+  setUpAll(() => throw StateError('setUpAll failed'));
+  patrol('This test never runs', ($) async {});
+'''),
+      ),
+    ];
+
+bool _endsRun(String output) => output.contains(allTestsExecuted);
+
+const allTestsExecuted =
+    'All tests were executed. Press "r" to start again or "q" to quit';
+
 void main(List<String> args) async {
   _verifyWorkingDirectory();
 
@@ -96,6 +209,10 @@ void main(List<String> args) async {
   var isBrokenRestartCompleted = false;
   var isBrokenVersionFailed = false;
   var isRestoredVersionStarted = false;
+  // `output` is cleared between rounds, so remember the build marker.
+  var isBuildDone = false;
+  var skipStage = -1;
+  var skipStageOutputStart = 0;
   Timer? inactivityTimer;
   final output = StringBuffer();
 
@@ -133,10 +250,16 @@ void main(List<String> args) async {
       output.write(data);
       final stringOutput = output.toString();
 
+      void startSkipStage(int stage) {
+        skipStage = stage;
+        skipStageOutputStart = stringOutput.length;
+        targetFile.writeAsStringSync(skipStages[stage].contents);
+        process.stdin.add('R'.codeUnits);
+        process.stdin.flush();
+      }
+
       if (isFirstTestPassed == false &&
-          stringOutput.contains(
-            'All tests were executed. Press "r" to start again or "q" to quit',
-          )) {
+          stringOutput.contains(allTestsExecuted)) {
         isFirstTestPassed = true;
       }
 
@@ -186,19 +309,43 @@ void main(List<String> args) async {
       }
 
       if (isRestoredVersionStarted &&
-          stringOutput.contains(
-            'All tests were executed. Press "r" to start again or "q" to quit',
-          )) {
+          skipStage == -1 &&
+          stringOutput.contains(allTestsExecuted)) {
         print(
           '[test] restored version passed again after a second hot restart',
         );
-        print('Exiting with exit code 0');
-        finish(0);
+        if (isWeb) {
+          print('Exiting with exit code 0');
+          finish(0);
+        }
+        // The skip stages' files import the mobile tests' common.dart.
+        startSkipStage(0);
+        return;
+      }
+
+      if (skipStage >= 0) {
+        final stageOutput = stringOutput.substring(skipStageOutputStart);
+        if (stageOutput.contains(skippedSetUpMarker)) {
+          print(
+            'A skipped test ran its setUp with ${skipStages[skipStage].name}',
+          );
+          print('Exiting with exit code 1');
+          finish(1);
+        }
+        if (skipStages[skipStage].done(stageOutput)) {
+          print('The run reported its end with ${skipStages[skipStage].name}');
+          if (skipStage == skipStages.length - 1) {
+            print('Exiting with exit code 0');
+            finish(0);
+          }
+          startSkipStage(skipStage + 1);
+        }
       }
 
       inactivityTimer?.cancel();
 
-      if (stringOutput.contains(buildDoneMarker)) {
+      isBuildDone = isBuildDone || stringOutput.contains(buildDoneMarker);
+      if (isBuildDone) {
         inactivityTimer = Timer(afterBuildCompletedTimeout, () {
           print(
             '${afterBuildCompletedTimeout.inSeconds} seconds of inactivity, '
@@ -209,6 +356,7 @@ void main(List<String> args) async {
           print('isBrokenRestartCompleted: $isBrokenRestartCompleted');
           print('isBrokenVersionFailed: $isBrokenVersionFailed');
           print('isRestoredVersionStarted: $isRestoredVersionStarted');
+          print('skipStage: $skipStage');
           print('Running file:');
           print(targetFile.readAsStringSync());
           print('End of the running file');
