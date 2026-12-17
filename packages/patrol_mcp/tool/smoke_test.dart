@@ -3,8 +3,8 @@
 // and shutdown-on-EOF (#3122). Dart, not shell, so it runs identically on every
 // OS. Run from the package root: dart run tool/smoke_test.dart
 //
-// Resolution is the caller's choice (pub.dev in prepare, melos in cli-compat);
-// this script only drives the server.
+// Resolution is the caller's choice (pub.dev in prepare, the pub workspace in
+// cli-compat); this script only drives the server.
 
 import 'dart:async';
 import 'dart:convert';

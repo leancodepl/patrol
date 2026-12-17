@@ -16,7 +16,7 @@ at step level, so check the log before calling a PR blocked.
 
 | Symptom | Verdict |
 |---|---|
-| `Test patrol develop on Linux` fails in `melos bootstrap` after ~10 s | infra flake; re-run |
+| `Test patrol develop on Linux` fails in the Melos bootstrap step after ~10 s | infra flake; re-run |
 | web job hangs in `flutter pub get` until timeout | flake; re-run |
 | Gradle fails transforming a Flutter engine jar | flake; re-run |
 | `dart analyze` fails intermittently inside `flutter pub publish --dry-run`, on several unrelated branches at once | flake; re-run |

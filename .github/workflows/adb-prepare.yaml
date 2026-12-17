@@ -7,16 +7,12 @@ on:
       - 'packages/adb/**'
 
 jobs:
-  main:
-    name: Dart ${{ matrix.dart-version }}
+  # 3.8 is the lowest Dart that adb supports, so it only runs the tests there.
+  # The pub workspace that adb is a member of needs a newer SDK (and Flutter),
+  # so adb is detached from it and resolved on its own for this job.
+  min-sdk:
+    name: Dart 3.8 (lowest supported)
     runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        # 3.8 is the lowest Dart that adb supports, so it only runs the tests.
-        # The lints (leancode_lint) need a newer Dart, so they run on 3.14.
-        dart-version: ['3.8', '3.14']
 
     defaults:
       run:
@@ -29,12 +25,15 @@ jobs:
       - name: Set up Dart
         uses: dart-lang/setup-dart@v1
         with:
-          sdk: ${{ matrix.dart-version }}
+          sdk: '3.8'
+
+      - name: Detach from the pub workspace
+        run: |
+          sed -i '/^resolution: workspace$/d' pubspec.yaml
 
       # leancode_lint, a dev dependency, requires a newer Dart than adb's
       # lowest supported version.
       - name: Remove leancode_lint
-        if: matrix.dart-version == '3.8'
         run: dart pub remove leancode_lint
 
       - name: dart pub get
@@ -43,16 +42,46 @@ jobs:
       - name: dart test
         run: dart test
 
+  main:
+    name: Flutter ${{ matrix.flutter-version }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        flutter-version: ['3.50.x']
+        flutter-channel: ['stable']
+
+    defaults:
+      run:
+        working-directory: packages/adb
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      # Flutter, not only Dart: the pub workspace that adb is a member of also
+      # contains Flutter packages.
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: ${{ matrix.flutter-channel }}
+
+      - name: dart pub get
+        run: dart pub get
+
+      - name: dart test
+        run: dart test
+
       - name: Run analyzer
-        if: (success() || failure()) && matrix.dart-version != '3.8'
+        if: success() || failure()
         run: dart analyze
 
       - name: dart format
-        if: matrix.dart-version != '3.8'
         run: dart format --set-exit-if-changed .
 
       - name: dart pub publish --dry-run
-        if: matrix.dart-version != '3.8'
         run: dart pub publish --dry-run
 
   pana-score:

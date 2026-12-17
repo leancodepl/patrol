@@ -9,7 +9,7 @@
 
 # Melos
 *.iml
-/pubspec.lock
+# Written by tool/check_dependency_floors.sh.
 pubspec_overrides.yaml
 
 .fvmrc

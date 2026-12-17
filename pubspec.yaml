@@ -1,7 +1,58 @@
-name: location_workspace
+name: patrol_workspace
+publish_to: none
 
 environment:
   sdk: '>=3.8.0 <4.0.0'
 
+workspace:
+  - dev/cli_tests
+  - dev/e2e_app
+  - packages/adb
+  - packages/patrol
+  - packages/patrol/example
+  - packages/patrol_cli
+  - packages/patrol_devtools_extension
+  - packages/patrol_finders
+  - packages/patrol_finders/example
+  - packages/patrol_gen
+  - packages/patrol_log
+  - packages/patrol_mcp
+
 dev_dependencies:
-  melos: ^3.1.1
+  melos: ^8.11.0
+
+melos:
+  repository: https://github.com/leancodepl/patrol
+
+  scripts:
+    lint:all:
+      steps:
+        - analyze
+        - format
+      description: Run all static analysis checks.
+
+    get:all:
+      run: flutter pub get
+      description: Resolve the dependencies of all packages in the workspace.
+
+    # A single analysis server covers every package in the workspace, which is
+    # faster than analyzing each package separately.
+    analyze:
+      run: flutter analyze --fatal-infos
+      description: Run `flutter analyze` for all packages.
+
+    format:
+      exec: dart format . --set-exit-if-changed
+      description: Run `dart format` checks for all packages.
+
+    # TODO: re-add
+    # dartdoc:
+    #   exec: flutter pub run dartdoc
+    #   description: Run dartdoc checks for all packages.
+
+    test:
+      exec: flutter test .
+      packageFilters:
+        dirExists:
+          - test
+      description: Run `flutter test` for selected packages.
