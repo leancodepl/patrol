@@ -1,4 +1,5 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/precedence.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
@@ -22,6 +23,36 @@ bool _isFromPackage(Element? element, String package) {
   return uri != null &&
       uri.scheme == 'package' &&
       uri.pathSegments.firstOrNull == package;
+}
+
+/// Source of [expression] as the receiver of a method call or a property
+/// access: in parentheses when it binds less tightly, like `a ? b : c`.
+String receiverSource(Expression expression) =>
+    expression.precedence < Precedence.postfix
+    ? '(${expression.toSource()})'
+    : expression.toSource();
+
+/// How code in the file of [node] refers to the top-level declaration [name]
+/// from one of [packages]: `name`, or `prefix.name` when it is imported with a
+/// prefix. Returns null when the file doesn't import it.
+String? importedName(AstNode node, String name, Set<String> packages) {
+  final unit = node.root;
+  final fragment = unit is CompilationUnit ? unit.declaredFragment : null;
+  if (fragment == null) {
+    return null;
+  }
+  bool matches(Element? element) =>
+      element != null && packages.any((p) => _isFromPackage(element, p));
+  if (matches(fragment.scope.lookup(name).getter)) {
+    return name;
+  }
+  for (final prefix in fragment.prefixes) {
+    final prefixName = prefix.name;
+    if (prefixName != null && matches(prefix.scope.lookup(name).getter)) {
+      return '$prefixName.$name';
+    }
+  }
+  return null;
 }
 
 /// Whether [type] is the class [name] from one of [packages], or a subtype of
@@ -90,6 +121,9 @@ DartType? patrolTesterInScope(AstNode node) {
   DartType? patrolTesterOrNull(DartType? type) =>
       isPatrolTester(type) ? type : null;
 
+  // Inside a static member or a factory, instance getters of the class
+  // aren't accessible.
+  var inStaticMember = false;
   AstNode? child;
   for (AstNode? current = node; current != null; current = current.parent) {
     final parameters = switch (current) {
@@ -104,19 +138,59 @@ DartType? patrolTesterInScope(AstNode node) {
       }
     }
 
+    // Other local declarations of a `$` that hides an outer one.
+    final localDollar = switch (current) {
+      ForStatement(
+        forLoopParts: ForEachPartsWithDeclaration(:final loopVariable),
+      )
+          when loopVariable.name.lexeme == r'$' =>
+        loopVariable.declaredFragment?.element,
+      ForStatement(forLoopParts: ForPartsWithDeclarations(:final variables)) =>
+        variables.variables
+            .where((v) => v.name.lexeme == r'$')
+            .firstOrNull
+            ?.declaredFragment
+            ?.element,
+      CatchClause(:final exceptionParameter, :final stackTraceParameter)
+          when child == current.body =>
+        [exceptionParameter, stackTraceParameter]
+            .where((p) => p?.name.lexeme == r'$')
+            .firstOrNull
+            ?.declaredFragment
+            ?.element,
+      _ => null,
+    };
+    if (localDollar is VariableElement) {
+      return patrolTesterOrNull(localDollar.type);
+    }
+
     if (current is Block && child is Statement) {
       final index = current.statements.indexOf(child);
       for (final statement
           in current.statements.take(index).toList().reversed) {
-        if (statement is! VariableDeclarationStatement) {
-          continue;
-        }
-        for (final variable in statement.variables.variables) {
-          if (variable.name.lexeme == r'$') {
-            return patrolTesterOrNull(variable.declaredFragment?.element.type);
-          }
+        switch (statement) {
+          case VariableDeclarationStatement(:final variables):
+            for (final variable in variables.variables) {
+              if (variable.name.lexeme == r'$') {
+                return patrolTesterOrNull(
+                  variable.declaredFragment?.element.type,
+                );
+              }
+            }
+          case FunctionDeclarationStatement(:final functionDeclaration)
+              when functionDeclaration.name.lexeme == r'$':
+            // A local function named `$` isn't a tester.
+            return null;
+          default:
         }
       }
+    }
+
+    if (current
+        case MethodDeclaration(isStatic: true) ||
+            ConstructorDeclaration(factoryKeyword: _?) ||
+            FieldDeclaration(isStatic: true)) {
+      inStaticMember = true;
     }
 
     final InterfaceElement? enclosingClass = switch (current) {
@@ -127,7 +201,7 @@ DartType? patrolTesterInScope(AstNode node) {
     if (enclosingClass != null) {
       final library = enclosingClass.library;
       final getter = enclosingClass.lookUpGetter(name: r'$', library: library);
-      if (getter != null) {
+      if (getter != null && (getter.isStatic || !inStaticMember)) {
         return patrolTesterOrNull(getter.returnType);
       }
     }
@@ -308,7 +382,7 @@ String? patrolFinderFor(MethodInvocation node, {String tester = r'$'}) {
     final ofSource = switch (of) {
       MethodInvocation() when patrolFinderFor(of, tester: tester) != null =>
         patrolFinderFor(of, tester: tester)!,
-      _ when isPatrolFinder(of.staticType) => of.toSource(),
+      _ when isPatrolFinder(of.staticType) => receiverSource(of),
       _ => '$tester(${matchingSource(of)})',
     };
     return '$ofSource.\$(${matchingSource(matching)})';
@@ -323,6 +397,31 @@ bool isResultUnused(Expression node) {
     return parent.parent is ExpressionStatement;
   }
   return parent is ExpressionStatement;
+}
+
+/// Removes [statement]: deletes it with its line in a block, and replaces it
+/// with `{}` where a statement is required, like the body of an unbraced
+/// `if`.
+Replacement statementRemoval(Statement statement, String content) =>
+    statement.parent is Block
+    ? Replacement(statementDeletionRange(statement, content), '')
+    : Replacement(SourceRange(statement.offset, statement.length), '{}');
+
+/// Replaces the function called by [node], with its import prefix if any,
+/// like `ft.testWidgets` in `ft.testWidgets(...)`, with [name] from one of
+/// [packages] as the file can refer to it. Returns null when the file doesn't
+/// import it.
+Replacement? calleeReplacement(
+  MethodInvocation node,
+  String name,
+  Set<String> packages,
+) {
+  final callee = importedName(node, name, packages);
+  if (callee == null) {
+    return null;
+  }
+  final start = node.target?.offset ?? node.methodName.offset;
+  return Replacement(SourceRange(start, node.methodName.end - start), callee);
 }
 
 /// Range that removes [statement] together with its line, when it is the only

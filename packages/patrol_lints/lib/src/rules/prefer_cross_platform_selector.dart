@@ -85,17 +85,13 @@ class PreferCrossPlatformSelector extends AnalysisRule {
             iosText.argumentExpression.toSource()) {
       return null;
     }
-    final unit = node.root;
-    final selector = unit is CompilationUnit
-        ? unit.declaredFragment?.scope.lookup('Selector').getter
-        : null;
-    if (selector == null ||
-        selector.library?.uri.pathSegments.first != 'patrol') {
+    final selector = importedName(node, 'Selector', {'patrol'});
+    if (selector == null) {
       return null;
     }
     return Replacement(
       SourceRange(node.offset, node.length),
-      'Selector(text: ${androidText.argumentExpression.toSource()})',
+      '$selector(text: ${androidText.argumentExpression.toSource()})',
     );
   }
 }

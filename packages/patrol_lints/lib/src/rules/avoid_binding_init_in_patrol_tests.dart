@@ -97,6 +97,6 @@ class AvoidBindingInitInPatrolTestsFix extends ReplacementFix {
     if (statement is! ExpressionStatement) {
       return const [];
     }
-    return [Replacement(statementDeletionRange(statement, content), '')];
+    return [statementRemoval(statement, content)];
   }
 }

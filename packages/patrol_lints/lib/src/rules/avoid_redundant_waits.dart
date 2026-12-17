@@ -59,7 +59,12 @@ class AvoidRedundantWaits extends AnalysisRule {
       return null;
     }
     final action = _awaitedFinderCall(block.statements[index + 1]);
+    // An action with its own `visibleTimeout` can wait less than the wait.
+    final hasOwnTimeout = action?.argumentList.arguments.any(
+      (a) => a is NamedArgument && a.name.lexeme == 'visibleTimeout',
+    );
     if (action == null ||
+        hasOwnTimeout! ||
         !_actionsThatWait.contains(action.methodName.name) ||
         action.realTarget?.toSource() != wait.realTarget?.toSource()) {
       return null;

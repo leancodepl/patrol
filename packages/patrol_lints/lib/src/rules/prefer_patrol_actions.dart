@@ -67,7 +67,7 @@ class PreferPatrolActions extends AnalysisRule {
 
   static String _patrolFinder(Expression finder) {
     if (isPatrolFinder(finder.staticType)) {
-      return finder.toSource();
+      return receiverSource(finder);
     }
     if (finder is MethodInvocation) {
       if (patrolFinderFor(finder) case final patrolFinder?) {

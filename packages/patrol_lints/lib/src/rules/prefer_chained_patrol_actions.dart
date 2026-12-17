@@ -98,7 +98,7 @@ class PreferChainedPatrolActions extends AnalysisRule {
       final target = node.target!;
       return Replacement(
         SourceRange(target.offset, target.length),
-        future.toSource(),
+        receiverSource(future),
       );
     }
     return null;

@@ -4,7 +4,6 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
-import 'package:analyzer/source/source_range.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
 import 'package:patrol_lints/src/utils.dart';
 
@@ -88,13 +87,14 @@ class PreferPatrolSetUpFix extends ReplacementFix {
 
   @override
   List<Replacement> computeReplacements(AstNode reported, String content) {
-    if (reported is! SimpleIdentifier) {
+    final invocation = reported.parent;
+    if (reported is! SimpleIdentifier || invocation is! MethodInvocation) {
       return const [];
     }
     final replacement = PreferPatrolSetUp.replacementName(reported);
     return [
       if (replacement != null)
-        Replacement(SourceRange(reported.offset, reported.length), replacement),
+        ?calleeReplacement(invocation, replacement, {'patrol'}),
     ];
   }
 }

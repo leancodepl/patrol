@@ -182,16 +182,16 @@ class PreferPatrolTargetPlatform extends AnalysisRule {
     if (check == null || replacement == null || check.node != reported) {
       return null;
     }
-    final unit = reported.root;
-    final scope = unit is CompilationUnit ? unit.declaredFragment?.scope : null;
-    if (scope == null ||
-        scope.lookup('patrolTargetPlatform').getter == null ||
-        scope.lookup('PatrolTargetPlatform').getter == null) {
+    final getter = importedName(reported, 'patrolTargetPlatform', {'patrol'});
+    final enumName = importedName(reported, 'PatrolTargetPlatform', {'patrol'});
+    if (getter == null || enumName == null) {
       return null;
     }
     return Replacement(
       SourceRange(reported.offset, reported.length),
-      replacement,
+      replacement
+          .replaceFirst('patrolTargetPlatform ', '$getter ')
+          .replaceFirst('PatrolTargetPlatform.', '$enumName.'),
     );
   }
 

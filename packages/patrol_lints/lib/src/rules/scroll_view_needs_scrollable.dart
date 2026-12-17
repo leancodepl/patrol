@@ -133,6 +133,10 @@ class ScrollViewNeedsScrollableFix extends ReplacementFix {
         ScrollViewNeedsScrollable.scrollViewOf(reported) == null) {
       return const [];
     }
-    return [Replacement(SourceRange(reported.end, 0), r'.$(Scrollable)')];
+    final scrollable = importedName(reported, 'Scrollable', {'flutter'});
+    if (scrollable == null) {
+      return const [];
+    }
+    return [Replacement(SourceRange(reported.end, 0), '.\$($scrollable)')];
   }
 }

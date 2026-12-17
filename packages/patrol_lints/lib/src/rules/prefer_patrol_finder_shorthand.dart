@@ -71,7 +71,7 @@ class PreferPatrolFinderShorthand extends AnalysisRule {
       }
     }
     if (isPatrolFinder(argument.staticType)) {
-      return Replacement(callRange, argument.toSource());
+      return Replacement(callRange, receiverSource(argument));
     }
     return null;
   }

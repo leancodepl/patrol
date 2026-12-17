@@ -82,14 +82,12 @@ class AvoidTestWidgetsInPatrolTests extends AnalysisRule {
       callback.body,
       parameterElement,
     );
-    if (usesDollar) {
+    final callee = calleeReplacement(node, 'patrolTest', {'patrol'});
+    if (usesDollar || callee == null) {
       return const [];
     }
     return [
-      Replacement(
-        SourceRange(node.methodName.offset, node.methodName.length),
-        'patrolTest',
-      ),
+      callee,
       Replacement(SourceRange(parameter.offset, parameter.length), r'$'),
       for (final reference in references)
         Replacement(

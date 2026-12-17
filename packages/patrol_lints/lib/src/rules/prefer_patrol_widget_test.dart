@@ -4,6 +4,7 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
@@ -124,6 +125,11 @@ class PreferPatrolWidgetTest extends AnalysisRule {
           name: Token(lexeme: 'config'),
           :final argumentExpression,
         ):
+          // The config moves out of the callback, so it can't use what the
+          // callback declares.
+          if (_usesLocalsOf(argumentExpression, found.callback)) {
+            return const [];
+          }
           config = argumentExpression.toSource();
         case _:
           return const [];
@@ -146,11 +152,14 @@ class PreferPatrolWidgetTest extends AnalysisRule {
       return const [];
     }
     final declarationRange = statementDeletionRange(found.declaration, content);
+    final callee = calleeReplacement(node, 'patrolWidgetTest', {
+      'patrol_finders',
+    });
+    if (callee == null) {
+      return const [];
+    }
     return [
-      Replacement(
-        SourceRange(node.methodName.offset, node.methodName.length),
-        'patrolWidgetTest',
-      ),
+      callee,
       Replacement(
         SourceRange(found.parameter.offset, found.parameter.length),
         r'$',
@@ -171,6 +180,33 @@ class PreferPatrolWidgetTest extends AnalysisRule {
           ', config: $config',
         ),
     ];
+  }
+}
+
+/// Whether [expression] refers to a local variable, parameter or function
+/// declared in [scope].
+bool _usesLocalsOf(Expression expression, AstNode scope) {
+  final finder = _LocalReferenceFinder(scope);
+  expression.accept(finder);
+  return finder.found;
+}
+
+class _LocalReferenceFinder extends RecursiveAstVisitor<void> {
+  _LocalReferenceFinder(this.scope);
+
+  final AstNode scope;
+  bool found = false;
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final element = node.element;
+    final offset = element?.firstFragment.nameOffset;
+    if (element is LocalElement &&
+        offset != null &&
+        offset >= scope.offset &&
+        offset < scope.end) {
+      found = true;
+    }
   }
 }
 
