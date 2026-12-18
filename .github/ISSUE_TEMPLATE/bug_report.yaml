@@ -10,11 +10,11 @@ body:
         Thanks for using Patrol!
 
         If you're looking for support, check out our docs or consider asking a
-        question on our Discussions or Stack Overflow:
+        question on Discord or in Discussions:
 
-          - https://patrol.leancode.co
-          - https://github.com/leancodepl/patrol/discussions
-          - https://stackoverflow.com/questions/tagged/flutter-patrol
+          - Docs: https://patrol.leancode.co
+          - Discord: https://discord.gg/ukBK5t4EZg
+          - Discussions: https://github.com/leancodepl/patrol/discussions
 
         Please search the [existing issues] to see if an issue already exists
         for the bug you encountered.
@@ -25,33 +25,57 @@ body:
         or if our documentation doesn't have an answer to what you're looking
         for, then fill out the template below.
 
+        An automated check will comment on your issue if something required is
+        missing. See [CONTRIBUTING.md] for what we expect from bug reports.
+
         [existing issues]: https://github.com/leancodepl/patrol/issues
+        [CONTRIBUTING.md]: https://github.com/leancodepl/patrol/blob/master/CONTRIBUTING.md
   - type: textarea
     attributes:
       label: Steps to reproduce
       description: |
-        Create a [minimal, reproducible example] that:
+        Explain how to reproduce the problem with detailed step-by-step
+        instructions, including the exact commands you ran.
 
-        1. Demonstrates the problem
-        2. Explains how to reproduce the problem with the detailed step-by-step
-        instructions
-
-        In addition to the detailed step-by-step instructions, you must include
-        the device you're encountering the issue on (e.g. physical Android, iOS
-        Simulator), and the OS version (e.g. Android 9, iOS 14).
-
-        Aside from the mandatory information, include as much additional details
-        as possible to make it easier for us to understand and fix the problem.
-        Screenshots and videos are welcome.
+        Include as much additional detail as possible to make it easier for us
+        to understand and fix the problem. Screenshots and videos are welcome.
 
         **Issues that cannot be reproduced will be closed.**
-
-        [minimal, reproducible example]: https://stackoverflow.com/help/minimal-reproducible-example
       placeholder: |
         1. Clone https://github.com/your_username/your_repo_with_bug and `cd` into it
         2. Start Android emulator (Pixel 4, API 31, Google Play)
         3. Verify that the app builds fine: `flutter build apk --debug`
         4. Run the integration test: `patrol test --target patrol_test/buggy_test.dart`
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Minimal reproducible example
+      description: |
+        Link to a public repository with a [minimal, reproducible example], or
+        paste the smallest test + app code that demonstrates the problem.
+
+        "Minimal" means: a fresh `flutter create` app (or Patrol's example app)
+        with only what's needed to trigger the bug — not your whole project.
+
+        [minimal, reproducible example]: https://stackoverflow.com/help/minimal-reproducible-example
+      placeholder: |
+        https://github.com/your_username/patrol_bug_repro
+
+        or:
+
+        ```dart
+        patrolTest('shows text', ($) async {
+          await $.pumpWidgetAndSettle(const MyApp());
+          await $('Hello').tap();
+        });
+        ```
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected results
+      description: Explain what you expected to happen.
     validations:
       required: true
   - type: textarea
@@ -79,6 +103,9 @@ body:
 
         **Make sure the logs are well formatted**. If you post garbled logs, we
         won't be able to help you and the issue will be closed.
+
+        If the problem doesn't involve running a command (e.g. wrong docs),
+        replace the block with a short explanation why logs don't apply.
       value: |
         <details>
         <summary>Logs</summary>
@@ -88,11 +115,59 @@ body:
         ```
 
         </details>
-  - type: textarea
+    validations:
+      required: true
+  - type: input
     attributes:
-      label: Patrol version
-      description: Provide version of the `patrol` package from pubspec.yaml.
-      placeholder: 'patrol: ^1.0.8'
+      label: patrol version
+      description: Version of the `patrol` package from your `pubspec.lock`.
+      placeholder: '4.10.0'
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: patrol_cli version
+      description: Output of `patrol --version`.
+      placeholder: '4.8.0'
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Flutter version
+      description: Output of `flutter --version` (first line is enough).
+      placeholder: 'Flutter 3.38.5 • channel stable'
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Platform
+      description: Which platform(s) does the bug occur on?
+      multiple: true
+      options:
+        - Android
+        - iOS
+        - web
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Device type
+      description: Where do you run the tests?
+      multiple: true
+      options:
+        - Physical device
+        - Emulator / simulator
+        - Device farm (name it below)
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Device, OS version and device farm
+      description: Device model and OS version; the device farm name if you use one.
+      placeholder: 'Pixel 7 emulator, Android 15 (API 35); iPhone 16 simulator, iOS 18.2; BrowserStack'
     validations:
       required: true
   - type: textarea
@@ -125,6 +200,27 @@ body:
         </details>
     validations:
       required: true
+  - type: dropdown
+    attributes:
+      label: AI usage
+      description: |
+        How was this report prepared? Using AI is fine — we ask so we know how
+        to review it. The bar is the same for everyone: the steps and logs
+        above must come from actually running the reproduction.
+      options:
+        - Written by me without AI
+        - AI-assisted — I reproduced/verified everything myself
+        - Generated by AI — not fully verified by me
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this bug hasn't been reported yet.
+          required: true
+        - label: I reproduced this on the latest patrol and patrol_cli (or explained above why I can't upgrade).
+          required: true
   - type: markdown
     attributes:
       value: |
