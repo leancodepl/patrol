@@ -2,6 +2,8 @@ include: package:leancode_lint/analysis_options.yaml
 
 plugins:
   leancode_lint: ^28.0.0
+  patrol_lints:
+    path: ../../packages/patrol_lints
 
 linter:
   rules:
@@ -14,3 +16,6 @@ analyzer:
     - android/**
     - ios/**
     - macos/**
+    - web/**
+    - windows/**
+    - linux/**

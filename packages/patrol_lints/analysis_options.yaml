@@ -1,0 +1,10 @@
+include: package:leancode_lint/analysis_options_package.yaml
+
+plugins:
+  leancode_lint: ^28.0.0
+
+linter:
+  rules:
+    # The analyzer APIs this package builds on are not public API of the
+    # package, so there is nothing to document for users.
+    public_member_api_docs: false

@@ -8,6 +8,7 @@ on:
       - 'packages/patrol/**'
       - 'packages/patrol_finders/**'
       - 'packages/patrol_log/**'
+      - 'packages/patrol_lints/**'
       - 'packages/patrol_cli/**'
       - 'packages/adb/**'
       - 'packages/patrol_gen/**'

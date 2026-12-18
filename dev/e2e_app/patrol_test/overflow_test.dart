@@ -22,6 +22,8 @@ void main() {
     final originalOnError = FlutterError.onError;
     final List<FlutterErrorDetails> capturedErrors = [];
 
+    // The test restores the handler in `finally`.
+    // ignore: patrol_lints/avoid_flutter_error_override_in_patrol_tests
     FlutterError.onError = capturedErrors.add;
 
     try {
@@ -60,11 +62,12 @@ void main() {
       // The overflow screen is not scrollable, so attempting to scroll
       // to a non-existent widget should throw a timeout exception
       await expectLater(
-        () => $(ValueKey('key')).scrollTo().tap(),
+        () => $(#key).scrollTo().tap(),
         throwsA(isA<WaitUntilVisibleTimeoutException>()),
       );
     } finally {
       // Restore original error handler
+      // ignore: patrol_lints/avoid_flutter_error_override_in_patrol_tests
       FlutterError.onError = originalOnError;
     }
   }, tags: ['android', 'ios', 'physical_device']);
