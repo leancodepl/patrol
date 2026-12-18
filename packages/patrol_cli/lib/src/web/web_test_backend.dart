@@ -113,7 +113,8 @@ class WebTestBackend {
     }
   }
 
-  /// [_disposeScope] is disposed mid-run only by SIGINT.
+  /// [_disposeScope] is disposed mid-run only by a stop signal, such as
+  /// SIGINT, SIGTERM or SIGHUP.
   void _throwIfInterrupted() {
     if (_disposeScope.disposed) {
       throwToolInterrupted('web test run was interrupted');
@@ -141,15 +142,19 @@ class WebTestBackend {
   }) async {
     _logger.detail('Starting web develop execution...');
 
+    _throwIfInterrupted();
+
     // Start Flutter web server
     final flutterProcess = await _startFlutterWebServer(options, develop: true);
 
     StdinModes? previousStdinModes;
-    if (io.stdin.hasTerminal) {
-      previousStdinModes = flutterTool.enableInteractiveMode();
-    }
-
     try {
+      _killOnDispose(flutterProcess);
+
+      if (io.stdin.hasTerminal) {
+        previousStdinModes = flutterTool.enableInteractiveMode();
+      }
+
       // Wait for server to be ready and get the URL
       final port = await _waitForWebDebugger(
         flutterProcess,
@@ -165,6 +170,9 @@ class WebTestBackend {
 
       // Run Playwright tests
       await _runPlaywrightDevelop(port, options);
+    } catch (_) {
+      _throwIfInterrupted();
+      rethrow;
     } finally {
       if (previousStdinModes != null) {
         flutterTool.revertInteractiveMode(previousStdinModes);
@@ -565,6 +573,7 @@ class WebTestBackend {
       ..detail('Test results will be saved to: $testResultsDir')
       ..detail('Test report will be saved to: $testReportDir');
 
+    _throwIfInterrupted();
     final playwrightProcess = await _processManager.start(
       ['npx', 'ts-node', 'tests/develop.ts'],
       workingDirectory: webRunnerPath,
@@ -578,6 +587,7 @@ class WebTestBackend {
       },
       runInShell: true,
     );
+    _killOnDispose(playwrightProcess);
 
     final completer = Completer<void>();
     late StreamSubscription<String> stdoutSubscription;
