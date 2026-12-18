@@ -8,10 +8,7 @@ class CameraHelpers {
   final PatrolIntegrationTester $;
 
   Future<void> takePhotosAcceptDialogsAndOpenAppOnEmulator() async {
-    await $.native2.openApp(appId: 'com.android.camera2');
-    await maybeAcceptDialogAndroid();
-    await maybeAcceptPermissionDialog();
-    await maybeAcceptDialogAndroid();
+    await _openCameraOnEmulator();
     await $.native2.tap(
       NativeSelector(
         android: AndroidSelector(
@@ -36,6 +33,31 @@ class CameraHelpers {
 
     await Future.delayed(const Duration(seconds: 4), () {});
     await $.native2.openApp();
+  }
+
+  /// AOSP Camera sometimes crashes on launch on emulators
+  /// (BottomBar#onMeasure), so reopen it until the shutter button shows up.
+  Future<void> _openCameraOnEmulator({int attempts = 3}) async {
+    for (var attempt = 1; ; attempt++) {
+      await $.native2.openApp(appId: 'com.android.camera2');
+      await maybeAcceptDialogAndroid();
+      await maybeAcceptPermissionDialog();
+      await maybeAcceptDialogAndroid();
+      try {
+        await $.native2.waitUntilVisible(
+          NativeSelector(
+            android: AndroidSelector(
+              resourceName: 'com.android.camera2:id/shutter_button',
+            ),
+          ),
+        );
+        return;
+      } on Exception {
+        if (attempt >= attempts) {
+          rethrow;
+        }
+      }
+    }
   }
 
   Future<void> takePhotosAcceptDialogsAndOpenAppOnRealDeviceIOS() async {
