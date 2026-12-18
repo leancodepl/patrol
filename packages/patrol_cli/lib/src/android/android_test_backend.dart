@@ -833,6 +833,7 @@ allprojects { project ->
     required bool clearTestSteps,
     List<String> onlyTests = const [],
     void Function(Entry entry)? onLogEntry,
+    VideoRecordingConfig? videoConfig,
   }) async {
     final packageName = options.packageName;
     if (packageName == null) {
@@ -866,6 +867,17 @@ allprojects { project ->
         await _resolveInstrumentationComponent(packageName, device);
 
     await _disposeScope.run((scope) async {
+      final recorder = videoConfig != null && videoConfig.enabled
+          ? AndroidVideoRecordingManager(
+              processManager: _processManager,
+              adb: _adb,
+              rootDirectory: _rootDirectory,
+              logger: _logger,
+              config: videoConfig,
+              device: device,
+              scope: scope,
+            )
+          : null;
       final processLogcat =
           await _adb.logcat(
               device: device.id,
@@ -874,6 +886,9 @@ allprojects { project ->
             )
             ..disposedBy(scope);
 
+      final logcatDone = Completer<void>();
+      late final StreamSubscription<void> logcatOutput;
+      scope.addDispose(logcatDone.maybeComplete);
       final path = generateTestReportPath(
         rootPath: _rootDirectory.path,
         buildMode: options.flutter.buildMode,
@@ -885,14 +900,26 @@ allprojects { project ->
 
       final patrolLogReader =
           PatrolLogReader(
-              listenStdOut: processLogcat.listenStdOut,
+              listenStdOut: (onData, {onError, onDone, cancelOnError}) =>
+                  logcatOutput = processLogcat.listenStdOut(
+                    onData,
+                    onError: onError,
+                    onDone: () {
+                      onDone?.call();
+                      logcatDone.maybeComplete();
+                    },
+                    cancelOnError: cancelOnError,
+                  ),
               scope: scope,
               log: _logger.info,
               reportPath: reportPath,
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
-              onLogEntry: onLogEntry,
+              onLogEntry: composeLogEntryCallback(
+                onLogEntry: onLogEntry,
+                videoRecordingManager: recorder,
+              ),
             )
             ..listen()
             ..startTimer();
@@ -926,6 +953,14 @@ allprojects { project ->
       final exitCode = await process.exitCode;
       patrolLogReader.stopTimer();
       processLogcat.kill();
+      if (recorder != null) {
+        // Drain buffered test events, even if adb is slow to close stdout.
+        await logcatDone.future.timeout(
+          const Duration(seconds: 2),
+          onTimeout: logcatOutput.cancel,
+        );
+        await recorder.dispose();
+      }
       _logger.info(patrolLogReader.summary);
 
       if (exitCode == 0 && !failed) {
