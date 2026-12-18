@@ -535,6 +535,12 @@ class PatrolTester {
                 );
               }
 
+              // Web skips the reconnect above: a field that lost focus would
+              // take the next entry into a closed connection.
+              if (kIsWeb && !wasFocused) {
+                tester.binding.focusedEditable = null;
+              }
+
               await tester.enterText(resolvedFinder.first, text);
             } finally {
               if (!kIsWeb) {

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fix `enterText()` on web dropping the text when the field lost focus after an earlier entry. (#3539)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 
 ## 3.7.1
