@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Fix the first test sometimes failing with "Test instrumentation process crashed", or hanging, on
+  Android 14 with the test orchestrator's `clearPackageData:true`. On Android 14, Patrol now closes
+  the app before its process ends, so the system no longer kills the next test's process while
+  cleaning up. This adds about a second per test there. (#3536)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
