@@ -172,10 +172,33 @@ class IOSTestBackend {
       }
 
       // xcodebuild build-for-testing
+      final iosDirectory = _rootDirectory.childDirectory('ios');
+      final workspaces = iosDirectory
+          .listSync()
+          .whereType<Directory>()
+          .where(
+            (entity) =>
+                _fs.path.extension(entity.path).toLowerCase() ==
+                    '.xcworkspace' &&
+                !_fs.path.basename(entity.path).startsWith('.'),
+          )
+          .map((entity) => _fs.path.basename(entity.path))
+          .toList();
+      final String workspace;
+      if (iosDirectory.childDirectory('Runner.xcworkspace').existsSync()) {
+        workspace = 'Runner.xcworkspace';
+      } else if (workspaces.length == 1) {
+        workspace = workspaces.single;
+      } else {
+        throwToolExit(
+          'Expected one iOS Xcode workspace, found: '
+          '${workspaces.isEmpty ? 'none' : workspaces.join(', ')}',
+        );
+      }
 
       process =
           await _processManager.start(
-              options.buildForTestingInvocation(),
+              options.buildForTestingInvocation(workspace: workspace),
               environment: darwinEnvironment,
               runInShell: true,
               workingDirectory: _rootDirectory.childDirectory('ios').path,
