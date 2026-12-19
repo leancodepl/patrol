@@ -381,6 +381,47 @@ void main() {
         );
       });
 
+      test(
+        'reports ambiguous renamed workspaces before running xcodebuild',
+        () async {
+          fs.directory('ios/First.xcworkspace').createSync(recursive: true);
+          fs.directory('ios/Second.xcworkspace').createSync(recursive: true);
+          final processManager = MockProcessManager();
+          final process = MockProcess();
+          when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+          when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+          when(() => process.exitCode).thenAnswer((_) async => 0);
+          when(process.kill).thenReturn(true);
+          when(
+            () => processManager.start(any(), runInShell: true),
+          ).thenAnswer((_) async => process);
+          final backend = IOSTestBackend(
+            processManager: processManager,
+            platform: FakePlatform(),
+            fs: fs,
+            rootDirectory: fs.currentDirectory,
+            parentDisposeScope: DisposeScope(),
+            logger: FakeLogger(),
+          );
+
+          await expectLater(
+            backend.build(options(emitTestManifest: false)),
+            throwsA(
+              isA<ToolExit>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('First.xcworkspace'),
+                  contains('Second.xcworkspace'),
+                ),
+              ),
+            ),
+          );
+          verify(() => processManager.start(any(), runInShell: true)).called(1);
+          verifyNoMoreInteractions(processManager);
+        },
+      );
+
       test('explains the missing include when discovery is disabled', () async {
         writeRunner(static: true);
 
