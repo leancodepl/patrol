@@ -358,10 +358,10 @@ class IOSAppOptions {
 
   /// Translates these options into a proper `xcodebuild build-for-testing`
   /// invocation.
-  List<String> buildForTestingInvocation() {
+  List<String> buildForTestingInvocation({required String workspace}) {
     final cmd = [
       ...['xcodebuild', 'build-for-testing'],
-      ...['-workspace', 'Runner.xcworkspace'],
+      ...['-workspace', workspace],
       ...['-scheme', scheme],
       ...['-configuration', configuration],
       ...['-sdk', if (simulator) 'iphonesimulator' else 'iphoneos'],

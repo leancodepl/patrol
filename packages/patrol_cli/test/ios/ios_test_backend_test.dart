@@ -305,26 +305,81 @@ void main() {
           ..writeAsStringSync(body);
       }
 
-      IOSAppOptions options({required bool emitTestManifest}) => IOSAppOptions(
-        flutter: const FlutterAppOptions(
-          command: FlutterCommand('flutter'),
-          target: 'patrol_test/test_bundle.dart',
-          flavor: null,
-          buildMode: BuildMode.release,
-          dartDefines: {},
-          dartDefineFromFilePaths: [],
-          buildName: null,
-          buildNumber: null,
-        ),
-        bundleId: 'com.company.app',
-        scheme: 'Runner',
-        configuration: 'Release',
-        simulator: false,
-        osVersion: 'latest',
-        appServerPort: 8080,
-        testServerPort: 8081,
-        emitTestManifest: emitTestManifest,
-      );
+      IOSAppOptions options({required bool emitTestManifest, String? flavor}) =>
+          IOSAppOptions(
+            flutter: FlutterAppOptions(
+              command: const FlutterCommand('flutter'),
+              target: 'patrol_test/test_bundle.dart',
+              flavor: flavor,
+              buildMode: BuildMode.release,
+              dartDefines: {},
+              dartDefineFromFilePaths: [],
+              buildName: null,
+              buildNumber: null,
+            ),
+            bundleId: 'com.company.app',
+            scheme: BuildMode.release.createScheme(flavor),
+            configuration: BuildMode.release.createConfiguration(flavor),
+            simulator: false,
+            osVersion: 'latest',
+            appServerPort: 8080,
+            testServerPort: 8081,
+            emitTestManifest: emitTestManifest,
+          );
+
+      test('builds a renamed workspace with the configured scheme', () async {
+        fs.directory('ios/My App.xcworkspace').createSync(recursive: true);
+        fs.file('ios/Runner.xcworkspace').createSync();
+        final processManager = MockProcessManager();
+        final process = MockProcess();
+        when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+        when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+        when(() => process.exitCode).thenAnswer((_) async => 0);
+        when(process.kill).thenReturn(true);
+        when(
+          () => processManager.start(any(), runInShell: true),
+        ).thenAnswer((_) async => process);
+        when(
+          () => processManager.start(
+            any(),
+            workingDirectory: any(named: 'workingDirectory'),
+            environment: any(named: 'environment'),
+            runInShell: true,
+          ),
+        ).thenAnswer((_) async => process);
+        final backend = IOSTestBackend(
+          processManager: processManager,
+          platform: FakePlatform(),
+          fs: fs,
+          rootDirectory: fs.currentDirectory,
+          parentDisposeScope: DisposeScope(),
+          logger: FakeLogger(),
+        );
+
+        await backend.build(options(emitTestManifest: false, flavor: 'prod'));
+
+        final command =
+            verify(
+                  () => processManager.start(
+                    captureAny(),
+                    workingDirectory: '/example_app/ios',
+                    environment: any(named: 'environment'),
+                    runInShell: true,
+                  ),
+                ).captured.single
+                as List<Object>;
+        expect(
+          command,
+          containsAllInOrder([
+            '-workspace',
+            'My App.xcworkspace',
+            '-scheme',
+            'prod',
+            '-configuration',
+            'Release-prod',
+          ]),
+        );
+      });
 
       test('explains the missing include when discovery is disabled', () async {
         writeRunner(static: true);
