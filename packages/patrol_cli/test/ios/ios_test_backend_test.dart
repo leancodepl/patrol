@@ -4,6 +4,7 @@ import 'dart:io' show ProcessException, ProcessResult, ProcessSignal;
 
 import 'package:dispose_scope/dispose_scope.dart';
 import 'package:file/file.dart';
+import 'package:file/local.dart';
 import 'package:file/memory.dart';
 import 'package:meta/meta.dart';
 import 'package:mocktail/mocktail.dart';
@@ -427,6 +428,84 @@ void main() {
           containsAllInOrder(['-workspace', 'Runner.xcworkspace']),
         );
       });
+
+      test(
+        'respects filesystem case when selecting a Runner workspace',
+        () async {
+          const localFs = LocalFileSystem();
+          final root = localFs.systemTempDirectory.createTempSync(
+            'patrol-workspace-',
+          );
+          addTearDown(() => root.deleteSync(recursive: true));
+          final ios = root.childDirectory('ios')..createSync();
+          ios.childDirectory('Runner.XCWORKSPACE').createSync();
+          ios.childDirectory('Other.xcworkspace').createSync();
+          final runnerResolves = ios
+              .childDirectory('Runner.xcworkspace')
+              .existsSync();
+          final processManager = MockProcessManager();
+          final process = MockProcess();
+          when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+          when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+          when(() => process.exitCode).thenAnswer((_) async => 0);
+          when(process.kill).thenReturn(true);
+          when(
+            () => processManager.start(any(), runInShell: true),
+          ).thenAnswer((_) async => process);
+          when(
+            () => processManager.start(
+              any(),
+              workingDirectory: any(named: 'workingDirectory'),
+              environment: any(named: 'environment'),
+              runInShell: true,
+            ),
+          ).thenAnswer((_) async => process);
+          final backend = IOSTestBackend(
+            processManager: processManager,
+            platform: FakePlatform(),
+            fs: localFs,
+            rootDirectory: root,
+            parentDisposeScope: DisposeScope(),
+            logger: FakeLogger(),
+          );
+
+          if (runnerResolves) {
+            await backend.build(options(emitTestManifest: false));
+            final command =
+                verify(
+                      () => processManager.start(
+                        captureAny(),
+                        workingDirectory: ios.path,
+                        environment: any(named: 'environment'),
+                        runInShell: true,
+                      ),
+                    ).captured.single
+                    as List<Object>;
+            expect(
+              command,
+              containsAllInOrder(['-workspace', 'Runner.xcworkspace']),
+            );
+          } else {
+            await expectLater(
+              backend.build(options(emitTestManifest: false)),
+              throwsA(
+                isA<ToolExit>().having(
+                  (error) => error.message,
+                  'message',
+                  allOf(
+                    contains('Runner.XCWORKSPACE'),
+                    contains('Other.xcworkspace'),
+                  ),
+                ),
+              ),
+            );
+            verify(
+              () => processManager.start(any(), runInShell: true),
+            ).called(1);
+            verifyNoMoreInteractions(processManager);
+          }
+        },
+      );
 
       test('reports a missing workspace before running xcodebuild', () async {
         fs.directory('ios').createSync();

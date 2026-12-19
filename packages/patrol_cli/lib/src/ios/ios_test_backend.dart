@@ -178,13 +178,14 @@ class IOSTestBackend {
           .whereType<Directory>()
           .where(
             (entity) =>
-                _fs.path.extension(entity.path) == '.xcworkspace' &&
+                _fs.path.extension(entity.path).toLowerCase() ==
+                    '.xcworkspace' &&
                 !_fs.path.basename(entity.path).startsWith('.'),
           )
           .map((entity) => _fs.path.basename(entity.path))
           .toList();
       final String workspace;
-      if (workspaces.contains('Runner.xcworkspace')) {
+      if (iosDirectory.childDirectory('Runner.xcworkspace').existsSync()) {
         workspace = 'Runner.xcworkspace';
       } else if (workspaces.length == 1) {
         workspace = workspaces.single;
