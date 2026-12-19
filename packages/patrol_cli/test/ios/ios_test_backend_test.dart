@@ -381,6 +381,87 @@ void main() {
         );
       });
 
+      test('prefers Runner when multiple workspaces exist', () async {
+        fs.directory('ios/Other.xcworkspace').createSync(recursive: true);
+        fs.directory('ios/Runner.xcworkspace').createSync(recursive: true);
+        final processManager = MockProcessManager();
+        final process = MockProcess();
+        when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+        when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+        when(() => process.exitCode).thenAnswer((_) async => 0);
+        when(process.kill).thenReturn(true);
+        when(
+          () => processManager.start(any(), runInShell: true),
+        ).thenAnswer((_) async => process);
+        when(
+          () => processManager.start(
+            any(),
+            workingDirectory: any(named: 'workingDirectory'),
+            environment: any(named: 'environment'),
+            runInShell: true,
+          ),
+        ).thenAnswer((_) async => process);
+        final backend = IOSTestBackend(
+          processManager: processManager,
+          platform: FakePlatform(),
+          fs: fs,
+          rootDirectory: fs.currentDirectory,
+          parentDisposeScope: DisposeScope(),
+          logger: FakeLogger(),
+        );
+
+        await backend.build(options(emitTestManifest: false));
+
+        final command =
+            verify(
+                  () => processManager.start(
+                    captureAny(),
+                    workingDirectory: '/example_app/ios',
+                    environment: any(named: 'environment'),
+                    runInShell: true,
+                  ),
+                ).captured.single
+                as List<Object>;
+        expect(
+          command,
+          containsAllInOrder(['-workspace', 'Runner.xcworkspace']),
+        );
+      });
+
+      test('reports a missing workspace before running xcodebuild', () async {
+        fs.directory('ios').createSync();
+        final processManager = MockProcessManager();
+        final process = MockProcess();
+        when(() => process.stdout).thenAnswer((_) => const Stream.empty());
+        when(() => process.stderr).thenAnswer((_) => const Stream.empty());
+        when(() => process.exitCode).thenAnswer((_) async => 0);
+        when(process.kill).thenReturn(true);
+        when(
+          () => processManager.start(any(), runInShell: true),
+        ).thenAnswer((_) async => process);
+        final backend = IOSTestBackend(
+          processManager: processManager,
+          platform: FakePlatform(),
+          fs: fs,
+          rootDirectory: fs.currentDirectory,
+          parentDisposeScope: DisposeScope(),
+          logger: FakeLogger(),
+        );
+
+        await expectLater(
+          backend.build(options(emitTestManifest: false)),
+          throwsA(
+            isA<ToolExit>().having(
+              (error) => error.message,
+              'message',
+              contains('found: none'),
+            ),
+          ),
+        );
+        verify(() => processManager.start(any(), runInShell: true)).called(1);
+        verifyNoMoreInteractions(processManager);
+      });
+
       test(
         'reports ambiguous renamed workspaces before running xcodebuild',
         () async {
