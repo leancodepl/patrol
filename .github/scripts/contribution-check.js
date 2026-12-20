@@ -97,11 +97,23 @@ function meaningfulText(value) {
     .trim();
 }
 
+/** Text without `#` markers, so a bare subheading isn't longer than its words. */
+function plainText(raw) {
+  return meaningfulText(raw || '').replace(/^#{1,6}\s+/gm, '').trim();
+}
+
+/** Removes fenced code blocks and inline code, where `#123` is only an example. */
+function stripCode(text) {
+  return (text || '')
+    .replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[`~]*[ \t]*$/gm, '')
+    .replace(/`[^`\n]*`/g, '');
+}
+
 const JUNK = new Set(['', 'na', 'n a', 'none', 'no', 'nothing', 'tbd', 'todo', 'idk', 'same', 'see above', 'test', 'asdf', 'x', 'xx', 'xxx', 'nope', 'null', 'empty']);
 const NONE_WORDS = new Set(['na', 'n a', 'none', 'no', 'nothing', 'nope']);
 
 function isJunk(text, { allowNone = false } = {}) {
-  const normalized = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normalized = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (allowNone && NONE_WORDS.has(normalized)) return false;
   return JUNK.has(normalized);
 }
@@ -177,6 +189,10 @@ function slug(key) {
   return key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+// Every field of both issue forms. Other `###` headings are the reporter's own and
+// stay part of the field they're in.
+const ISSUE_HEADINGS = new Set([...BUG_FIELDS, ...FEATURE_FIELDS].map((f) => f.key));
+
 function detectTemplate(sections) {
   if (sections.has('steps to reproduce') && sections.has('actual results')) return 'bug';
   if (sections.has('use case') && sections.has('proposal')) return 'feature';
@@ -210,7 +226,7 @@ function checkField(field, raw) {
       return null;
     }
     default: {
-      const text = meaningfulText(value);
+      const text = plainText(value);
       if (text === '') {
         return /Replace this line/i.test(value) ? 'still contains the template placeholder' : 'is missing';
       }
@@ -226,7 +242,7 @@ function checkField(field, raw) {
  * @returns {{ template: 'bug'|'feature'|'none', aiUsage: string|null, problems: Array<{id,title,detail}>, notes: string[] }}
  */
 function checkIssue(body) {
-  const sections = parseSections(body, '3');
+  const sections = parseSections(body, '3', (_level, key) => ISSUE_HEADINGS.has(key));
   const template = detectTemplate(sections);
   const problems = [];
 
@@ -263,17 +279,14 @@ function checkIssue(body) {
 
 const PR_SECTIONS = ['related issue', 'what and why', 'how was this tested', 'ai usage', 'checklist'];
 
-const isEvidenceHeading = (key) => key.startsWith('evidence');
+// `### Evidence (required)` from the template; not `### Evidence of the bug` inside another section.
+const isEvidenceHeading = (key) => /^evidence(?:\s*\([^)]*\))?:?$/.test(key);
 
 /** Authors may structure a section with their own `###` subheadings; those don't end it. */
 function parsePrSections(body) {
   return parseSections(body, '2,3', (level, key) => level === 2 || PR_SECTIONS.includes(key) || isEvidenceHeading(key));
 }
 
-/** Section text without `#` markers, so a bare subheading isn't longer than its words. */
-function prText(raw) {
-  return meaningfulText(raw || '').replace(/^#{1,6}\s+/gm, '').trim();
-}
 
 /** True when the Evidence section holds something concrete: media, a link, a code block or real text. */
 function hasEvidence(raw) {
@@ -286,7 +299,7 @@ function hasEvidence(raw) {
 
 function extractLinkedIssues(body, relatedSection) {
   const numbers = new Set();
-  const clean = stripHtmlComments(body);
+  const clean = stripCode(stripHtmlComments(body));
   const repo = REPO_SLUG.replace('/', '\\/');
 
   const keywordRe = new RegExp(
@@ -296,8 +309,8 @@ function extractLinkedIssues(body, relatedSection) {
   for (const m of clean.matchAll(keywordRe)) numbers.add(Number(m[1] || m[2]));
 
   if (relatedSection) {
-    const related = stripHtmlComments(relatedSection);
-    const refRe = new RegExp(`(?:^|[^\\w/])(?:${repo})?#(\\d+)\\b|https:\\/\\/github\\.com\\/${repo}\\/issues\\/(\\d+)`, 'g');
+    const related = stripCode(stripHtmlComments(relatedSection));
+    const refRe = new RegExp(`(?:^|[^\\w/])(?:${repo})?#(\\d+)\\b|https:\\/\\/github\\.com\\/${repo}\\/issues\\/(\\d+)`, 'gi');
     for (const m of related.matchAll(refRe)) numbers.add(Number(m[1] || m[2]));
   }
   return [...numbers].filter((n) => Number.isInteger(n) && n > 0);
@@ -309,7 +322,14 @@ function issueLinkExemption({ title, labels }) {
   return null;
 }
 
-/** Package directories with shipped code changed but no CHANGELOG.md change. */
+const LABEL_SKIP_CHANGELOG = 'skip changelog';
+
+/**
+ * Package directories with shipped code changed but no CHANGELOG.md change. Same
+ * exemptions as tool/check_changelog.sh: tests, examples and Markdown files.
+ * Packages without a CHANGELOG.md at all (e.g. patrol_gen) are filtered out by
+ * the caller, which can look them up.
+ */
 function packagesMissingChangelog(files) {
   const changed = new Map();
   for (const file of files || []) {
@@ -319,7 +339,7 @@ function packagesMissingChangelog(files) {
     if (!changed.has(pkg)) changed.set(pkg, { code: false, changelog: false });
     const entry = changed.get(pkg);
     if (rest === 'CHANGELOG.md') entry.changelog = true;
-    else if (!/^(test|test_driver|integration_test|example|dev)\//.test(rest) && !/\.md$/i.test(rest) && rest !== 'analysis_options.yaml') {
+    else if (!/(^|\/)(test|tests|test_driver|integration_test)\//.test(rest) && !/^(example|dev)\//.test(rest) && !/\.md$/i.test(rest) && rest !== 'analysis_options.yaml') {
       entry.code = true;
     }
   }
@@ -327,7 +347,7 @@ function packagesMissingChangelog(files) {
 }
 
 /**
- * @param {{ title: string, body: string, labels: string[], closingIssues?: number[], files?: string[] }} pr
+ * @param {{ title: string, body: string, labels: string[], closingIssues?: number[], files?: string[], hasChangelog?: (pkg: string) => boolean }} pr
  * @returns {{ problems: Array<{id,title,detail}>, notes: string[], notify: boolean, linkedIssues: number[], exemption: string|null, aiUsage: string|null, template: boolean }}
  *   `notify`: the notes are worth a comment even when there are no problems. Unticked
  *   checklist items alone aren't, as they often just don't apply.
@@ -359,11 +379,11 @@ function checkPullRequest(pr) {
   }
 
   if (hasTemplate) {
-    const what = prText(sections.get('what and why'));
+    const what = plainText(sections.get('what and why'));
     if (what.length < 20 || isJunk(what)) {
       problems.push({ id: 'pr:what-why', title: 'What and why', detail: 'Please describe what this PR changes and why it\'s the right fix.' });
     }
-    const tested = prText(sections.get('how was this tested'));
+    const tested = plainText(sections.get('how was this tested'));
     if (tested.length < 10 || isJunk(tested)) {
       problems.push({
         id: 'pr:testing',
@@ -371,8 +391,8 @@ function checkPullRequest(pr) {
         detail: 'Please list the platform(s) and device(s) you ran it on, e.g. "Android 15 emulator (API 35)".',
       });
     }
-    const evidenceKey = [...sections.keys()].find(isEvidenceHeading);
-    if (!hasEvidence(evidenceKey ? sections.get(evidenceKey) : '')) {
+    const evidence = [...sections.keys()].filter(isEvidenceHeading).map((k) => sections.get(k));
+    if (!evidence.some(hasEvidence)) {
       problems.push({
         id: 'pr:evidence',
         title: 'Evidence',
@@ -399,7 +419,9 @@ function checkPullRequest(pr) {
     }
   }
 
-  const missingChangelog = packagesMissingChangelog(pr.files);
+  const missingChangelog = labels.includes(LABEL_SKIP_CHANGELOG)
+    ? []
+    : packagesMissingChangelog(pr.files).filter(pr.hasChangelog || (() => true));
   if (missingChangelog.length > 0) {
     notes.push(`Code changed in ${missingChangelog.map((p) => `\`${p}\``).join(', ')} without a CHANGELOG.md entry — please add one under \`## Unreleased\`.`);
   }
@@ -535,8 +557,18 @@ async function fetchClosingIssues(github, owner, repo, number) {
   const data = await github.graphql(query, { owner, repo, number });
   const nodes = data?.repository?.pullRequest?.closingIssuesReferences?.nodes || [];
   return nodes
-    .filter((n) => n.repository.nameWithOwner.toLowerCase() === `${owner}/${repo}`.toLowerCase())
+    .filter((n) => n?.repository?.nameWithOwner?.toLowerCase() === `${owner}/${repo}`.toLowerCase())
     .map((n) => n.number);
+}
+
+async function fileExists(github, owner, repo, path) {
+  try {
+    await github.rest.repos.getContent({ owner, repo, path });
+    return true;
+  } catch (error) {
+    if (error.status === 404) return false;
+    throw error;
+  }
 }
 
 function labelNames(item) {
@@ -586,8 +618,9 @@ async function verifyWaiver({ github, owner, repo, number }) {
   if (!actor) return { valid: false, actor };
   try {
     const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
-    const role = data.role_name || data.permission;
-    return { valid: WAIVER_ROLES.has(role), actor, role };
+    // A custom role has its own role_name; its base permission is what counts then.
+    const valid = WAIVER_ROLES.has(data.role_name) || WAIVER_ROLES.has(data.permission);
+    return { valid, actor, role: data.role_name || data.permission };
   } catch (error) {
     if (error.status === 404) return { valid: false, actor };
     throw error;
@@ -620,7 +653,13 @@ async function processItem({ github, owner, repo, kind, item, since, core }) {
     const files = (await github.paginate(github.rest.pulls.listFiles, {
       owner, repo, pull_number: item.number, per_page: 100,
     })).map((f) => f.filename);
-    result = checkPullRequest({ title: item.title, body: item.body || '', labels, closingIssues, files });
+    const withChangelog = new Set();
+    for (const pkg of packagesMissingChangelog(files)) {
+      if (await fileExists(github, owner, repo, `packages/${pkg}/CHANGELOG.md`)) withChangelog.add(pkg);
+    }
+    result = checkPullRequest({
+      title: item.title, body: item.body || '', labels, closingIssues, files, hasChangelog: (pkg) => withChangelog.has(pkg),
+    });
     if (!result.exemption && result.linkedIssues.length > 0) {
       const findings = await lookupIssues(github, owner, repo, result.linkedIssues, since);
       applyLinkedIssueFindings(result, findings);
@@ -678,7 +717,9 @@ async function processItem({ github, owner, repo, kind, item, since, core }) {
 async function sweepPullRequests({ github, owner, repo, since, core, prNumber, lookbackMinutes = 45, now = new Date() }) {
   let prs;
   if (prNumber) {
-    const { data } = await github.rest.pulls.get({ owner, repo, pull_number: Number(prNumber) });
+    const number = Number(String(prNumber).trim().replace(/^#/, ''));
+    if (!Number.isInteger(number) || number <= 0) throw new Error(`Invalid PR number: ${prNumber}`);
+    const { data } = await github.rest.pulls.get({ owner, repo, pull_number: number });
     prs = [data];
   } else {
     const cutoff = new Date(now.getTime() - lookbackMinutes * 60 * 1000);

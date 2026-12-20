@@ -104,8 +104,9 @@ body:
         **Make sure the logs are well formatted**. If you post garbled logs, we
         won't be able to help you and the issue will be closed.
 
-        If the problem doesn't involve running a command (e.g. wrong docs),
-        replace the block with a short explanation why logs don't apply.
+        If the problem doesn't involve running a command (e.g. a mismatch
+        between a doc comment and the code), replace the block with a short
+        explanation why logs don't apply.
       value: |
         <details>
         <summary>Logs</summary>

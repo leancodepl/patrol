@@ -387,7 +387,7 @@ test('readState ignores labels it does not manage and malformed state', () => {
 
 // --- run() with a fake GitHub client -----------------------------------------
 
-function fakeGithub({ comments = [], issues = {}, closing = [], files = [], pulls = [], events = [], roles = {} } = {}) {
+function fakeGithub({ comments = [], issues = {}, closing = [], closingNodes = null, files = [], pulls = [], events = [], roles = {}, roleNames = {}, noChangelog = [] } = {}) {
   const calls = [];
   const rest = {
     issues: {
@@ -412,7 +412,12 @@ function fakeGithub({ comments = [], issues = {}, closing = [], files = [], pull
       getCollaboratorPermissionLevel: async ({ username }) => {
         calls.push(['permission', username]);
         if (!roles[username]) { const e = new Error('Not Found'); e.status = 404; throw e; }
-        return { data: { permission: roles[username] === 'triage' ? 'read' : roles[username], role_name: roles[username] } };
+        return { data: { permission: roles[username] === 'triage' ? 'read' : roles[username], role_name: roleNames[username] || roles[username] } };
+      },
+      getContent: async ({ path }) => {
+        calls.push(['getContent', path]);
+        if (noChangelog.some((pkg) => path === `packages/${pkg}/CHANGELOG.md`)) { const e = new Error('Not Found'); e.status = 404; throw e; }
+        return { data: {} };
       },
     },
   };
@@ -429,7 +434,7 @@ function fakeGithub({ comments = [], issues = {}, closing = [], files = [], pull
     },
     graphql: async () => {
       calls.push(['graphql']);
-      return { repository: { pullRequest: { closingIssuesReferences: { nodes: closing.map((number) => ({ number, repository: { nameWithOwner: 'leancodepl/patrol' } })) } } } };
+      return { repository: { pullRequest: { closingIssuesReferences: { nodes: closingNodes || closing.map((number) => ({ number, repository: { nameWithOwner: 'leancodepl/patrol' } })) } } } };
     },
   };
 }
@@ -642,4 +647,62 @@ test('evidence: media, links, code and real text count; placeholders do not', ()
 test('PR without evidence is flagged even when the rest is fine', () => {
   const result = check.checkPullRequest({ title: 'Fix', body: prBody({ evidence: '' }), labels: [] });
   assert.deepEqual(ids(result), ['pr:evidence']);
+});
+
+// --- Review fixes ------------------------------------------------------------
+
+test('custom ### subheadings stay inside issue form fields; a bare one is not content', () => {
+  const mre = '### pubspec.yaml\n\n```yaml\ndependencies:\n  patrol: 4.10.0\n```\n\n### patrol_test/app_test.dart\n\n```dart\nvoid main() {}\n```';
+  assert.deepEqual(ids(check.checkIssue(bugBody({ 'Minimal reproducible example': mre, 'Actual results': '### Android\n\nFails with `No devices attached`.\n\n### iOS\n\nPasses.' }))), []);
+  assert.deepEqual(ids(check.checkIssue(featureBody({ Proposal: '### API design\n\nA `patrolTest` variant that receives two testers.' }))), []);
+  assert.deepEqual(ids(check.checkIssue(bugBody({ 'Steps to reproduce': '### Steps to reproduce' }))), ['issue:steps-to-reproduce']);
+});
+
+test('only the template Evidence heading counts as Evidence', () => {
+  const what = (extra) => `Use bounds.bottom for maxY so the height is real.\n\n### Evidence of the problem\n\n${extra}`;
+  assert.deepEqual(ids(check.checkPullRequest({ title: 'Fix', labels: [], body: prBody({ what: what('short') }) })), []);
+  assert.deepEqual(ids(check.checkPullRequest({ title: 'Fix', labels: [], body: prBody({ what: what('https://example.com/trace'), evidence: '' }) })), ['pr:evidence']);
+  const plain = prBody().replace('### Evidence (required)', '### Evidence');
+  assert.deepEqual(ids(check.checkPullRequest({ title: 'Fix', labels: [], body: plain })), []);
+});
+
+test('non-Latin text is not a placeholder', () => {
+  assert.deepEqual(ids(check.checkIssue(bugBody({ 'Expected results': 'Тест проходит', 'Actual results': 'テストが失敗します: No devices attached' }))), []);
+  assert.deepEqual(ids(check.checkIssue(bugBody({ 'Expected results': '—' }))), ['issue:expected-results']);
+});
+
+test('issue references: repo slug in any case; examples in code are ignored', () => {
+  assert.deepEqual(check.extractLinkedIssues('', 'Related to LeanCodePL/patrol#3202'), [3202]);
+  assert.deepEqual(check.extractLinkedIssues('', 'https://github.com/LeanCodePL/patrol/issues/3203'), [3203]);
+  assert.deepEqual(check.extractLinkedIssues('Use:\n\n```\nFixes #1234\n```\n\nor `Fixes #77`. Fixes #3204', ''), [3204]);
+});
+
+test('changelog note: tests anywhere and `skip changelog` are exempt, packages without a changelog are skipped', () => {
+  assert.deepEqual(check.packagesMissingChangelog(['packages/patrol/android/src/test/kotlin/A.kt', 'packages/patrol/web_runner/tests/a.spec.ts']), []);
+  const files = ['packages/patrol/lib/a.dart', 'packages/patrol_gen/lib/b.dart'];
+  const notes = (extra) => check.checkPullRequest({ title: 'Fix', body: prBody(), labels: [], files, ...extra }).notes;
+  assert.match(notes({ hasChangelog: (pkg) => pkg !== 'patrol_gen' }).join(), /`patrol` without/);
+  assert.doesNotMatch(notes({ hasChangelog: (pkg) => pkg !== 'patrol_gen' }).join(), /patrol_gen/);
+  assert.deepEqual(notes({ labels: ['skip changelog'] }), []);
+});
+
+test('sweep: patrol_gen without a CHANGELOG.md gets no reminder', async () => {
+  const github = fakeGithub({ pulls: [sweepPr(5007, { body: prBody({ related: 'Related to #3202' }) })], files: ['packages/patrol_gen/lib/b.dart'], noChangelog: ['patrol_gen'], issues: { 3202: { number: 3202, state: 'open', body: '', created_at: '2020-01-01T00:00:00Z', user: { login: 'a', type: 'User' }, labels: [] } } });
+  await check.sweepPullRequests({ github, owner: 'leancodepl', repo: 'patrol', since: new Date('2026-11-01'), core, prNumber: 5007 });
+  assert.ok(github.calls.some((c) => c[0] === 'getContent' && c[1] === 'packages/patrol_gen/CHANGELOG.md'));
+  assert.ok(!github.calls.some((c) => c[0] === 'createComment'));
+});
+
+test('sweep: null closing-issue nodes and a "#" in the PR number are handled', async () => {
+  const github = fakeGithub({ pulls: [sweepPr(5008, { body: prBody({ related: '' }) })], closingNodes: [null, { number: 3301, repository: { nameWithOwner: 'leancodepl/patrol' } }], issues: { 3301: { number: 3301, state: 'open', body: '', created_at: '2020-01-01T00:00:00Z', user: { login: 'a', type: 'User' }, labels: [] } } });
+  await check.sweepPullRequests({ github, owner: 'leancodepl', repo: 'patrol', since: new Date('2026-11-01'), core, prNumber: ' #5008 ' });
+  assert.ok(github.calls.some((c) => c[0] === 'pulls.get' && c[1] === 5008));
+  assert.ok(!github.calls.some((c) => c[0] === 'createComment'));
+  await assert.rejects(check.sweepPullRequests({ github, owner: 'leancodepl', repo: 'patrol', since: null, core, prNumber: 'abc' }), /Invalid PR number: abc/);
+});
+
+test('sweep: skip-issue-check from a custom role based on write access counts', async () => {
+  const github = fakeGithub({ pulls: [sweepPr(5009, { labels: [{ name: 'skip-issue-check' }] })], events: [skipEvent('lead')], roles: { lead: 'write' }, roleNames: { lead: 'release-manager' } });
+  await check.sweepPullRequests({ github, owner: 'leancodepl', repo: 'patrol', since: null, core, prNumber: 5009 });
+  assert.ok(!github.calls.some((c) => c[0] === 'createComment'));
 });
