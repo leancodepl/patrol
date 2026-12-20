@@ -1,5 +1,9 @@
+import 'package:mocktail/mocktail.dart';
+import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:test/test.dart';
+
+import '../src/mocks.dart';
 
 void main() {
   group('formatCommandForLog', () {
@@ -44,11 +48,41 @@ void main() {
       );
     });
 
-    test('keeps a --dart-define value without a key', () {
+    test('keeps a --dart-define without a value', () {
       expect(
         formatCommandForLog(['flutter', 'test', '--dart-define', 'FLAG']),
         r'$ flutter test --dart-define FLAG',
       );
     });
+
+    test("keeps the values of Patrol's own defines", () {
+      expect(
+        formatCommandForLog([
+          'flutter',
+          'test',
+          '--dart-define',
+          'PATROL_TEST_DISCOVERY=true',
+          '--dart-define',
+          'API_KEY=secret',
+        ]),
+        r'$ flutter test --dart-define PATROL_TEST_DISCOVERY=true '
+        '--dart-define API_KEY=***',
+      );
+    });
+  });
+
+  test('LoggingLocalProcessManager logs commands with masked values', () async {
+    final logger = MockLogger();
+    when(() => logger.level).thenReturn(Level.verbose);
+
+    await LoggingLocalProcessManager(
+      logger: logger,
+    ).run(['echo', '--dart-define', 'API_KEY=secret']);
+
+    verify(
+      () => logger.detail(
+        any(that: allOf(contains('API_KEY=***'), isNot(contains('secret')))),
+      ),
+    ).called(1);
   });
 }

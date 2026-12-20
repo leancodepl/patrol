@@ -60,7 +60,7 @@ class LoggingLocalProcessManager extends LocalProcessManager {
 
 /// Formats [command] as a `$ ...` line for the verbose log, with the value of
 /// every dart-define replaced by `***`, so that `.patrol.env` values don't end
-/// up in logs.
+/// up in logs. Patrol's own `PATROL_*` defines stay visible.
 String formatCommandForLog(List<Object> command) {
   final parts = <String>[];
   var maskNext = false;
@@ -88,7 +88,11 @@ String _maskDefineValue(String define) {
   if (separator == -1) {
     return define;
   }
-  return '${define.substring(0, separator)}=***';
+  final key = define.substring(0, separator);
+  if (key.startsWith('PATROL_')) {
+    return define;
+  }
+  return '$key=***';
 }
 
 extension ProcessListeners on Process {
