@@ -373,6 +373,12 @@
       }
     }
 
+    func setHingeAngle(degrees: Double) throws -> Double {
+      try runAction("setHingeAngle") { () -> Double in
+        throw PatrolError.methodNotImplemented("setHingeAngle")
+      }
+    }
+
     func debug() throws {
       try runAction("debug") {
         throw PatrolError.methodNotImplemented("debug")

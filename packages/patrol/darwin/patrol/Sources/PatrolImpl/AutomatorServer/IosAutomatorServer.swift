@@ -26,6 +26,7 @@ protocol IosAutomatorServer {
     func takeCameraPhoto(request: IOSTakeCameraPhotoRequest) throws
     func pickImageFromGallery(request: IOSPickImageFromGalleryRequest) throws
     func pickMultipleImagesFromGallery(request: IOSPickMultipleImagesFromGalleryRequest) throws
+    func setHingeAngle(request: IOSSetHingeAngleRequest) throws -> IOSSetHingeAngleResponse
     func debug() throws
 }
 
@@ -139,6 +140,13 @@ extension IosAutomatorServer {
         return HTTPResponse(.ok)
     }
 
+    private func setHingeAngleHandler(request: HTTPRequest) throws -> HTTPResponse {
+        let requestArg = try JSONDecoder().decode(IOSSetHingeAngleRequest.self, from: request.body)
+        let response = try setHingeAngle(request: requestArg)
+        let body = try JSONEncoder().encode(response)
+        return HTTPResponse(.ok, body: body)
+    }
+
     private func debugHandler(request: HTTPRequest) throws -> HTTPResponse {
         try debug()
         return HTTPResponse(.ok)
@@ -236,6 +244,11 @@ extension IosAutomatorServer {
             request in handleRequest(
                 request: request,
                 handler: pickMultipleImagesFromGalleryHandler)
+        }
+        server.route(.POST, "setHingeAngle") {
+            request in handleRequest(
+                request: request,
+                handler: setHingeAngleHandler)
         }
         server.route(.POST, "debug") {
             request in handleRequest(

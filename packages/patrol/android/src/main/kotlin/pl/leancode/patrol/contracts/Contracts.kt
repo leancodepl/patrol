@@ -776,6 +776,14 @@ class Contracts {
     val tag: String
   )
 
+  data class IOSSetHingeAngleRequest (
+    val degrees: Double
+  )
+
+  data class IOSSetHingeAngleResponse (
+    val previousDegrees: Double
+  )
+
   data class IOSTakeCameraPhotoRequest (
     val shutterButtonSelector: IOSSelector? = null,
     val doneButtonSelector: IOSSelector? = null,

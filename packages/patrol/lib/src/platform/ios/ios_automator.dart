@@ -270,15 +270,18 @@ abstract interface class IOSAutomator implements MobileAutomator {
     Duration? timeout,
   });
 
-  /// Folds a foldable simulator, such as the iPhone Duo, to [posture].
-  /// **Experimental.**
+  /// Folds a foldable device, such as the iPhone Duo, to [posture].
+  ///
+  /// See [setHingeAngle] for the requirements. **Experimental.**
   @experimental
   Future<void> setFoldPosture(FoldPosture posture);
 
-  /// Sets the hinge of a foldable simulator to [degrees], from 0 to 180.
+  /// Sets the hinge of a foldable device, such as the iPhone Duo, to
+  /// [degrees], from 0 (closed) to 180 (fully open).
   ///
-  /// Works only with `patrol test` or `patrol develop` and uses private
-  /// simulator APIs. **Experimental.**
+  /// Needs the test to run with Xcode 27.3 or newer. Works on simulators and
+  /// physical devices, but a closed physical device can't be opened from a
+  /// test. **Experimental.**
   @experimental
   Future<void> setHingeAngle(double degrees);
 }

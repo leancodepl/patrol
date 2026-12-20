@@ -1346,6 +1346,36 @@ class IOSTakeNativeScreenshotRequest with Equatable {
 }
 
 @JsonSerializable()
+class IOSSetHingeAngleRequest with Equatable {
+  const IOSSetHingeAngleRequest({required this.degrees});
+
+  factory IOSSetHingeAngleRequest.fromJson(Map<String, dynamic> json) =>
+      _$IOSSetHingeAngleRequestFromJson(json);
+
+  final double degrees;
+
+  Map<String, dynamic> toJson() => _$IOSSetHingeAngleRequestToJson(this);
+
+  @override
+  List<Object?> get props => [degrees];
+}
+
+@JsonSerializable()
+class IOSSetHingeAngleResponse with Equatable {
+  const IOSSetHingeAngleResponse({required this.previousDegrees});
+
+  factory IOSSetHingeAngleResponse.fromJson(Map<String, dynamic> json) =>
+      _$IOSSetHingeAngleResponseFromJson(json);
+
+  final double previousDegrees;
+
+  Map<String, dynamic> toJson() => _$IOSSetHingeAngleResponseToJson(this);
+
+  @override
+  List<Object?> get props => [previousDegrees];
+}
+
+@JsonSerializable()
 class IOSTakeCameraPhotoRequest with Equatable {
   const IOSTakeCameraPhotoRequest({
     this.shutterButtonSelector,

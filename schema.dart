@@ -344,6 +344,14 @@ class IOSTakeNativeScreenshotRequest {
   late String tag;
 }
 
+class IOSSetHingeAngleRequest {
+  late double degrees;
+}
+
+class IOSSetHingeAngleResponse {
+  late double previousDegrees;
+}
+
 class IOSTakeCameraPhotoRequest {
   IOSSelector? shutterButtonSelector;
   IOSSelector? doneButtonSelector;
@@ -507,6 +515,9 @@ abstract class IosAutomator<IOSServer, DartClient> {
   void pickMultipleImagesFromGallery(
     IOSPickMultipleImagesFromGalleryRequest request,
   );
+
+  // foldables
+  IOSSetHingeAngleResponse setHingeAngle(IOSSetHingeAngleRequest request);
 
   void debug();
 }

@@ -424,6 +424,13 @@
       }
     }
 
+    func setHingeAngle(request: IOSSetHingeAngleRequest) throws -> IOSSetHingeAngleResponse {
+      return try runCatching {
+        let previousDegrees = try automator.setHingeAngle(degrees: request.degrees)
+        return IOSSetHingeAngleResponse(previousDegrees: previousDegrees)
+      }
+    }
+
     func debug() throws {
       return try runCatching {
         try automator.debug()
