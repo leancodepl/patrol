@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fix `doubleTap` on iOS performing a single tap instead of a double tap.
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or

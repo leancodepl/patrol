@@ -131,7 +131,7 @@
           throw PatrolError.viewNotExists(view)
         }
 
-        element.forceTap()
+        element.forceDoubleTap()
       }
     }
 
@@ -1254,6 +1254,15 @@
       } else {
         let coordinate = self.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.0))
         coordinate.tap()
+      }
+    }
+
+    func forceDoubleTap() {
+      if self.isHittable {
+        self.doubleTap()
+      } else {
+        let coordinate = self.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.0))
+        coordinate.doubleTap()
       }
     }
   }

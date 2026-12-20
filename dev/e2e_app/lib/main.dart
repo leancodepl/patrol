@@ -78,6 +78,7 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
 
   final _appLinks = AppLinks();
   var _counter = 0;
+  var _doubleTapped = false;
   String? _nativeAlertResult;
 
   void _incrementCounter([int value = 1]) {
@@ -143,6 +144,11 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
             semanticsLabel: 'Counter: $_counter',
             key: K.counterText,
             style: Theme.of(context).textTheme.headlineMedium,
+          ),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onDoubleTap: () => setState(() => _doubleTapped = true),
+            child: Text(_doubleTapped ? 'Double tapped' : 'Double tap me'),
           ),
           const TextField(
             key: K.textField,
