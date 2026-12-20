@@ -115,6 +115,28 @@ void main() {
       );
     });
 
+    test('lists a test that started but did not finish apart', () {
+      check
+        ..onLogEntry(_result('example_test a', TestEntryStatus.failure))
+        ..onLogEntry(_result('other_test c', TestEntryStatus.start));
+
+      expect(
+        check.notRunReport(),
+        allOf(
+          contains('Started but did not finish:\n  - other_test c'),
+          isNot(contains('Tests that did not run:')),
+        ),
+      );
+    });
+
+    test('reports nothing when the runner counted every selected test', () {
+      check
+        ..onLogEntry(_result('example_test a', TestEntryStatus.failure))
+        ..onRunnerOutput('Tests run: 3,  Failures: 1');
+
+      expect(check.notRunReport(), isNull);
+    });
+
     test('reports nothing for a failed run in which every test ran', () {
       check
         ..onLogEntry(_result('example_test a', TestEntryStatus.failure))

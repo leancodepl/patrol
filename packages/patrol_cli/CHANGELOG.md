@@ -1,7 +1,8 @@
 ## Unreleased
 
 - When a run fails, `patrol test` on Android and iOS also lists the discovered tests that never
-  ran, so a test skipped by a crash or a stopped run no longer goes unnoticed. (#3543)
+  ran, so a test skipped by a crash or a stopped run no longer goes unnoticed. A test that started
+  but never finished, such as the one that crashed the run, is listed apart. (#3543)
 
 ## 5.0.0-dev.3
 

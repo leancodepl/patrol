@@ -62,6 +62,7 @@ class ExecutedTestsCheck {
   final int? selectedCount;
 
   final _finished = <String>{};
+  final _started = <String>{};
   var _runnerCount = 0;
 
   static final _runnerCountPatterns = [
@@ -86,7 +87,12 @@ class ExecutedTestsCheck {
 
   /// Records a test result the app logged.
   void onLogEntry(Entry entry) {
-    if (entry is TestEntry && entry.status != TestEntryStatus.start) {
+    if (entry is! TestEntry) {
+      return;
+    }
+    if (entry.status == TestEntryStatus.start) {
+      _started.add(entry.name);
+    } else {
       _finished.add(entry.name);
     }
   }
@@ -169,27 +175,61 @@ class ExecutedTestsCheck {
 
   /// Names the expected tests the app logged no result for, for a run that
   /// failed for another reason (a failing test, a crash), or returns `null`
-  /// when every expected test ran or the app logged no result at all.
+  /// when every expected test ran, the app logged no result at all, or the
+  /// native runner counted every selected test (so app logs were lost, not
+  /// tests). A test that started but logged no result, such as the one that
+  /// crashed the run, is listed apart from the tests that never started.
   String? notRunReport() {
     final missingNames = missing;
     if (_finished.isEmpty || missingNames.isEmpty) {
       return null;
     }
+    if (_runnerCount >= (selectedCount ?? expected.length)) {
+      return null;
+    }
+    final unfinished = [
+      for (final name in missingNames)
+        if (_started.contains(name)) name,
+    ];
+    final notStarted = [
+      for (final name in missingNames)
+        if (!_started.contains(name)) name,
+    ];
     final buffer = StringBuffer(
       '${missingNames.length} of ${expected.length} test(s) did not run.',
     );
-    _writeNotRun(buffer, missingNames);
+    if (unfinished.isNotEmpty) {
+      _writeNames(buffer, 'Started but did not finish:', unfinished);
+    }
+    if (notStarted.isNotEmpty) {
+      _writeNames(buffer, 'Tests that did not run:', notStarted);
+    }
     return buffer.toString();
   }
 
-  static void _writeNotRun(StringBuffer buffer, List<String> missingNames) {
+  /// Logs [notRunReport] as an error, if there is one.
+  void logNotRun(Logger logger) {
+    final report = notRunReport();
+    if (report != null) {
+      logger.err(report);
+    }
+  }
+
+  static void _writeNotRun(StringBuffer buffer, List<String> missingNames) =>
+      _writeNames(buffer, 'Tests that did not run:', missingNames);
+
+  static void _writeNames(
+    StringBuffer buffer,
+    String heading,
+    List<String> names,
+  ) {
     const shown = 20;
-    buffer.write('\nTests that did not run:');
-    for (final name in missingNames.take(shown)) {
+    buffer.write('\n$heading');
+    for (final name in names.take(shown)) {
       buffer.write('\n  - $name');
     }
-    if (missingNames.length > shown) {
-      buffer.write('\n  ...and ${missingNames.length - shown} more');
+    if (names.length > shown) {
+      buffer.write('\n  ...and ${names.length - shown} more');
     }
   }
 }
