@@ -633,6 +633,7 @@ allprojects { project ->
         task.fail('Failed to execute tests of $subject ($cause)');
         throw Exception(cause);
       } else {
+        _reportNotRun(executedTestsCheck);
         final cause = 'Gradle test execution failed with code $exitCode';
         task.fail('Failed to execute tests of $subject ($cause)');
         throw Exception(cause);
@@ -992,11 +993,19 @@ allprojects { project ->
         executedTestsCheck?.verifyTask(task, subject);
         task.complete('Completed executing $subject');
       } else {
+        _reportNotRun(executedTestsCheck);
         const cause = 'am instrument reported failing tests';
         task.fail('Failed to execute tests of $subject ($cause)');
         throw Exception(cause);
       }
     });
+  }
+
+  void _reportNotRun(ExecutedTestsCheck? check) {
+    final report = check?.notRunReport();
+    if (report != null) {
+      _logger.err(report);
+    }
   }
 
   /// Builds the `-e class` value for `am instrument`: the generated classes

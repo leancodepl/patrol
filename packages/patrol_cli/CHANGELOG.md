@@ -1,3 +1,8 @@
+## Unreleased
+
+- When a run fails, `patrol test` on Android and iOS also lists the discovered tests that never
+  ran, so a test skipped by a crash or a stopped run no longer goes unnoticed. (#3543)
+
 ## 5.0.0-dev.3
 
 - Device-farm coverage with the `:patrolTest` layout: Android test builds now register

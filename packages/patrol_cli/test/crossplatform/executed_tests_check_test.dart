@@ -102,6 +102,31 @@ void main() {
       );
     });
 
+    test('names the tests that did not run in a run that failed', () {
+      check.onLogEntry(_result('example_test a', TestEntryStatus.failure));
+
+      expect(
+        check.notRunReport(),
+        allOf(
+          contains('1 of 2 test(s) did not run.'),
+          contains('  - other_test c'),
+          isNot(contains('example_test a')),
+        ),
+      );
+    });
+
+    test('reports nothing for a failed run in which every test ran', () {
+      check
+        ..onLogEntry(_result('example_test a', TestEntryStatus.failure))
+        ..onLogEntry(_result('other_test c', TestEntryStatus.success));
+
+      expect(check.notRunReport(), isNull);
+    });
+
+    test('reports nothing for a failed run when the app logged no result', () {
+      expect(check.notRunReport(), isNull);
+    });
+
     test('a started test without a result did not run to the end', () {
       check.onLogEntry(_result('other_test c', TestEntryStatus.start));
 

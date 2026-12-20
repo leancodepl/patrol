@@ -155,14 +155,7 @@ class ExecutedTestsCheck {
       '$required test(s) should have run, but only $executed did.',
     );
     if (missingNames.isNotEmpty) {
-      const shown = 20;
-      buffer.write('\nTests that did not run:');
-      for (final name in missingNames.take(shown)) {
-        buffer.write('\n  - $name');
-      }
-      if (missingNames.length > shown) {
-        buffer.write('\n  ...and ${missingNames.length - shown} more');
-      }
+      _writeNotRun(buffer, missingNames);
     }
     if (executed == 0) {
       buffer.write(
@@ -172,6 +165,32 @@ class ExecutedTestsCheck {
       );
     }
     throwToolExit(buffer.toString());
+  }
+
+  /// Names the expected tests the app logged no result for, for a run that
+  /// failed for another reason (a failing test, a crash), or returns `null`
+  /// when every expected test ran or the app logged no result at all.
+  String? notRunReport() {
+    final missingNames = missing;
+    if (_finished.isEmpty || missingNames.isEmpty) {
+      return null;
+    }
+    final buffer = StringBuffer(
+      '${missingNames.length} of ${expected.length} test(s) did not run.',
+    );
+    _writeNotRun(buffer, missingNames);
+    return buffer.toString();
+  }
+
+  static void _writeNotRun(StringBuffer buffer, List<String> missingNames) {
+    const shown = 20;
+    buffer.write('\nTests that did not run:');
+    for (final name in missingNames.take(shown)) {
+      buffer.write('\n  - $name');
+    }
+    if (missingNames.length > shown) {
+      buffer.write('\n  ...and ${missingNames.length - shown} more');
+    }
   }
 }
 
