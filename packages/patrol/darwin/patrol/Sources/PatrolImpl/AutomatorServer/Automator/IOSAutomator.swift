@@ -1224,8 +1224,13 @@
         guard #available(iOS 27.0, *) else {
           throw PatrolError.methodNotAvailable(method, "iOS older than 27")
         }
-        return try MainActor.assumeIsolated {
-          try block(XCUIDevice.shared.voiceOverService)
+        do {
+          return try MainActor.assumeIsolated {
+            try block(XCUIDevice.shared.voiceOverService)
+          }
+        } catch let err as XCUIVoiceOverService.Error {
+          throw PatrolError.internal(
+            "\(method)() failed: VoiceOver error \(err.code.rawValue) (\(err))")
         }
       #else
         throw PatrolError.internal("\(method)() needs Xcode 27 or newer")
