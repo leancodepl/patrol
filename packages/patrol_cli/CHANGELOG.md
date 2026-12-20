@@ -2,7 +2,7 @@
 
 - Stop running a server on the host during iOS simulator runs. `patrol` now folds foldable iOS
   devices through Apple's `XCUIHinge`, so `patrol` 4.11.0 to 4.12.x can no longer fold an iOS
-  simulator with this version. Update `patrol`. (#TBD)
+  simulator with this version. Update `patrol`. (#3547)
 - Fix the generated test bundle not compiling when a test file is named after a Dart keyword or a name the bundle uses, e.g. `main.dart` or `Future.dart` with `test_file_suffix: .dart`. (#3328)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - When Chromium cannot be installed for web tests because the OS is newer than the Playwright
