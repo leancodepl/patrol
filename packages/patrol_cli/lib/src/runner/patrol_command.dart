@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
+import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
@@ -642,6 +643,19 @@ abstract class PatrolCommand extends Command<int> {
     }
 
     return buildModes.single;
+  }
+
+  /// Warns when `--app-server-port` is passed for Android, where it has no
+  /// effect: each Flutter engine picks a free port and reports it to the
+  /// native runner.
+  void warnIfAppServerPortPassedForAndroid(Logger logger) {
+    if (argResults?.wasParsed('app-server-port') ?? false) {
+      logger.warn(
+        '--app-server-port has no effect on Android: the app picks a free '
+        'port and reports it to the test runner. See the #3393 entry in '
+        'migration5.md.',
+      );
+    }
   }
 
   int get appServerPort {

@@ -1,3 +1,8 @@
+## Unreleased
+
+- Warn when `--app-server-port` is passed to `patrol test`, `patrol build android` or
+  `patrol test-without-building` for Android, where it no longer has an effect. (#3393)
+
 ## 5.0.0-dev.3
 
 - Device-farm coverage with the `:patrolTest` layout: Android test builds now register

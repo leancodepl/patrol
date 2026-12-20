@@ -234,6 +234,8 @@ class BuildAndroidCommand extends PatrolCommand {
       noTreeShakeIcons: noTreeShakeIcons,
     );
 
+    warnIfAppServerPortPassedForAndroid(_logger);
+
     final androidOpts = AndroidAppOptions(
       flutter: flutterOpts,
       packageName: packageName,
