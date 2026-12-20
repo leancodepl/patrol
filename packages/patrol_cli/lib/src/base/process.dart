@@ -21,8 +21,7 @@ class LoggingLocalProcessManager extends LocalProcessManager {
     ProcessStartMode mode = ProcessStartMode.normal,
   }) {
     if (_logger.level == Level.verbose) {
-      final cmd = '\$ ${command.map((e) => e.toString()).join(' ')}';
-      _logger.detail(cyan.wrap(cmd));
+      _logger.detail(cyan.wrap(formatCommandForLog(command)));
     }
     return super.start(
       command,
@@ -45,8 +44,7 @@ class LoggingLocalProcessManager extends LocalProcessManager {
     Encoding? stderrEncoding = systemEncoding,
   }) {
     if (_logger.level == Level.verbose) {
-      final cmd = '\$ ${command.map((e) => e.toString()).join(' ')}';
-      _logger.detail(cyan.wrap(cmd));
+      _logger.detail(cyan.wrap(formatCommandForLog(command)));
     }
     return super.run(
       command,
@@ -58,6 +56,39 @@ class LoggingLocalProcessManager extends LocalProcessManager {
       stderrEncoding: stderrEncoding,
     );
   }
+}
+
+/// Formats [command] as a `$ ...` line for the verbose log, with the value of
+/// every dart-define replaced by `***`, so that `.patrol.env` values don't end
+/// up in logs.
+String formatCommandForLog(List<Object> command) {
+  final parts = <String>[];
+  var maskNext = false;
+  for (final part in command.map((e) => e.toString())) {
+    if (maskNext) {
+      parts.add(_maskDefineValue(part));
+      maskNext = false;
+    } else if (part == '--dart-define') {
+      parts.add(part);
+      maskNext = true;
+    } else if (part.startsWith('--dart-define=')) {
+      final define = part.substring('--dart-define='.length);
+      parts.add('--dart-define=${_maskDefineValue(define)}');
+    } else if (part.startsWith('-Pdart-defines=')) {
+      parts.add('-Pdart-defines=***');
+    } else {
+      parts.add(part);
+    }
+  }
+  return '\$ ${parts.join(' ')}';
+}
+
+String _maskDefineValue(String define) {
+  final separator = define.indexOf('=');
+  if (separator == -1) {
+    return define;
+  }
+  return '${define.substring(0, separator)}=***';
 }
 
 extension ProcessListeners on Process {
