@@ -329,6 +329,17 @@ class AndroidTakeNativeScreenshotRequest {
   late String tag;
 }
 
+enum IOSVoiceOverMove { current, next, previous, into, out }
+
+class IOSVoiceOverMoveRequest {
+  late IOSVoiceOverMove move;
+}
+
+class IOSVoiceOverMoveResponse {
+  // Null when VoiceOver said nothing in time.
+  String? utterance;
+}
+
 enum AndroidFoldPosture { closed, halfOpen, open }
 
 class AndroidSetFoldPostureRequest {
@@ -507,6 +518,12 @@ abstract class IosAutomator<IOSServer, DartClient> {
   void pickMultipleImagesFromGallery(
     IOSPickMultipleImagesFromGalleryRequest request,
   );
+
+  // VoiceOver
+  void enableVoiceOver();
+  void disableVoiceOver();
+  IOSVoiceOverMoveResponse moveVoiceOver(IOSVoiceOverMoveRequest request);
+  void activateWithVoiceOver();
 
   void debug();
 }

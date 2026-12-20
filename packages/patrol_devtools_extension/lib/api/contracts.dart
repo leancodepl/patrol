@@ -50,6 +50,17 @@ enum SetLocationAccuracyRequestLocationAccuracy {
   final String value;
 }
 
+enum IOSVoiceOverMove {
+  current('current'),
+  next('next'),
+  previous('previous'),
+  into('into'),
+  out('out');
+
+  const IOSVoiceOverMove(this.value);
+  final String value;
+}
+
 enum AndroidFoldPosture {
   closed('closed'),
   halfOpen('halfOpen'),
@@ -1298,6 +1309,36 @@ class AndroidTakeNativeScreenshotRequest with Equatable {
 
   @override
   List<Object?> get props => [tag];
+}
+
+@JsonSerializable()
+class IOSVoiceOverMoveRequest with Equatable {
+  const IOSVoiceOverMoveRequest({required this.move});
+
+  factory IOSVoiceOverMoveRequest.fromJson(Map<String, dynamic> json) =>
+      _$IOSVoiceOverMoveRequestFromJson(json);
+
+  final IOSVoiceOverMove move;
+
+  Map<String, dynamic> toJson() => _$IOSVoiceOverMoveRequestToJson(this);
+
+  @override
+  List<Object?> get props => [move];
+}
+
+@JsonSerializable()
+class IOSVoiceOverMoveResponse with Equatable {
+  const IOSVoiceOverMoveResponse({this.utterance});
+
+  factory IOSVoiceOverMoveResponse.fromJson(Map<String, dynamic> json) =>
+      _$IOSVoiceOverMoveResponseFromJson(json);
+
+  final String? utterance;
+
+  Map<String, dynamic> toJson() => _$IOSVoiceOverMoveResponseToJson(this);
+
+  @override
+  List<Object?> get props => [utterance];
 }
 
 @JsonSerializable()

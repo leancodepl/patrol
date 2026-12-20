@@ -603,6 +603,50 @@ class IOSAutomator extends NativeMobileAutomator
   }
 
   @override
+  Future<void> enableVoiceOver() async {
+    await wrapRequest('enableVoiceOver', _client.enableVoiceOver);
+  }
+
+  @override
+  Future<void> disableVoiceOver() async {
+    await wrapRequest('disableVoiceOver', _client.disableVoiceOver);
+  }
+
+  @override
+  Future<String?> moveVoiceOver(IOSVoiceOverMove move) async {
+    final response = await wrapRequest(
+      'moveVoiceOver',
+      () => _client.moveVoiceOver(IOSVoiceOverMoveRequest(move: move)),
+    );
+    return response.utterance;
+  }
+
+  @override
+  Future<void> activateWithVoiceOver() async {
+    await wrapRequest('activateWithVoiceOver', _client.activateWithVoiceOver);
+  }
+
+  @override
+  Future<List<String>> voiceOverWalk({int maxSteps = 100}) async {
+    final spoken = <String>[];
+    final first = await moveVoiceOver(IOSVoiceOverMove.current);
+    if (first != null) {
+      spoken.add(first);
+    }
+
+    for (var step = 0; step < maxSteps; step++) {
+      final utterance = await moveVoiceOver(IOSVoiceOverMove.next);
+      // VoiceOver repeats the last element at the end of the screen.
+      if (utterance == null || utterance == spoken.lastOrNull) {
+        break;
+      }
+      spoken.add(utterance);
+    }
+
+    return spoken;
+  }
+
+  @override
   Future<void> setFoldPosture(FoldPosture posture) =>
       setHingeAngle(posture.hingeAngle);
 

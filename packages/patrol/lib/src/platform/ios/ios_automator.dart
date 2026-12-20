@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta/meta.dart';
 import 'package:patrol/src/platform/contracts/contracts.dart'
-    show AppleApp, IOSGetNativeViewsResponse, KeyboardBehavior;
+    show
+        AppleApp,
+        IOSGetNativeViewsResponse,
+        IOSVoiceOverMove,
+        KeyboardBehavior;
 import 'package:patrol/src/platform/ios/ios_automator_config.dart';
 import 'package:patrol/src/platform/mobile/fold_posture.dart';
 import 'package:patrol/src/platform/mobile/mobile_automator.dart';
@@ -281,4 +285,33 @@ abstract interface class IOSAutomator implements MobileAutomator {
   /// simulator APIs. **Experimental.**
   @experimental
   Future<void> setHingeAngle(double degrees);
+
+  /// Turns VoiceOver on. Needs Xcode 27 and iOS 27. **Experimental.**
+  ///
+  /// VoiceOver keeps running after the test, so turn it off with
+  /// [disableVoiceOver], for example in `addTearDown`.
+  @experimental
+  Future<void> enableVoiceOver();
+
+  /// Turns VoiceOver off. **Experimental.**
+  @experimental
+  Future<void> disableVoiceOver();
+
+  /// Moves VoiceOver focus as [move] says and returns what VoiceOver says
+  /// about the focused element, or null if it says nothing in time.
+  /// **Experimental.**
+  @experimental
+  Future<String?> moveVoiceOver(IOSVoiceOverMove move);
+
+  /// Double taps the screen, which activates the element VoiceOver focuses.
+  /// **Experimental.**
+  @experimental
+  Future<void> activateWithVoiceOver();
+
+  /// Moves VoiceOver forward from the focused element until it stops finding
+  /// new elements, and returns what it says, in order. **Experimental.**
+  ///
+  /// Starts with the focused element. Stops after [maxSteps] moves.
+  @experimental
+  Future<List<String>> voiceOverWalk({int maxSteps = 100});
 }

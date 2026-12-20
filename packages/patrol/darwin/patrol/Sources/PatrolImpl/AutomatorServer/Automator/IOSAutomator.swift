@@ -1161,6 +1161,77 @@
       }
     }
 
+    // MARK: VoiceOver
+
+    func enableVoiceOver() throws {
+      try runAction("enabling VoiceOver") {
+        try self.voiceOver("enableVoiceOver") { service in
+          #if compiler(>=6.4)
+            if #available(iOS 27.0, *) { try (service as! XCUIVoiceOverService).enable() }
+          #endif
+        }
+      }
+    }
+
+    func disableVoiceOver() throws {
+      try runAction("disabling VoiceOver") {
+        try self.voiceOver("disableVoiceOver") { service in
+          #if compiler(>=6.4)
+            if #available(iOS 27.0, *) { try (service as! XCUIVoiceOverService).disable() }
+          #endif
+        }
+      }
+    }
+
+    func moveVoiceOver(_ move: IOSVoiceOverMove) throws -> String? {
+      try runAction("moving VoiceOver: \(move)") {
+        try self.voiceOver("moveVoiceOver") { service -> String? in
+          #if compiler(>=6.4)
+            if #available(iOS 27.0, *) {
+              let service = service as! XCUIVoiceOverService
+              do {
+                switch move {
+                case .current: return try service.currentSpeech().utterance
+                case .next: return try service.moveForward().utterance
+                case .previous: return try service.moveBackward().utterance
+                case .into: return try service.moveIn().utterance
+                case .out: return try service.moveOut().utterance
+                }
+              } catch let err as XCUIVoiceOverService.Error where err.code == .noSpeech {
+                return nil
+              }
+            }
+          #endif
+          return nil
+        }
+      }
+    }
+
+    /// Double taps the screen, which activates the element VoiceOver focuses.
+    func activateWithVoiceOver() throws {
+      try runAction("activating the element focused by VoiceOver") {
+        try self.voiceOver("activateWithVoiceOver") { _ in
+          self.springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        }
+      }
+    }
+
+    // XCUIVoiceOverService ships with Xcode 27 (Swift 6.4); older Xcode can't reference it.
+    private func voiceOver<T>(_ method: String, _ block: @MainActor (AnyObject) throws -> T) throws
+      -> T
+    {
+      #if compiler(>=6.4)
+        guard #available(iOS 27.0, *) else {
+          throw PatrolError.methodNotAvailable(method, "iOS older than 27")
+        }
+        return try MainActor.assumeIsolated {
+          try block(XCUIDevice.shared.voiceOverService)
+        }
+      #else
+        throw PatrolError.internal("\(method)() needs Xcode 27 or newer")
+      #endif
+    }
+
     private func runAction<T>(_ log: String, block: @escaping () throws -> T) rethrows -> T {
       return try DispatchQueue.main.sync {
         Logger.shared.i("\(log)...")

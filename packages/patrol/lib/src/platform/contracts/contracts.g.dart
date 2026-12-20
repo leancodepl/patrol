@@ -864,6 +864,32 @@ Map<String, dynamic> _$AndroidTakeNativeScreenshotRequestToJson(
   AndroidTakeNativeScreenshotRequest instance,
 ) => <String, dynamic>{'tag': instance.tag};
 
+IOSVoiceOverMoveRequest _$IOSVoiceOverMoveRequestFromJson(
+  Map<String, dynamic> json,
+) => IOSVoiceOverMoveRequest(
+  move: $enumDecode(_$IOSVoiceOverMoveEnumMap, json['move']),
+);
+
+Map<String, dynamic> _$IOSVoiceOverMoveRequestToJson(
+  IOSVoiceOverMoveRequest instance,
+) => <String, dynamic>{'move': _$IOSVoiceOverMoveEnumMap[instance.move]!};
+
+const _$IOSVoiceOverMoveEnumMap = {
+  IOSVoiceOverMove.current: 'current',
+  IOSVoiceOverMove.next: 'next',
+  IOSVoiceOverMove.previous: 'previous',
+  IOSVoiceOverMove.into: 'into',
+  IOSVoiceOverMove.out: 'out',
+};
+
+IOSVoiceOverMoveResponse _$IOSVoiceOverMoveResponseFromJson(
+  Map<String, dynamic> json,
+) => IOSVoiceOverMoveResponse(utterance: json['utterance'] as String?);
+
+Map<String, dynamic> _$IOSVoiceOverMoveResponseToJson(
+  IOSVoiceOverMoveResponse instance,
+) => <String, dynamic>{'utterance': instance.utterance};
+
 AndroidSetFoldPostureRequest _$AndroidSetFoldPostureRequestFromJson(
   Map<String, dynamic> json,
 ) => AndroidSetFoldPostureRequest(

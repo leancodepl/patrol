@@ -22,6 +22,7 @@ export 'src/platform/contracts/contracts.dart'
         IOSElementType,
         IOSGetNativeViewsResponse,
         IOSNativeView,
+        IOSVoiceOverMove,
         KeyboardBehavior,
         Notification,
         Point2D,

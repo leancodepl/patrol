@@ -32,6 +32,14 @@ public enum SetLocationAccuracyRequestLocationAccuracy: String, Codable {
   case fine = "fine"
 }
 
+public enum IOSVoiceOverMove: String, Codable {
+  case current = "current"
+  case next = "next"
+  case previous = "previous"
+  case into = "into"
+  case out = "out"
+}
+
 public enum AndroidFoldPosture: String, Codable {
   case closed = "closed"
   case halfOpen = "halfOpen"
@@ -498,6 +506,14 @@ public struct AndroidTakeCameraPhotoRequest: Codable {
 
 public struct AndroidTakeNativeScreenshotRequest: Codable {
   public var tag: String
+}
+
+public struct IOSVoiceOverMoveRequest: Codable {
+  public var move: IOSVoiceOverMove
+}
+
+public struct IOSVoiceOverMoveResponse: Codable {
+  public var utterance: String?
 }
 
 public struct AndroidSetFoldPostureRequest: Codable {

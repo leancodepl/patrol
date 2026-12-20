@@ -124,6 +124,25 @@ class IosAutomatorClient {
     return _sendRequest('pickMultipleImagesFromGallery', request.toJson());
   }
 
+  Future<void> enableVoiceOver() {
+    return _sendRequest('enableVoiceOver');
+  }
+
+  Future<void> disableVoiceOver() {
+    return _sendRequest('disableVoiceOver');
+  }
+
+  Future<IOSVoiceOverMoveResponse> moveVoiceOver(
+    IOSVoiceOverMoveRequest request,
+  ) async {
+    final json = await _sendRequest('moveVoiceOver', request.toJson());
+    return IOSVoiceOverMoveResponse.fromJson(json);
+  }
+
+  Future<void> activateWithVoiceOver() {
+    return _sendRequest('activateWithVoiceOver');
+  }
+
   Future<void> debug() {
     return _sendRequest('debug');
   }

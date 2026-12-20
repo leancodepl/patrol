@@ -26,6 +26,10 @@ protocol IosAutomatorServer {
     func takeCameraPhoto(request: IOSTakeCameraPhotoRequest) throws
     func pickImageFromGallery(request: IOSPickImageFromGalleryRequest) throws
     func pickMultipleImagesFromGallery(request: IOSPickMultipleImagesFromGalleryRequest) throws
+    func enableVoiceOver() throws
+    func disableVoiceOver() throws
+    func moveVoiceOver(request: IOSVoiceOverMoveRequest) throws -> IOSVoiceOverMoveResponse
+    func activateWithVoiceOver() throws
     func debug() throws
 }
 
@@ -139,6 +143,28 @@ extension IosAutomatorServer {
         return HTTPResponse(.ok)
     }
 
+    private func enableVoiceOverHandler(request: HTTPRequest) throws -> HTTPResponse {
+        try enableVoiceOver()
+        return HTTPResponse(.ok)
+    }
+
+    private func disableVoiceOverHandler(request: HTTPRequest) throws -> HTTPResponse {
+        try disableVoiceOver()
+        return HTTPResponse(.ok)
+    }
+
+    private func moveVoiceOverHandler(request: HTTPRequest) throws -> HTTPResponse {
+        let requestArg = try JSONDecoder().decode(IOSVoiceOverMoveRequest.self, from: request.body)
+        let response = try moveVoiceOver(request: requestArg)
+        let body = try JSONEncoder().encode(response)
+        return HTTPResponse(.ok, body: body)
+    }
+
+    private func activateWithVoiceOverHandler(request: HTTPRequest) throws -> HTTPResponse {
+        try activateWithVoiceOver()
+        return HTTPResponse(.ok)
+    }
+
     private func debugHandler(request: HTTPRequest) throws -> HTTPResponse {
         try debug()
         return HTTPResponse(.ok)
@@ -236,6 +262,26 @@ extension IosAutomatorServer {
             request in handleRequest(
                 request: request,
                 handler: pickMultipleImagesFromGalleryHandler)
+        }
+        server.route(.POST, "enableVoiceOver") {
+            request in handleRequest(
+                request: request,
+                handler: enableVoiceOverHandler)
+        }
+        server.route(.POST, "disableVoiceOver") {
+            request in handleRequest(
+                request: request,
+                handler: disableVoiceOverHandler)
+        }
+        server.route(.POST, "moveVoiceOver") {
+            request in handleRequest(
+                request: request,
+                handler: moveVoiceOverHandler)
+        }
+        server.route(.POST, "activateWithVoiceOver") {
+            request in handleRequest(
+                request: request,
+                handler: activateWithVoiceOverHandler)
         }
         server.route(.POST, "debug") {
             request in handleRequest(

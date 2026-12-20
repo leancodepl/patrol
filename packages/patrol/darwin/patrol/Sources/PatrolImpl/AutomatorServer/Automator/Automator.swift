@@ -259,6 +259,12 @@
     func selectFineLocation() throws
     func selectCoarseLocation() throws
 
+    // MARK: VoiceOver
+    func enableVoiceOver() throws
+    func disableVoiceOver() throws
+    func moveVoiceOver(_ move: IOSVoiceOverMove) throws -> String?
+    func activateWithVoiceOver() throws
+
     // MARK: Other
     func debug() throws
     func setMockLocation(latitude: Double, longitude: Double) throws

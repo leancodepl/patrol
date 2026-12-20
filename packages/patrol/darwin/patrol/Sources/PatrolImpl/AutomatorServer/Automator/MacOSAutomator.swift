@@ -361,6 +361,30 @@
       }
     }
 
+    func enableVoiceOver() throws {
+      try runAction("enableVoiceOver") {
+        throw PatrolError.methodNotImplemented("enableVoiceOver")
+      }
+    }
+
+    func disableVoiceOver() throws {
+      try runAction("disableVoiceOver") {
+        throw PatrolError.methodNotImplemented("disableVoiceOver")
+      }
+    }
+
+    func moveVoiceOver(_ move: IOSVoiceOverMove) throws -> String? {
+      try runAction("moveVoiceOver") {
+        throw PatrolError.methodNotImplemented("moveVoiceOver")
+      }
+    }
+
+    func activateWithVoiceOver() throws {
+      try runAction("activateWithVoiceOver") {
+        throw PatrolError.methodNotImplemented("activateWithVoiceOver")
+      }
+    }
+
     func setMockLocation(latitude: Double, longitude: Double) throws {
       try runAction("setMockLocation") {
         throw PatrolError.methodNotImplemented("setMockLocation")

@@ -33,6 +33,14 @@ class Contracts {
     fine,
   }
 
+  enum class IOSVoiceOverMove {
+    current,
+    next,
+    previous,
+    into,
+    out,
+  }
+
   enum class AndroidFoldPosture {
     closed,
     halfOpen,
@@ -759,6 +767,18 @@ class Contracts {
   data class AndroidTakeNativeScreenshotRequest (
     val tag: String
   )
+
+  data class IOSVoiceOverMoveRequest (
+    val move: IOSVoiceOverMove
+  )
+
+  data class IOSVoiceOverMoveResponse (
+    val utterance: String? = null
+  ){
+    fun hasUtterance(): Boolean {
+      return utterance != null
+    }
+  }
 
   data class AndroidSetFoldPostureRequest (
     val posture: AndroidFoldPosture

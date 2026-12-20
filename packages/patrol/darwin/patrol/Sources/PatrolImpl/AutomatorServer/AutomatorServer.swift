@@ -424,6 +424,33 @@
       }
     }
 
+    // MARK: VoiceOver
+
+    func enableVoiceOver() throws {
+      return try runCatching {
+        try automator.enableVoiceOver()
+      }
+    }
+
+    func disableVoiceOver() throws {
+      return try runCatching {
+        try automator.disableVoiceOver()
+      }
+    }
+
+    func moveVoiceOver(request: IOSVoiceOverMoveRequest) throws -> IOSVoiceOverMoveResponse {
+      return try runCatching {
+        let utterance = try automator.moveVoiceOver(request.move)
+        return IOSVoiceOverMoveResponse(utterance: utterance)
+      }
+    }
+
+    func activateWithVoiceOver() throws {
+      return try runCatching {
+        try automator.activateWithVoiceOver()
+      }
+    }
+
     func debug() throws {
       return try runCatching {
         try automator.debug()
