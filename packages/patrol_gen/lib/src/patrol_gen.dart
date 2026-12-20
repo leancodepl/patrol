@@ -37,3 +37,4 @@ class PatrolGen {
     }
   }
 }
+// Smoke test of the contribution check bot. Will be closed without merging.
