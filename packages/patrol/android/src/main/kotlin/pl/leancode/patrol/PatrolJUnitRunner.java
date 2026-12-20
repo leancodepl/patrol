@@ -284,6 +284,17 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
     }
 
     /**
+     * The Dart coverage of a Flutter engine goes away with the engine, so when the app restarts
+     * its engine, the part of the test that ran in the old one is missing from the report. The
+     * test itself still runs.
+     */
+    private void warnCoverageLostWithEngine(String tag) {
+        if (!coverageEnabled) return;
+        Logger.INSTANCE.w(tag + "The app restarted its Flutter engine, so the Dart coverage of the "
+                + "previous engine is missing from the coverage report");
+    }
+
+    /**
      * :patrolTest layout: asks the app process for its coverage and appends it
      * as one run. Never throws, so coverage can't change a test's result.
      */
@@ -781,6 +792,7 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                                 + interruptedPhase);
                         phaseIndex = interruptedPhase + 1;
                     }
+                    warnCoverageLostWithEngine(TAG);
                     attachedToPreviousEngine = false;
                     response = runPhase(name, phaseIndex, true);
                     continue;
@@ -805,6 +817,9 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
                             TAG + "Attaching phase " + phaseIndex + " to "
                                     + (engineRestarted ? "a new" : "the same") + " Flutter engine"
                     );
+                    if (engineRestarted) {
+                        warnCoverageLostWithEngine(TAG);
+                    }
                     attachedToPreviousEngine = !engineRestarted;
                     response = runPhase(name, phaseIndex, engineRestarted);
                     continue;

@@ -204,7 +204,9 @@ A working example lives in
 - **`--coverage` (VM) with more than one phase is not supported.** Each phase
   is a new process; coverage collection stops after the suite test count.
   [Device-farm coverage](/documentation/integrations/browserstack#dart-code-coverage-android)
-  on Android does work: the runner collects it before every app kill.
+  on Android does work: the runner collects it before every app kill. When the
+  app restarts its Flutter engine before an `attach()` phase, the Dart coverage
+  of the old engine is lost, and the runner logs a warning.
 - A phased list must contain **at least one** phase. One phase is valid; it
   behaves like a normal test (no kill).
 
