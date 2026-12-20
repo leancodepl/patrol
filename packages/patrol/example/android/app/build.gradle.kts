@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     namespace = "pl.leancode.patrol.example"
