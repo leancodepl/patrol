@@ -110,6 +110,10 @@ class PatrolRuntimePorts {
     _appServerPort = _parsePort(environment['PATROL_APP_SERVER_PORT']);
   }
 
+  /// The port `PatrolAppService` listens on in this Flutter engine, or null if
+  /// it has not started yet.
+  static int? boundAppServerPort;
+
   /// Port of the native Patrol automation server, or null if not injected.
   static int? testServerPort() => _testServerPort;
 

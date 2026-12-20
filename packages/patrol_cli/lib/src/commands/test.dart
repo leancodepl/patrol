@@ -372,6 +372,10 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       noTreeShakeIcons: noTreeShakeIcons,
     );
 
+    if (device.targetPlatform == TargetPlatform.android) {
+      warnIfAppServerPortPassedForAndroid(_logger);
+    }
+
     final androidOpts = AndroidAppOptions(
       flutter: flutterOpts,
       packageName: packageName,

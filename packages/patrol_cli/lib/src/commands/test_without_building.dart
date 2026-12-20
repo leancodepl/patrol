@@ -171,6 +171,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     try {
       switch (device.targetPlatform) {
         case TargetPlatform.android:
+          warnIfAppServerPortPassedForAndroid(_logger);
           await _androidTestBackend.executeWithoutBuilding(
             AndroidAppOptions(
               flutter: flutterOpts,
