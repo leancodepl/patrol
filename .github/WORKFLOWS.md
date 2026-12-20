@@ -101,6 +101,8 @@ All three use the local [check-semver][check-semver-action] composite action. It
 | [label pull request][label_pull_request] | All PRs | Automatically labels PRs based on changed files. |
 | [Add prioritized issues to project][add-to-project] | Issue labeled (P0, P1, P2) | Automatically adds prioritized issues to GitHub project board. |
 | [Potential Duplicates][potential-duplicates] | Issue opened/edited | Automatically detects and labels potential duplicate issues using similarity threshold. |
+| [contribution check][contribution-check] | Issue opened/edited/reopened, `skip-issue-check` label added/removed on an issue; every 15 minutes (PR sweep); manual run with a PR number | Deterministic check (no AI) that issues follow the issue forms and PRs follow the PR template: required fields filled in (no placeholders), exact `patrol`/`patrol_cli`/Flutter versions, a linked issue for every PR (except `chore:`/`ci:`/`docs:`/`release:` titles or the `skip-issue-check` label, honoured only when added by someone with triage access), concrete evidence that the change was run, and exactly one "AI usage" option. Keeps a single sticky checklist comment updated and adds `needs more info` (plus `waiting for response` on issues, which [close inactive issues][close-inactive-issues] then closes after 7 days); removes only the labels it added once the item is complete. Ignores items created before the `CONTRIBUTION_CHECK_SINCE` repository variable, bot authors and draft PRs. Does not use `pull_request_target`: PRs are read through the API by a scheduled sweep, and PR code is never checked out or executed. Logic and unit tests live in `.github/scripts/contribution-check{,.test}.js` (`node --test .github/scripts/contribution-check.test.js`). |
+| [test contribution check][test-contribution-check] | PR (on the contribution check script, its tests or the workflow), manual | Runs the contribution check's unit tests: `node --test .github/scripts/contribution-check.test.js`. |
 | [close inactive issues][close-inactive-issues] | Schedule (hourly), issue comment | Closes issues labeled "waiting for response" after 7 days of inactivity. |
 | [lock closed issues][lock-closed-issues] | Schedule (hourly) | Locks closed issues after 7 days of inactivity. |
 
@@ -113,6 +115,7 @@ All three use the local [check-semver][check-semver-action] composite action. It
 - **Weekly (Tuesday 04:00 UTC)**: [test flutter main channel][test-flutter-main]
 - **Daily at 10:00 UTC**: [test flutter beta channel][test-flutter-beta]
 - **Monthly (1st day)**: [test ios simulator webview][test-ios-simulator-webview]
+- **Every 15 minutes**: [contribution check][contribution-check] (PR sweep)
 - **Hourly**: [close inactive issues][close-inactive-issues], [lock closed issues][lock-closed-issues]
 
 ## Notes
@@ -198,7 +201,9 @@ A test is selected if it matches ALL conditions in the boolean expression (AND o
 [label_pull_request]: workflows/label_pull_request.yaml
 [add-to-project]: workflows/add-to-project.yaml
 [potential-duplicates]: workflows/potential-duplicates.yaml
+[contribution-check]: workflows/contribution-check.yaml
 [close-inactive-issues]: workflows/close-inactive-issues.yaml
 [lock-closed-issues]: workflows/lock-closed-issues.yaml
 [check-skills]: workflows/check-skills.yaml
+[test-contribution-check]: workflows/test-contribution-check.yaml
 [pana-score-action]: https://github.com/leancodepl/mobile-tools/tree/master/.github/actions/pana-score
