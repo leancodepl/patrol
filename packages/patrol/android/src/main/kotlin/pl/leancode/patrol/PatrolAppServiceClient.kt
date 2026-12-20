@@ -94,6 +94,12 @@ class PatrolAppServiceClient(private val address: String) {
         )
     }
 
+    @Throws(PatrolAppServiceClientException::class)
+    fun collectCoverage(): Contracts.CollectCoverageResponse {
+        Logger.i("PatrolAppServiceClient.collectCoverage()")
+        return client.collectCoverage()
+    }
+
     fun close() {
         if (lazyClient.isInitialized()) {
             client.close()

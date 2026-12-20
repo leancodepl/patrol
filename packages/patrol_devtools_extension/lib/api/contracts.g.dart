@@ -89,6 +89,22 @@ Map<String, dynamic> _$MarkPatrolAppServiceReadyRequestToJson(
   MarkPatrolAppServiceReadyRequest instance,
 ) => <String, dynamic>{'port': instance.port};
 
+CollectCoverageResponse _$CollectCoverageResponseFromJson(
+  Map<String, dynamic> json,
+) => CollectCoverageResponse(
+  processId: json['processId'] as String,
+  dartLcov: json['dartLcov'] as String?,
+  jacocoExecutionData: json['jacocoExecutionData'] as String?,
+);
+
+Map<String, dynamic> _$CollectCoverageResponseToJson(
+  CollectCoverageResponse instance,
+) => <String, dynamic>{
+  'processId': instance.processId,
+  'dartLcov': instance.dartLcov,
+  'jacocoExecutionData': instance.jacocoExecutionData,
+};
+
 ConfigureRequest _$ConfigureRequestFromJson(Map<String, dynamic> json) =>
     ConfigureRequest(
       findTimeoutMillis: (json['findTimeoutMillis'] as num).toInt(),

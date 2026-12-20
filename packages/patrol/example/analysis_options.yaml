@@ -5,3 +5,6 @@ analyzer:
     - custom_lint
   exclude:
     - build/**
+    - android/**
+    - ios/**
+    - macos/**

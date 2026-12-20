@@ -13,6 +13,7 @@ import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/coverage/bind_unused_port.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/stop_flutter_run.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/web/chrome_pages.dart';
@@ -30,11 +31,13 @@ const _kRestartOutcomeWindow = Duration(seconds: 5);
 /// Strips the `[  +12 ms]` prefix `flutter run --verbose` adds to each line.
 final _flutterLogPrefix = RegExp(r'^\[[\s\d+ms]*\]\s?');
 
-const _developKeyCommands =
-    'Patrol develop key commands:\n'
-    'r Hot restart\n'
-    'h Print this help message\n'
-    'q Quit (terminate the process and application on the device)';
+String _developKeyCommands({required bool canSwitchTests}) => [
+  'Patrol develop key commands:',
+  'r Hot restart',
+  if (canSwitchTests) 't Switch test file',
+  'h Print this help message',
+  'q Quit (terminate the process and application on the device)',
+].join('\n');
 
 class WebTestBackend {
   WebTestBackend({
@@ -79,6 +82,58 @@ class WebTestBackend {
   bool _restartInFlight = false;
 
   DateTime? _restartRequestedAt;
+
+  /// How the restart in flight is reported, and what `flutter run` printed to
+  /// stderr since it was requested: the compiler's diagnostics.
+  void Function()? _onRestartCompleted;
+  void Function(String compilerOutput)? _onRestartFailed;
+  StringBuffer? _restartErrors;
+
+  void _settleRestart({required bool completed}) {
+    final onCompleted = _onRestartCompleted;
+    final onFailed = _onRestartFailed;
+    final errors = _restartErrors?.toString().trim() ?? '';
+    _onRestartCompleted = null;
+    _onRestartFailed = null;
+    _restartErrors = null;
+    if (completed) {
+      onCompleted?.call();
+    } else {
+      onFailed?.call(errors);
+    }
+  }
+
+  /// Hot restarts the resident `flutter run` into [target], as `r` does.
+  /// [onCompleted] fires once it restarted; [onFailed] instead, with the
+  /// compiler output, when it was rejected, refused or `flutter run` exited.
+  Future<void> hotRestart(
+    String target, {
+    void Function()? onCompleted,
+    void Function(String compilerOutput)? onFailed,
+  }) async {
+    if (_flutterProcess == null || _flutterExitCode != null) {
+      onFailed?.call('flutter run is not running.');
+      return;
+    }
+    // The restart in flight keeps its own callbacks.
+    if (_restartInProgress) {
+      onFailed?.call(
+        'A hot restart is already in progress. Wait for it, then try again.',
+      );
+      return;
+    }
+    _onRestartCompleted = onCompleted;
+    _onRestartFailed = onFailed;
+    _restartErrors = StringBuffer();
+    await _requestHotRestart(target);
+  }
+
+  bool get _restartInProgress {
+    final requestedAt = _restartRequestedAt;
+    return _restartInFlight &&
+        requestedAt != null &&
+        DateTime.now().difference(requestedAt) < _kRestartOutcomeWindow;
+  }
 
   @visibleForTesting
   final restartTeardown = RestartTeardownWindow();
@@ -256,17 +311,29 @@ class WebTestBackend {
       _quitting = true;
     });
 
+    _throwIfInterrupted();
+    final testFileChooser = TestFileChooser(_logger);
+    _disposeScope.addDispose(testFileChooser.dismiss);
     final stdinSubscription = stdin.listen((event) async {
       if (event.isEmpty) {
+        return;
+      }
+      if (testFileChooser.isChoosing) {
+        await testFileChooser.onKeys(event);
         return;
       }
       final char = String.fromCharCode(event.first);
       _logger.detail('Flutter stdin: $char');
 
-      if (char == 'r' || char == 'R') {
+      final testSwitcher = flutterTool.testSwitcher;
+      if ((char == 't' || char == 'T') && testSwitcher != null) {
+        testFileChooser.offer(testSwitcher);
+      } else if (char == 'r' || char == 'R') {
         await _requestHotRestart(options.flutter.target);
       } else if (char == 'h' || char == 'H') {
-        _logger.success(_developKeyCommands);
+        _logger.success(
+          _developKeyCommands(canSwitchTests: testSwitcher != null),
+        );
       } else if (char == 'q' || char == 'Q') {
         _quitting = true;
         final modes = previousStdinModes;
@@ -287,10 +354,9 @@ class WebTestBackend {
         develop: true,
         browserDebugPort: debuggerPort,
       );
-      _flutterProcess = flutterProcess;
       await _killTreeOnDispose(flutterProcess);
 
-      await _watchFlutterRun(flutterProcess, exited);
+      await watchFlutterRun(flutterProcess, exited);
 
       try {
         await _waitForWebDebugger(
@@ -323,7 +389,7 @@ class WebTestBackend {
         return;
       }
 
-      _markAttached();
+      markAttached();
 
       if (openDevtools) {
         await _serveDevtools(options);
@@ -398,7 +464,8 @@ class WebTestBackend {
   }
 
   /// Opens the session to hot restarts and replays one queued while it booted.
-  void _markAttached() {
+  @visibleForTesting
+  void markAttached() {
     if (_hotRestartActive) {
       return;
     }
@@ -406,7 +473,10 @@ class WebTestBackend {
     if (!_hotRestartReady.isCompleted) {
       _hotRestartReady.complete();
     }
-    _logger.success('Hot Restart: attached to the app\n$_developKeyCommands');
+    _logger.success(
+      'Hot Restart: attached to the app\n'
+      '${_developKeyCommands(canSwitchTests: _flutterTool?.testSwitcher != null)}',
+    );
 
     final pending = _pendingHotRestartTarget;
     if (pending != null) {
@@ -430,9 +500,7 @@ class WebTestBackend {
       return;
     }
     if (_restartInFlight) {
-      final requestedAt = _restartRequestedAt;
-      if (requestedAt != null &&
-          DateTime.now().difference(requestedAt) < _kRestartOutcomeWindow) {
+      if (_restartInProgress) {
         _logger.warn('Hot Restart: a restart is already in progress');
         return;
       }
@@ -461,7 +529,9 @@ class WebTestBackend {
   }
 
   /// Attaches the only listeners to the resident `flutter run`'s output.
-  Future<void> _watchFlutterRun(Process process, Completer<void> exited) async {
+  @visibleForTesting
+  Future<void> watchFlutterRun(Process process, Completer<void> exited) async {
+    _flutterProcess = process;
     final debugServiceReady = Completer<void>();
     _debugServiceReady = debugServiceReady;
     unawaited(debugServiceReady.future.then((_) {}, onError: (Object _) {}));
@@ -475,14 +545,24 @@ class WebTestBackend {
     process.stderr
         .transform(const SystemEncoding().decoder)
         .transform(const LineSplitter())
-        .listen((line) => _logger.detail('Flutter stderr: $line'))
+        .listen((line) {
+          _restartErrors?.writeln(line);
+          _logger.detail('Flutter stderr: $line');
+        })
         .disposedBy(_disposeScope);
 
     process.exitCode.then((exitCode) {
       _flutterExitCode = exitCode;
       _hotRestartActive = false;
       _restartInFlight = false;
+      _pendingHotRestartTarget = null;
       restartTeardown.close();
+      if (_onRestartCompleted != null || _onRestartFailed != null) {
+        (_restartErrors ??= StringBuffer()).writeln(
+          'flutter run exited with code $exitCode.',
+        );
+        _settleRestart(completed: false);
+      }
       if (!debugServiceReady.isCompleted) {
         debugServiceReady.completeError(
           'Flutter process exited unexpectedly with code $exitCode',
@@ -540,6 +620,7 @@ class WebTestBackend {
     if (line.startsWith('Restarted application in')) {
       _restartInFlight = false;
       restartTeardown.restartCompleted();
+      _settleRestart(completed: true);
       _logger.success(line);
       return;
     }
@@ -548,6 +629,7 @@ class WebTestBackend {
         line.contains('Failed to recompile application.')) {
       _restartInFlight = false;
       restartTeardown.close();
+      _settleRestart(completed: false);
       _logger.err('Hot restart failed. Fix the errors above and press "r".');
       return;
     }
@@ -886,7 +968,7 @@ class WebTestBackend {
               hideTestLifecycle: isShardedRun,
               onLogEntry: onLogEntry,
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final stderrSubscription =
@@ -981,7 +1063,7 @@ class WebTestBackend {
         clearTestSteps: clearTestSteps,
         onLogEntry: onLogEntry,
       )
-      ..listen()
+      ..listenThrough(_logger)
       ..startTimer();
 
     playwrightProcess.stderr

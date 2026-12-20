@@ -136,6 +136,14 @@ void main() {
       verifyNever(startFlutter);
     });
 
+    test('reports an interrupt while it picks the debugger port', () async {
+      final session = develop();
+      await parentDisposeScope.dispose();
+
+      await expectLater(session, throwsA(isA<ToolInterrupted>()));
+      verifyNever(startFlutter);
+    });
+
     test('kills Flutter when interrupted while it starts', () async {
       final flutterStarted = Completer<Process>();
       when(startFlutter).thenAnswer((_) => flutterStarted.future);

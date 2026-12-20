@@ -7,6 +7,22 @@
 - On Android, `PatrolAppService` now listens on a free port and reports it to the native runner, so
   `--app-server-port` no longer has an effect there. (#3393)
 
+## 5.0.0-dev.3
+
+- Device-farm coverage works with the `:patrolTest` layout, `phases()` included. The Dart coverage
+  is now gzipped, about 5x smaller, which fixes coverage of long test runs on device farms. The
+  dart-defines are renamed to `PATROL_FARM_COVERAGE*`; the `PATROL_BS_COVERAGE*` names still work.
+  Requires `patrol_cli` 5.0.0-dev.3. (#3476)
+- List Linux and Windows as supported platforms on pub.dev, next to Android, iOS, macOS and
+  web. (#3500)
+- Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
+  when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
+  skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
+  `setUpAll` that throws is reported as failed. (#3460)
+- Agent skills: `patrol-write-test` now covers what a new session resets and never edits the
+  generated `test_bundle.dart`; `patrol-migrate-from-maestro` covers WebView text entry,
+  never-settling screens and host helpers. (#3472, #3486, #3502, #3508)
+
 ## 5.0.0-dev.2
 
 - Add Linux desktop support: Dart-side (Flutter) tests run on Linux, and native actions throw

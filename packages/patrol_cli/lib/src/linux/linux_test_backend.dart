@@ -15,6 +15,7 @@ import 'package:patrol_cli/src/coverage/bind_unused_port.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_version_at_least.dart';
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/stop_flutter_run.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/devices.dart';
@@ -174,7 +175,7 @@ class LinuxTestBackend {
           clearTestSteps: clearTestSteps,
           onLogEntry: onLogEntry,
         )
-        ..listen()
+        ..listenThrough(_logger)
         ..startTimer();
 
       StdinModes? previousStdinModes;
@@ -294,7 +295,7 @@ class LinuxTestBackend {
                 onLogEntry?.call(entry);
               },
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       // Gives the log reader the failure of a test that the app could not

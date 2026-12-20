@@ -185,6 +185,7 @@ class PatrolStatus {
     this.cliPinWarning,
     this.logFile,
     this.terminalWarning,
+    this.previousProgram = false,
   });
 
   final bool isDevelopRunning;
@@ -231,7 +232,14 @@ class PatrolStatus {
   /// Why the Terminal window following [logFile] did not open.
   final String? terminalWarning;
 
-  String get summary => testState.summary;
+  /// Whether [testState] belongs to the program a failed hot restart did not
+  /// replace.
+  final bool previousProgram;
+
+  String get summary => previousProgram
+      ? 'The last hot restart did not take effect; this is the previous '
+            'program: ${testState.summary}'
+      : testState.summary;
 
   Map<String, Object> toMap() => {
     'isDevelopRunning': isDevelopRunning,
@@ -454,6 +462,29 @@ final class PatrolSession {
         'Quit that session before running in ${requested.root}.';
   }
 
+  /// Why a reset cannot start [testFile]. It is asked while the session still
+  /// runs, because the reset quits that session before the cold start.
+  Future<String?> _resetRefusal({
+    required String testFile,
+    required String? requestedRoot,
+  }) async {
+    final ResolvedProject requested;
+    try {
+      requested = await _resolveProjectRoot(
+        testFile: testFile,
+        requestedRoot: requestedRoot,
+        remember: false,
+      );
+    } on ProjectResolutionException catch (err) {
+      return '$err';
+    }
+    if (cliOrigin.source == CliSource.project &&
+        !_servesFromProject(requested.root)) {
+      return _foreignProjectRefusal(requested.root);
+    }
+    return _incompatibilityRefusalIn(requested.root);
+  }
+
   /// Whether two paths lead to the same directory, symlinks included: on macOS
   /// a temporary directory is reached as both `/var/…` and `/private/var/…`.
   bool _sameDirectory(String a, String b) {
@@ -594,8 +625,9 @@ final class PatrolSession {
 
   /// The resolved project's `patrol` incompatibility, read on every call so an
   /// upgrade while the server runs counts.
-  String? get _versionWarning {
-    final root = _projectRoot;
+  String? get _versionWarning => _versionWarningIn(_projectRoot);
+
+  String? _versionWarningIn(String? root) {
     if (root == null) {
       return null;
     }
@@ -608,11 +640,14 @@ final class PatrolSession {
 
   /// Why a run refuses the resolved project's `patrol`, unless the develop args
   /// ask to run anyway.
-  String? get _incompatibilityRefusal {
+  String? get _incompatibilityRefusal =>
+      _incompatibilityRefusalIn(_projectRoot);
+
+  String? _incompatibilityRefusalIn(String? root) {
     if (developArgs.contains('--no-check-compatibility')) {
       return null;
     }
-    return switch (_versionWarning) {
+    return switch (_versionWarningIn(root)) {
       final incompatible? =>
         '$incompatible\n'
             'To run anyway, start the server with '
@@ -718,21 +753,28 @@ final class PatrolSession {
     String? device,
     String? projectRoot,
     Duration? timeout,
+    bool reset = false,
+    Map<String, String> dartDefines = const {},
   }) async {
     if (_starting) {
       return 'A run of "$_startingTestFile" is still starting. Wait for it, '
+          'or quit first.';
+    }
+    if (_switchingTo case final switchingTo?) {
+      return 'The session is switching to "$switchingTo". Wait for that run, '
           'or quit first.';
     }
     if (_suiteLive) {
       return 'A suite is running and holds the device and its ports. Wait for '
           'it with status, or quit to stop it, before running a single test.';
     }
-    if (_isRunning) {
+    if (_isRunning && !reset) {
       return _restart(
         testFile,
         device: device,
         projectRoot: projectRoot,
         timeout: timeout,
+        dartDefines: dartDefines,
       );
     }
 
@@ -741,6 +783,14 @@ final class PatrolSession {
     _cancelRequested = false;
     final startDone = _startDone = Completer<void>();
     try {
+      if (_isRunning) {
+        if (await _resetRefusal(testFile: testFile, requestedRoot: projectRoot)
+            case final refusal?) {
+          return refusal;
+        }
+        // The cold start below waits for this session's teardown.
+        sendCommand(SessionCommand.quit);
+      }
       if (await _anchor(testFile: testFile, requestedRoot: projectRoot)
           case final blocked?) {
         return blocked;
@@ -752,7 +802,11 @@ final class PatrolSession {
         return _cancelled;
       }
       _deviceSelectionNote = null;
-      return await _startCold(testFile, device: device);
+      return await _startCold(
+        testFile,
+        device: device,
+        dartDefines: dartDefines,
+      );
     } finally {
       _starting = false;
       _startingTestFile = null;
@@ -760,13 +814,15 @@ final class PatrolSession {
     }
   }
 
-  /// Hot-restarts the running session with [testFile], which has to be the one
-  /// it is running: the device cannot change on a hot restart either.
+  /// Hot-restarts the running session with [testFile], which may be another
+  /// test file of the same project: the native app does not depend on it. The
+  /// device cannot change on a hot restart.
   Future<String?> _restart(
     String testFile, {
     required String? device,
     required String? projectRoot,
     required Duration? timeout,
+    required Map<String, String> dartDefines,
   }) async {
     if (await _anchor(testFile: testFile, requestedRoot: projectRoot)
         case final blocked?) {
@@ -778,15 +834,11 @@ final class PatrolSession {
         device: device,
         projectRoot: projectRoot,
         timeout: timeout,
+        dartDefines: dartDefines,
       );
     }
 
     _deviceSelectionNote = null;
-    if (_currentTestFile != testFile) {
-      return 'Patrol session is already running "$_currentTestFile". '
-          'Cannot start different test "$testFile". '
-          'Use quit first or run the same test file.';
-    }
     if (device != null) {
       _deviceSelectionNote =
           'Device "$device" ignored: hot-restarting the running session on '
@@ -796,15 +848,175 @@ final class PatrolSession {
     if (await _waitForHotRestartReady(within: timeout) case final blocked?) {
       return blocked;
     }
-    sendCommand(SessionCommand.hotRestart);
-    return null;
+    final changesDefines =
+        _developService?.changesDartDefines(dartDefines) ?? false;
+    _switchingTo = testFile;
+    try {
+      if (_currentTestFile == testFile && !changesDefines) {
+        return await _restartCurrent(testFile, timeout: timeout);
+      }
+      return await _switchTo(
+        testFile,
+        projectRoot: projectRoot,
+        timeout: timeout,
+        dartDefines: dartDefines,
+      );
+    } finally {
+      _switchingTo = null;
+    }
+  }
+
+  /// The test file a hot restart is switching the running session to.
+  String? _switchingTo;
+
+  /// Why the last hot restart did not take effect, until one does. The test
+  /// state then still belongs to the previous program.
+  String? _restartProblem;
+
+  /// Hot-restarts the running session into the test it runs. A program that
+  /// does not compile fails the run at once with the compiler output.
+  Future<String?> _restartCurrent(
+    String testFile, {
+    required Duration? timeout,
+  }) async {
+    final live = _liveSession;
+    final service = _developService;
+    if (live == null || service == null) {
+      return 'No active patrol session';
+    }
+    final failure = await service.restartCurrent(
+      timeout: timeout ?? const Duration(minutes: 2),
+    );
+    if (!identical(_liveSession, live) || !_isRunning) {
+      return 'The session ended while restarting "$testFile".';
+    }
+    if (failure == null) {
+      _beginRun();
+      return null;
+    }
+    String rejected(String message) =>
+        'Hot restart of "$testFile" failed; the session still runs the '
+        'previous program. Fix the file and call run again.\n$message';
+    switch (failure.kind) {
+      case RestartFailureKind.rejected:
+        return _restartProblem = rejected(failure.message);
+      case RestartFailureKind.timedOut:
+        _onSettled(
+          live,
+          failure.settled,
+          onRestarted: _beginRun,
+          onFailed: rejected,
+        );
+        return _restartProblem = _stillRunning(failure.message);
+      case RestartFailureKind.busy || RestartFailureKind.refused:
+        return failure.message;
+    }
+  }
+
+  static String _stillRunning(String message) =>
+      '$message Until then the session reports on the previous program: '
+      'check status, or quit and run again.';
+
+  /// Finishes the bookkeeping of a restart that outlived its wait, once
+  /// `flutter attach` ends it, unless the session it belongs to is gone.
+  void _onSettled(
+    Object live,
+    Future<RestartFailure?>? settled, {
+    required void Function() onRestarted,
+    required String Function(String message) onFailed,
+  }) {
+    unawaited(
+      settled?.then((late) {
+        if (!identical(_liveSession, live) || !_isRunning) {
+          return;
+        }
+        if (late == null) {
+          onRestarted();
+        } else {
+          _restartProblem = onFailed(late.message);
+        }
+      }),
+    );
+  }
+
+  /// Hot-restarts the running session into another test file of its project,
+  /// or with other dart-defines. The session keeps the test it ran when the
+  /// restart fails.
+  Future<String?> _switchTo(
+    String testFile, {
+    required String? projectRoot,
+    required Duration? timeout,
+    required Map<String, String> dartDefines,
+  }) async {
+    final live = _liveSession;
+    final service = _developService;
+    if (live == null || service == null) {
+      return 'No active patrol session';
+    }
+
+    final ResolvedProject resolved;
+    try {
+      resolved = await _resolveProjectRoot(
+        testFile: testFile,
+        requestedRoot: projectRoot,
+        remember: false,
+      );
+    } on ProjectResolutionException catch (err) {
+      return '$err';
+    }
+    final previous = _currentTestFile;
+    if (!_sameDirectory(resolved.root, flutterProjectPath)) {
+      return '"$testFile" belongs to ${resolved.root}, but this session runs '
+          '"$previous" in $flutterProjectPath. Quit that session before '
+          'running it.';
+    }
+
+    final failure = await service.restartInto(
+      resolved.testFile ?? testFile,
+      dartDefines: dartDefines,
+      timeout: timeout ?? const Duration(minutes: 2),
+    );
+    if (!identical(_liveSession, live) || !_isRunning) {
+      return 'The session ended while switching to "$testFile".';
+    }
+    void switched() {
+      _currentTestFile = testFile;
+      _projectRelativeTestFile = resolved.testFile;
+      _beginRun();
+    }
+
+    String rejected(String message) =>
+        'Hot restart into "$testFile" failed; the session still runs '
+        '"$previous".\n$message';
+    if (failure == null) {
+      switched();
+      return null;
+    }
+    switch (failure.kind) {
+      case RestartFailureKind.rejected:
+        return _restartProblem = rejected(failure.message);
+      case RestartFailureKind.timedOut:
+        _onSettled(
+          live,
+          failure.settled,
+          onRestarted: switched,
+          onFailed: rejected,
+        );
+        return _restartProblem = _stillRunning(failure.message);
+      case RestartFailureKind.busy || RestartFailureKind.refused:
+        return failure.message;
+    }
   }
 
   /// Builds, installs and hands the session to `patrol develop`.
   ///
   /// Checks for a cancellation at every step that can be reached after a caller
   /// asked to stop.
-  Future<String?> _startCold(String testFile, {required String? device}) async {
+  Future<String?> _startCold(
+    String testFile, {
+    required String? device,
+    required Map<String, String> dartDefines,
+  }) async {
     await awaitTeardown();
     if (_cancelRequested) {
       return _cancelled;
@@ -828,6 +1040,10 @@ final class PatrolSession {
     // that `patrol develop` accepts.
     final flagParts = [
       ...developArgs,
+      for (final define in dartDefines.entries) ...[
+        '--dart-define',
+        '${define.key}=${define.value}',
+      ],
       // The check runs `flutter doctor --verbose` before the build, and Android
       // runs with it end without PATROL_LOG entries.
       if (!_callerChecksCompatibility) '--no-check-compatibility',
@@ -951,6 +1167,7 @@ final class PatrolSession {
     _testState = TestState.running;
     _quitRequested = false;
     _finishWarning = null;
+    _restartProblem = null;
     _outputs.clear();
     _clearFailure();
     _lastHeardAt = _now();
@@ -1373,20 +1590,27 @@ final class PatrolSession {
         }
         return 'Quit command sent to patrol session';
       case SessionCommand.hotRestart:
-        _outputs.clear();
-        _clearFailure();
-        _lastHeardAt = _now();
-        _lastTestEntry = null;
-        _lastTestEntryAt = null;
-        _testState = TestState.running;
-        _finishWarning = null;
-        // Complete the old completer so any previous waiters are unblocked, then
-        // immediately create a fresh one. This avoids a race where callbacks
-        // could fire between null-ing and lazy re-creation in _waitForFinish.
-        _completeFinish();
-        _finishCompleter = Completer<void>();
+        _beginRun();
         return 'Hot restart sent to patrol session';
     }
+  }
+
+  /// Forgets the previous run's outcome, for a hot restart that started a new
+  /// one.
+  void _beginRun() {
+    _outputs.clear();
+    _clearFailure();
+    _lastHeardAt = _now();
+    _lastTestEntry = null;
+    _lastTestEntryAt = null;
+    _testState = TestState.running;
+    _finishWarning = null;
+    _restartProblem = null;
+    // Complete the old completer so any previous waiters are unblocked, then
+    // immediately create a fresh one. This avoids a race where callbacks
+    // could fire between null-ing and lazy re-creation in _waitForFinish.
+    _completeFinish();
+    _finishCompleter = Completer<void>();
   }
 
   /// How long the running session has heard nothing since its app came up,
@@ -1437,7 +1661,11 @@ final class PatrolSession {
       testState: _testState,
       output: _formatLogs(_outputs),
       currentTestFile: _currentTestFile,
-      warning: overrideWarning ?? _finishWarning ?? _projectProblem,
+      warning:
+          overrideWarning ??
+          _restartProblem ??
+          _finishWarning ??
+          _projectProblem,
       deviceSelectionNote: _deviceSelectionNote,
       deviceName: dev?.name,
       deviceId: dev?.id,
@@ -1450,6 +1678,7 @@ final class PatrolSession {
       cliPinWarning: _cliPinWarning,
       logFile: _logPath,
       terminalWarning: _terminalWarning,
+      previousProgram: _restartProblem != null,
     );
   }
 
@@ -1513,12 +1742,16 @@ final class PatrolSession {
     Duration? timeout,
     String? device,
     String? projectRoot,
+    bool reset = false,
+    Map<String, String> dartDefines = const {},
   }) async {
     final refusal = await _start(
       testFile,
       device: device,
       projectRoot: projectRoot,
       timeout: timeout,
+      reset: reset,
+      dartDefines: dartDefines,
     );
     if (refusal != null) {
       return (status: getStatus(overrideWarning: refusal), started: false);
@@ -1740,6 +1973,7 @@ final class PatrolSession {
     _testState = TestState.idle;
     _currentTestFile = null;
     _finishWarning = null;
+    _restartProblem = null;
     _outputs.clear();
     _clearFailure();
     _lastTestEntry = null;
