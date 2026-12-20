@@ -32,6 +32,7 @@ export 'src/platform/macos/macos_automator.dart';
 export 'src/platform/macos/macos_automator_config.dart';
 export 'src/platform/mobile/fold_posture.dart';
 export 'src/platform/mobile/mobile_automator_config.dart';
+export 'src/platform/mobile/patrol_runtime_ports.dart';
 export 'src/platform/patrol_app_service.dart';
 export 'src/platform/platform_automator.dart';
 export 'src/platform/selector.dart';
