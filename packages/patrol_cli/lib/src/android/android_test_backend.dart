@@ -633,6 +633,7 @@ allprojects { project ->
         task.fail('Failed to execute tests of $subject ($cause)');
         throw Exception(cause);
       } else {
+        executedTestsCheck?.logNotRun(_logger);
         final cause = 'Gradle test execution failed with code $exitCode';
         task.fail('Failed to execute tests of $subject ($cause)');
         throw Exception(cause);
@@ -992,6 +993,7 @@ allprojects { project ->
         executedTestsCheck?.verifyTask(task, subject);
         task.complete('Completed executing $subject');
       } else {
+        executedTestsCheck?.logNotRun(_logger);
         const cause = 'am instrument reported failing tests';
         task.fail('Failed to execute tests of $subject ($cause)');
         throw Exception(cause);

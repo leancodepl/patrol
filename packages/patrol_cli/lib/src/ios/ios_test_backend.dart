@@ -576,6 +576,7 @@ class IOSTestBackend {
         task.fail('Failed to execute tests of $subject ($cause)');
         throwToolInterrupted(cause);
       } else {
+        executedTestsCheck?.logNotRun(_logger);
         final cause = 'xcodebuild exited with code $exitCode';
         task.fail('Failed to execute tests of $subject ($cause)');
         throwToolExit(cause);
