@@ -512,6 +512,14 @@ public struct IOSTakeNativeScreenshotRequest: Codable {
   public var tag: String
 }
 
+public struct IOSSetHingeAngleRequest: Codable {
+  public var degrees: Double
+}
+
+public struct IOSSetHingeAngleResponse: Codable {
+  public var previousDegrees: Double
+}
+
 public struct IOSTakeCameraPhotoRequest: Codable {
   public var shutterButtonSelector: IOSSelector?
   public var doneButtonSelector: IOSSelector?

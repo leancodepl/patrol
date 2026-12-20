@@ -954,6 +954,47 @@
       }
     }
 
+    // MARK: Foldables
+
+    func setHingeAngle(degrees: Double) throws -> Double {
+      try runAction("setting hinge angle to \(degrees)°") {
+        let hinge = try self.hinge()
+        let previousDegrees = Self.degrees(fromRadians: hinge.value(forKey: "angle"))
+
+        #if !targetEnvironment(simulator)
+          if previousDegrees < Self.closedHingeDegrees && degrees >= Self.closedHingeDegrees {
+            throw PatrolError.internal(
+              "setHingeAngle() can't open a closed physical device. Open it by hand, then fold it from the test"
+            )
+          }
+        #endif
+
+        hinge.setValue(degrees * .pi / 180, forKey: "angle")
+        return previousDegrees
+      }
+    }
+
+    /// Below this angle the hinge counts as closed and the app shows on the cover display.
+    static let closedHingeDegrees = 1.0
+
+    // XCUIHinge arrived in Xcode 27.3, so KVC keeps Patrol building with older Xcode versions.
+    private func hinge() throws -> NSObject {
+      guard device.responds(to: NSSelectorFromString("hinge")) else {
+        throw PatrolError.internal("setHingeAngle() needs Xcode 27.3 or newer")
+      }
+      guard let hinge = device.value(forKey: "hinge") as? NSObject else {
+        throw PatrolError.internal(
+          "setHingeAngle() works only on foldable devices, such as the iPhone Duo"
+        )
+      }
+      return hinge
+    }
+
+    private static func degrees(fromRadians value: Any?) -> Double {
+      let radians = (value as? NSNumber)?.doubleValue ?? 0
+      return radians * 180 / .pi
+    }
+
     // MARK: Private stuff
     private func clearAndEnterText(data: String, element: XCUIElement, dx: CGFloat, dy: CGFloat) {
       let currentValue = element.value as? String

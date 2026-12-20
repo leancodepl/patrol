@@ -124,6 +124,13 @@ class IosAutomatorClient {
     return _sendRequest('pickMultipleImagesFromGallery', request.toJson());
   }
 
+  Future<IOSSetHingeAngleResponse> setHingeAngle(
+    IOSSetHingeAngleRequest request,
+  ) async {
+    final json = await _sendRequest('setHingeAngle', request.toJson());
+    return IOSSetHingeAngleResponse.fromJson(json);
+  }
+
   Future<void> debug() {
     return _sendRequest('debug');
   }

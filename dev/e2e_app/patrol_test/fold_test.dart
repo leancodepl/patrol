@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'common.dart';
 
-// Needs a foldable device, such as the iPhone Duo simulator or a Pixel Fold.
+// Needs a foldable device, such as the iPhone Duo or a Pixel Fold. On iOS, needs Xcode 27.3+.
 void main() {
   patrol('app moves between the displays when the device folds', ($) async {
     await createApp($);

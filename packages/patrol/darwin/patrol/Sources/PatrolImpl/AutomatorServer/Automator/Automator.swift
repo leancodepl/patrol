@@ -264,6 +264,9 @@
     func setMockLocation(latitude: Double, longitude: Double) throws
     func stopMockLocation() throws
 
+    // MARK: Foldables
+    func setHingeAngle(degrees: Double) throws -> Double
+
     func getOsVersion() -> String
     func isVirtualDevice() -> Bool
   }

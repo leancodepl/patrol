@@ -905,6 +905,24 @@ Map<String, dynamic> _$IOSTakeNativeScreenshotRequestToJson(
   IOSTakeNativeScreenshotRequest instance,
 ) => <String, dynamic>{'tag': instance.tag};
 
+IOSSetHingeAngleRequest _$IOSSetHingeAngleRequestFromJson(
+  Map<String, dynamic> json,
+) => IOSSetHingeAngleRequest(degrees: (json['degrees'] as num).toDouble());
+
+Map<String, dynamic> _$IOSSetHingeAngleRequestToJson(
+  IOSSetHingeAngleRequest instance,
+) => <String, dynamic>{'degrees': instance.degrees};
+
+IOSSetHingeAngleResponse _$IOSSetHingeAngleResponseFromJson(
+  Map<String, dynamic> json,
+) => IOSSetHingeAngleResponse(
+  previousDegrees: (json['previousDegrees'] as num).toDouble(),
+);
+
+Map<String, dynamic> _$IOSSetHingeAngleResponseToJson(
+  IOSSetHingeAngleResponse instance,
+) => <String, dynamic>{'previousDegrees': instance.previousDegrees};
+
 IOSTakeCameraPhotoRequest _$IOSTakeCameraPhotoRequestFromJson(
   Map<String, dynamic> json,
 ) => IOSTakeCameraPhotoRequest(

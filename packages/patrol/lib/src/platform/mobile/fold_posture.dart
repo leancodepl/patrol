@@ -14,6 +14,6 @@ enum FoldPosture {
 
   const FoldPosture(this.hingeAngle);
 
-  /// Hinge angle on an iOS simulator, in degrees.
+  /// Hinge angle on iOS, in degrees.
   final double hingeAngle;
 }
