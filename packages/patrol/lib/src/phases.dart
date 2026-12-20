@@ -55,9 +55,11 @@ final class PatrolAppLaunch {
   const PatrolAppLaunch.attach() : url = null, keepsProcess = true;
 
   /// The deep link URL, or `null` if Patrol does not open one.
+  @internal
   final String? url;
 
   /// Whether the phase starts without killing the app.
+  @internal
   final bool keepsProcess;
 }
 
