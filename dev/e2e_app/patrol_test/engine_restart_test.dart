@@ -53,10 +53,12 @@ void main() {
   patrol(
     'continues in the app that restarted its Flutter engine',
     _restartPhases('patrol-recreate://app'),
+    tags: ['android', 'emulator', 'ios', 'simulator'],
   );
 
   patrol(
     'continues in the app that restarted its Flutter engine late',
     _restartPhases('patrol-recreate://slow'),
+    tags: ['android', 'emulator', 'ios', 'simulator'],
   );
 }
