@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Fix `--clear-permissions` and `--full-isolation` on iOS with runtime test discovery
+  (`--no-emit-test-manifest`) skipping the reset for the first test declared in Dart instead of
+  the first test that runs, when the two differ. (#3431)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
