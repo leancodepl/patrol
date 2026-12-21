@@ -2,14 +2,13 @@
 title: Marathon
 ---
 
-[Marathon] runs Patrol tests in parallel, in one of two ways:
+[Marathon] runs Patrol tests in parallel:
 
-- [Marathon Cloud] runs them on hosted Android emulators and iOS simulators,
-  with no devices or config files to manage.
+- [Marathon Cloud] runs them on hosted Android emulators and iOS simulators.
 - The open-source [Marathon runner][Marathon] runs them on your own device pool.
 
-Either way, you build standard native test artifacts with `patrol build` and
-hand them to Marathon.
+Either way, build the test artifacts with `patrol build` and hand them to
+Marathon.
 
 <Info>
   Before you proceed, complete the [native setup](/documentation) guide for your
@@ -18,8 +17,8 @@ hand them to Marathon.
 
 ## Marathon Cloud
 
-The `marathon-cloud` CLI uploads your app and test bundles, runs them, waits for
-the results and downloads the reports. It needs no Marathonfile.
+The `marathon-cloud` CLI uploads your app and test bundles, runs them and
+downloads the reports. It needs no Marathonfile.
 
 ### Prerequisites
 
@@ -43,6 +42,19 @@ the results and downloads the reports. It needs no Marathonfile.
   For Linux binaries, `.deb` packages and a Docker image, see
   [installation][marathon-cloud-install].
 
+<Warning>
+  Always pass `--isolated true`. Without it, tests after the first few fail with
+  `PatrolAppServiceClientException: Invalid response 500`.
+</Warning>
+
+With a flavor, adjust the APK paths and use `Debug-<flavor>-iphonesimulator` for
+the iOS products. For other devices and OS versions, see
+[supported devices][marathon-cloud-devices].
+
+The CLI exits with 1 when a test fails and writes JUnit reports, logs and failure
+videos to `--output`. For retries, timeouts and other flags, see the
+[CLI parameters][marathon-cloud-parameters].
+
 ### Run on Android
 
 ```bash
@@ -59,63 +71,45 @@ marathon-cloud run android \
   --output build/reports/marathon-cloud/android
 ```
 
-`--isolated true` runs each test in a fresh app. Without it, Marathon Cloud runs
-several tests in one app process, and every test after the first few fails with
-`PatrolAppServiceClientException: Invalid response 500`.
-
-Marathon Cloud offers Android 8 to 17. Android 8, 8.1, 9 and 15 and up run only
-on the `google_apis` image, which every version offers. Adjust APK paths if you
-use flavors or release builds.
-
 ### Run on iOS
 
-Marathon Cloud runs simulator builds:
+<Steps>
+  <Step>
+    Build for the simulator:
 
-```bash
-patrol build ios --debug --simulator
-```
+    ```bash
+    patrol build ios --debug --simulator
+    ```
+  </Step>
+  <Step>
+    The build embeds Xcode's testing frameworks in both bundles. They clash with
+    the Xcode that Marathon Cloud runs, so it finds no tests (`log_parsing.txt`
+    shows `Symbol not found`). Remove them and re-sign the bundles:
 
-Xcode copies its own testing frameworks into both bundles. Marathon Cloud runs
-tests with its own Xcode, beside which those copies fail to load, so it finds no
-tests and `log_parsing.txt` in the output shows `Symbol not found`. Remove them
-and sign the bundles again:
+    ```bash
+    products=build/ios_integ/Build/Products/Debug-iphonesimulator
+    for bundle in "$products/Runner.app" "$products/RunnerUITests-Runner.app"; do
+      find "$bundle/Frameworks" -maxdepth 1 \( -name 'Testing.framework' \
+        -o -name 'XCT*.framework' -o -name 'XCUIAutomation.framework' \
+        -o -name 'XCUnit.framework' -o -name 'libXCTest*.dylib' \) -exec rm -rf {} +
+      codesign --force --sign - "$bundle"
+    done
+    ```
+  </Step>
+  <Step>
+    Run:
 
-```bash
-cd build/ios_integ/Build/Products/Debug-iphonesimulator
-for bundle in Runner.app RunnerUITests-Runner.app; do
-  find "$bundle/Frameworks" -maxdepth 1 \( -name 'Testing.framework' \
-    -o -name 'XCT*.framework' -o -name 'XCUIAutomation.framework' \
-    -o -name 'XCUnit.framework' -o -name 'libXCTest*.dylib' \) -exec rm -rf {} +
-  codesign --force --sign - "$bundle"
-done
-cd -
-```
-
-```bash
-marathon-cloud run ios \
-  --application build/ios_integ/Build/Products/Debug-iphonesimulator/Runner.app \
-  --test-application build/ios_integ/Build/Products/Debug-iphonesimulator/RunnerUITests-Runner.app \
-  --device iPhone-17 \
-  --os-version 26.1 \
-  --isolated true \
-  --output build/reports/marathon-cloud/ios
-```
-
-With a flavor, the products are under `Debug-<flavor>-iphonesimulator`. The CLI
-zips both bundles itself. Without `--device` and `--os-version`, tests run on an
-iPhone 17 with iOS 26.1. See [supported devices][marathon-cloud-devices] for the
-others.
-
-### Results
-
-The CLI exits with 1 when a test fails. `--output` receives the JUnit report
-under `tests/`, device logs and, for failed tests, videos. `--result-file
-result.json` adds a summary of the run.
-
-Marathon Cloud retries failed tests by default. Pass `--no-retries` to see each
-failure as it happened. On iOS, a test that runs longer than
-`--test-timeout-default` (300 seconds unless set) fails. For every other flag,
-see the [CLI parameters][marathon-cloud-parameters].
+    ```bash
+    marathon-cloud run ios \
+      --application build/ios_integ/Build/Products/Debug-iphonesimulator/Runner.app \
+      --test-application build/ios_integ/Build/Products/Debug-iphonesimulator/RunnerUITests-Runner.app \
+      --device iPhone-17 \
+      --os-version 26.1 \
+      --isolated true \
+      --output build/reports/marathon-cloud/ios
+    ```
+  </Step>
+</Steps>
 
 ## Open-source Marathon
 
