@@ -11,8 +11,6 @@ import 'common.dart';
 // Needs Xcode 27 and an iOS 27 simulator or device.
 void main() {
   Future<void> openScreen(PatrolIntegrationTester $) async {
-    final semantics = $.tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await $.pumpWidgetAndSettle(const MaterialApp(home: VoiceOverScreen()));
     await $.platform.ios.enableVoiceOver();
     addTearDown($.platform.ios.disableVoiceOver);
@@ -59,19 +57,5 @@ void main() {
     await $.pumpAndSettle();
 
     expect($(#voiceOverCounter).text, 'Counter: 1');
-  });
-
-  patrol('VoiceOver moves in and out of containers', ($) async {
-    await openScreen($);
-
-    final current = await $.platform.ios.moveVoiceOver(
-      IOSVoiceOverMove.current,
-    );
-    final inside = await $.platform.ios.moveVoiceOver(IOSVoiceOverMove.into);
-    final outside = await $.platform.ios.moveVoiceOver(IOSVoiceOverMove.out);
-    final back = await $.platform.ios.moveVoiceOver(IOSVoiceOverMove.previous);
-
-    debugPrint('current: $current, in: $inside, out: $outside, back: $back');
-    expect(current, isNotNull);
   });
 }

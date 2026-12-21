@@ -139,10 +139,6 @@ class IosAutomatorClient {
     return IOSVoiceOverMoveResponse.fromJson(json);
   }
 
-  Future<void> activateWithVoiceOver() {
-    return _sendRequest('activateWithVoiceOver');
-  }
-
   Future<void> debug() {
     return _sendRequest('debug');
   }

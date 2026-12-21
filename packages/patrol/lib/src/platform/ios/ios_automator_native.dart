@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:patrol/src/native/native_automator.dart';
@@ -623,7 +624,46 @@ class IOSAutomator extends NativeMobileAutomator
 
   @override
   Future<void> activateWithVoiceOver() async {
-    await wrapRequest('activateWithVoiceOver', _client.activateWithVoiceOver);
+    final utterance = await moveVoiceOver(IOSVoiceOverMove.current);
+    if (utterance == null) {
+      throw PatrolActionException('VoiceOver focuses nothing to activate');
+    }
+
+    // The longest label that starts the utterance is the focused node, since
+    // VoiceOver reads the label first and then the traits and the hint.
+    SemanticsNode? focused;
+    SemanticsOwner? focusedOwner;
+    for (final renderView in RendererBinding.instance.renderViews) {
+      final owner = renderView.owner?.semanticsOwner;
+      final root = owner?.rootSemanticsNode;
+      if (owner == null || root == null) {
+        continue;
+      }
+
+      bool visit(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        final best = focused?.getSemanticsData().label.length ?? -1;
+        if (data.hasAction(SemanticsAction.tap) &&
+            data.label.isNotEmpty &&
+            data.label.length > best &&
+            utterance.startsWith(data.label)) {
+          focused = node;
+          focusedOwner = owner;
+        }
+        node.visitChildren(visit);
+        return true;
+      }
+
+      visit(root);
+    }
+
+    final node = focused;
+    if (node == null) {
+      throw PatrolActionException(
+        'No tappable Flutter element matches what VoiceOver says: "$utterance"',
+      );
+    }
+    focusedOwner!.performAction(node.id, SemanticsAction.tap);
   }
 
   @override

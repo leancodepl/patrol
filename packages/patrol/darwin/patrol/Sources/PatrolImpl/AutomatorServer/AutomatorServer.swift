@@ -445,12 +445,6 @@
       }
     }
 
-    func activateWithVoiceOver() throws {
-      return try runCatching {
-        try automator.activateWithVoiceOver()
-      }
-    }
-
     func debug() throws {
       return try runCatching {
         try automator.debug()

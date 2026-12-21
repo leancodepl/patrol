@@ -523,7 +523,6 @@ abstract class IosAutomator<IOSServer, DartClient> {
   void enableVoiceOver();
   void disableVoiceOver();
   IOSVoiceOverMoveResponse moveVoiceOver(IOSVoiceOverMoveRequest request);
-  void activateWithVoiceOver();
 
   void debug();
 }

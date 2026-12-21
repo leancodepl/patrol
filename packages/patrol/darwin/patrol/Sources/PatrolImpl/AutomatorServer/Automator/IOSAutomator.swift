@@ -1207,15 +1207,6 @@
       }
     }
 
-    /// Double taps the screen, which activates the element VoiceOver focuses.
-    func activateWithVoiceOver() throws {
-      try runAction("activating the element focused by VoiceOver") {
-        try self.voiceOver("activateWithVoiceOver") { _ in
-          self.springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
-        }
-      }
-    }
-
     // XCUIVoiceOverService ships with Xcode 27 (Swift 6.4); older Xcode can't reference it.
     private func voiceOver<T>(_ method: String, _ block: @MainActor (AnyObject) throws -> T) throws
       -> T
@@ -1228,9 +1219,10 @@
           return try MainActor.assumeIsolated {
             try block(XCUIDevice.shared.voiceOverService)
           }
-        } catch let err as XCUIVoiceOverService.Error {
-          throw PatrolError.internal(
-            "\(method)() failed: VoiceOver error \(err.code.rawValue) (\(err))")
+        } catch let err as PatrolError {
+          throw err
+        } catch {
+          throw PatrolError.internal("\(method)() failed: \(error as NSError)")
         }
       #else
         throw PatrolError.internal("\(method)() needs Xcode 27 or newer")

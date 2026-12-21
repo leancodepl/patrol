@@ -29,7 +29,6 @@ protocol IosAutomatorServer {
     func enableVoiceOver() throws
     func disableVoiceOver() throws
     func moveVoiceOver(request: IOSVoiceOverMoveRequest) throws -> IOSVoiceOverMoveResponse
-    func activateWithVoiceOver() throws
     func debug() throws
 }
 
@@ -160,11 +159,6 @@ extension IosAutomatorServer {
         return HTTPResponse(.ok, body: body)
     }
 
-    private func activateWithVoiceOverHandler(request: HTTPRequest) throws -> HTTPResponse {
-        try activateWithVoiceOver()
-        return HTTPResponse(.ok)
-    }
-
     private func debugHandler(request: HTTPRequest) throws -> HTTPResponse {
         try debug()
         return HTTPResponse(.ok)
@@ -277,11 +271,6 @@ extension IosAutomatorServer {
             request in handleRequest(
                 request: request,
                 handler: moveVoiceOverHandler)
-        }
-        server.route(.POST, "activateWithVoiceOver") {
-            request in handleRequest(
-                request: request,
-                handler: activateWithVoiceOverHandler)
         }
         server.route(.POST, "debug") {
             request in handleRequest(

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix iOS tests not exposing the app's Flutter widgets to the OS accessibility tree, so native
+  selectors, the native inspector and VoiceOver could not see them.
 - Add experimental VoiceOver control on iOS 27 with Xcode 27: `$.platform.ios.enableVoiceOver`,
   `disableVoiceOver`, `moveVoiceOver`, `activateWithVoiceOver` and `voiceOverWalk`, which returns
   what VoiceOver says about each element on the screen, in order.

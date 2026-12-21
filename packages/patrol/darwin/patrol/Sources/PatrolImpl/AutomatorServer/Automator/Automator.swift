@@ -263,7 +263,6 @@
     func enableVoiceOver() throws
     func disableVoiceOver() throws
     func moveVoiceOver(_ move: IOSVoiceOverMove) throws -> String?
-    func activateWithVoiceOver() throws
 
     // MARK: Other
     func debug() throws

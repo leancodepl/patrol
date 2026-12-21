@@ -379,12 +379,6 @@
       }
     }
 
-    func activateWithVoiceOver() throws {
-      try runAction("activateWithVoiceOver") {
-        throw PatrolError.methodNotImplemented("activateWithVoiceOver")
-      }
-    }
-
     func setMockLocation(latitude: Double, longitude: Double) throws {
       try runAction("setMockLocation") {
         throw PatrolError.methodNotImplemented("setMockLocation")

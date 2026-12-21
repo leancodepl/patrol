@@ -300,11 +300,14 @@ abstract interface class IOSAutomator implements MobileAutomator {
   /// Moves VoiceOver focus as [move] says and returns what VoiceOver says
   /// about the focused element, or null if it says nothing in time.
   /// **Experimental.**
+  ///
+  /// [IOSVoiceOverMove.into] and [IOSVoiceOverMove.out] need VoiceOver's
+  /// Navigation Style set to Groups in the device's settings.
   @experimental
   Future<String?> moveVoiceOver(IOSVoiceOverMove move);
 
-  /// Double taps the screen, which activates the element VoiceOver focuses.
-  /// **Experimental.**
+  /// Activates the Flutter element VoiceOver focuses, as a VoiceOver double tap
+  /// does. **Experimental.**
   @experimental
   Future<void> activateWithVoiceOver();
 
