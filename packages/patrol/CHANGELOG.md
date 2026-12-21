@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Fix `enableDarkMode()` and `disableDarkMode()` on iOS 26 and newer, where they couldn't find their
+  rows in the Settings app. On iOS 15 and newer they now set the appearance with XCTest's
+  `XCUIDevice.appearance` instead of going through Settings, so they are much faster and don't
+  depend on the device language. (#3490)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or

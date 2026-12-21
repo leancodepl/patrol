@@ -316,23 +316,18 @@
     // MARK: Services
 
     func enableDarkMode(_ bundleId: String) throws {
+      if #available(iOS 15.0, *) {
+        runAction("enabling dark mode") {
+          XCUIDevice.shared.appearance = .dark
+        }
+        return
+      }
+      // iOS 13 and 14: switch it in Settings.
       try runSettingsAction("enabling dark mode", bundleId) {
         #if targetEnvironment(simulator)
           let developer = try Localization.getLocalizedString(key: "developer")
           let darkAppearance = try Localization.getLocalizedString(key: "dark_appearance")
 
-          if let osVersionString = self.getOsVersion().split(separator: ".").first,
-            let osVersion = Int(osVersionString)
-          {
-            // For iOS 18 and above, we need to swipe to the developer option because it's is moved to the bottom of the list
-            if osVersion >= 18 {
-              let start = self.preferences.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
-              let end = self.preferences.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-              start.press(forDuration: 0.1, thenDragTo: end)
-            }
-          }
           self.preferences.descendants(matching: .any)[developer].firstMatch.tap()
 
           let value =
@@ -353,22 +348,18 @@
     }
 
     func disableDarkMode(_ bundleId: String) throws {
+      if #available(iOS 15.0, *) {
+        runAction("disabling dark mode") {
+          XCUIDevice.shared.appearance = .light
+        }
+        return
+      }
+      // iOS 13 and 14: switch it in Settings.
       try runSettingsAction("disabling dark mode", bundleId) {
         #if targetEnvironment(simulator)
           let developer = try Localization.getLocalizedString(key: "developer")
           let darkAppearance = try Localization.getLocalizedString(key: "dark_appearance")
 
-          if let osVersionString = self.getOsVersion().split(separator: ".").first,
-            let osVersion = Int(osVersionString)
-          {
-            if osVersion >= 18 {
-              let start = self.preferences.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
-              let end = self.preferences.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-              start.press(forDuration: 0.1, thenDragTo: end)
-            }
-          }
           self.preferences.descendants(matching: .any)[developer].firstMatch.tap()
 
           let value =
@@ -1150,14 +1141,14 @@
         self.preferences.activate()  // Needed to make sure that settings will be opened with a clean state
         self.preferences.launch()
 
+        // Go back to the app under test also when the block throws.
+        defer {
+          self.springboard.activate()
+          self.preferences.terminate()
+          try? self.getApp(withBundleId: bundleId).activate()
+        }
+
         try block()
-
-        self.springboard.activate()
-        self.preferences.terminate()
-
-        // go back to the app under test
-        let app = try self.getApp(withBundleId: bundleId)
-        app.activate()
       }
     }
 
