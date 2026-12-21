@@ -6,6 +6,7 @@
 "dont_allow" = "허용 안 함";
 "limit_access" = "접근 제한…";
 "allow_full_access" = "전체 접근 허용";
+"change_to_always_allow" = "항상 허용으로 변경";
 
 /* Notification identifiers */
 "open" = "열기";

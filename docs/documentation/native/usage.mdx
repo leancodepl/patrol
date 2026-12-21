@@ -281,6 +281,16 @@ await $.platform.mobile.grantPermissionOnlyThisTime();
 await $.platform.mobile.denyPermission();
 ```
 
+On iOS, when the app already has location access "While Using App" and asks
+for "Always", iOS shows a second dialog. To tap "Change to Always Allow" on it:
+
+```dart
+await $.platform.mobile.grantPermissionAlways();
+```
+
+On Android, `grantPermissionAlways()` throws `UnsupportedError`, because "Allow
+all the time" is set in the app settings, not in a permission dialog.
+
 If the permission request dialog visible is the location dialog, you can also
 select the accuracy:
 
@@ -308,11 +318,12 @@ if (await $.platform.mobile.isPermissionDialogVisible(timeout: Duration(seconds:
 ```
 
 <Warning>
-  Patrol can handle permissions on iOS only if the device language is set to
-  English (preferably US). That's because there's no way to refer to a specific
-  view in a language-independent way (like resourceId on Android).
+  Patrol can handle permissions on iOS only if the device language is English,
+  German, French, Polish, Japanese or Korean. That's because there's no way to
+  refer to a specific view in a language-independent way (like resourceId on
+  Android).
 
-If you want to handle permissions on iOS device with non-English locale, do it
+If you want to handle permissions on iOS device with another language, do it
 manually:
 
 ```dart

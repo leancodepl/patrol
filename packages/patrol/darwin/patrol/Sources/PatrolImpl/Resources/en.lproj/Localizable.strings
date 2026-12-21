@@ -6,6 +6,7 @@
 "dont_allow" = "Don’t Allow";
 "limit_access" = "Limit Access…";  // … is a Unicode ellipsis
 "allow_full_access" = "Allow Full Access";
+"change_to_always_allow" = "Change to Always Allow";
 
 /* Notification identifiers */
 "open" = "Open";
