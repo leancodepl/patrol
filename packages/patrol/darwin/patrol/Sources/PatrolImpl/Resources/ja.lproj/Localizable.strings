@@ -6,6 +6,7 @@
 "dont_allow" = "許可しない";
 "limit_access" = "アクセスを制限…";  // … is a Unicode ellipsis
 "allow_full_access" = "フルアクセスを許可";
+"change_to_always_allow" = "“常に許可”に変更";
 
 /* Notification identifiers */
 "open" = "開く";

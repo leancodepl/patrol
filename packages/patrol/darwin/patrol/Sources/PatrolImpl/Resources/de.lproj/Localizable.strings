@@ -6,6 +6,7 @@
 "dont_allow" = "Nicht erlauben";
 "limit_access" = "Zugriff begrenzen …";  // … is a Unicode ellipsis
 "allow_full_access" = "Vollen Zugriff erlauben";
+"change_to_always_allow" = "In „Immer erlauben“ ändern";
 
 
 /* Notification identifiers */

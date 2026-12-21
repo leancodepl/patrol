@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Add `$.platform.mobile.grantPermissionAlways()`, which taps "Change to Always Allow" on the iOS
+  location dialog that upgrades "While Using App" access to "Always". On Android it throws
+  `UnsupportedError`. (#3471)
+- Fix granting permissions on iOS 26 in Polish: camera and other privacy dialogs say "Pozwól", not
+  "Pozwalaj". Also add the iOS 26 labels of French "Allow While Using App" and French "Don't Allow"
+  on the notifications dialog. (#3471)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
