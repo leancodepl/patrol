@@ -55,8 +55,13 @@ marathon-cloud run android \
   --test-application build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
   --os-version 14 \
   --system-image google_apis \
+  --isolated true \
   --output build/reports/marathon-cloud/android
 ```
+
+`--isolated true` runs each test in a fresh app. Without it, Marathon Cloud runs
+several tests in one app process, and every test after the first few fails with
+`PatrolAppServiceClientException: Invalid response 500`.
 
 Marathon Cloud offers Android 8 to 17. Android 8, 8.1, 9 and 15 and up run only
 on the `google_apis` image, which every version offers. Adjust APK paths if you
@@ -70,12 +75,29 @@ Marathon Cloud runs simulator builds:
 patrol build ios --debug --simulator
 ```
 
+Xcode copies its own testing frameworks into both bundles. Marathon Cloud runs
+tests with its own Xcode, beside which those copies fail to load, so it finds no
+tests and `log_parsing.txt` in the output shows `Symbol not found`. Remove them
+and sign the bundles again:
+
+```bash
+cd build/ios_integ/Build/Products/Debug-iphonesimulator
+for bundle in Runner.app RunnerUITests-Runner.app; do
+  find "$bundle/Frameworks" -maxdepth 1 \( -name 'Testing.framework' \
+    -o -name 'XCT*.framework' -o -name 'XCUIAutomation.framework' \
+    -o -name 'XCUnit.framework' -o -name 'libXCTest*.dylib' \) -exec rm -rf {} +
+  codesign --force --sign - "$bundle"
+done
+cd -
+```
+
 ```bash
 marathon-cloud run ios \
   --application build/ios_integ/Build/Products/Debug-iphonesimulator/Runner.app \
   --test-application build/ios_integ/Build/Products/Debug-iphonesimulator/RunnerUITests-Runner.app \
   --device iPhone-17 \
   --os-version 26.1 \
+  --isolated true \
   --output build/reports/marathon-cloud/ios
 ```
 
@@ -86,9 +108,9 @@ others.
 
 ### Results
 
-The CLI exits with 1 when a test fails. `--output` receives JUnit reports under
-`tests/`, with each test's log and video. `--result-file result.json` adds a
-summary of the run.
+The CLI exits with 1 when a test fails. `--output` receives the JUnit report
+under `tests/`, device logs and, for failed tests, videos. `--result-file
+result.json` adds a summary of the run.
 
 Marathon Cloud retries failed tests by default. Pass `--no-retries` to see each
 failure as it happened. On iOS, a test that runs longer than
