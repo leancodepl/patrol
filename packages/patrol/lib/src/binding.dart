@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:isolate';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -61,6 +62,10 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
   /// You most likely don't want to call it yourself.
   PatrolBinding(PlatformAutomator platform)
     : _serviceExtensions = DevtoolsServiceExtensions(platform) {
+    // The test dispatcher drops this call, so the OS would never see the app's accessibility tree.
+    addSemanticsEnabledListener(_sendSemanticsTreeEnabled);
+    _sendSemanticsTreeEnabled();
+
     setUp(() {
       if (_isDevelopMode) {
         return;
@@ -235,6 +240,10 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
   void Function() _stopGatheringExceptions = () {};
 
   final DevtoolsServiceExtensions _serviceExtensions;
+
+  void _sendSemanticsTreeEnabled() {
+    ui.PlatformDispatcher.instance.setSemanticsTreeEnabled(semanticsEnabled);
+  }
 
   /// Logs the failure of a test whose body did not log it, such as one whose
   /// `setUp` threw: `patrol mcp` ends a develop run on a failure entry.
