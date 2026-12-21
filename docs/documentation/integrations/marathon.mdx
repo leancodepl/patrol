@@ -42,11 +42,6 @@ downloads the reports. It needs no Marathonfile.
   For Linux binaries, `.deb` packages and a Docker image, see
   [installation][marathon-cloud-install].
 
-<Warning>
-  Always pass `--isolated true`. Without it, tests after the first few fail with
-  `PatrolAppServiceClientException: Invalid response 500`.
-</Warning>
-
 With a flavor, adjust the APK paths and use `Debug-<flavor>-iphonesimulator` for
 the iOS products. For other devices and OS versions, see
 [supported devices][marathon-cloud-devices].
@@ -70,6 +65,13 @@ marathon-cloud run android \
   --isolated true \
   --output build/reports/marathon-cloud/android
 ```
+
+<Warning>
+  Always pass `--isolated true` on Android. Patrol runs one test per app process,
+  and without the flag Marathon Cloud runs a batch of tests in one, so every test
+  after the first in a batch fails with
+  `PatrolAppServiceClientException: Invalid response 500`.
+</Warning>
 
 ### Run on iOS
 
@@ -105,7 +107,6 @@ marathon-cloud run android \
       --test-application build/ios_integ/Build/Products/Debug-iphonesimulator/RunnerUITests-Runner.app \
       --device iPhone-17 \
       --os-version 26.1 \
-      --isolated true \
       --output build/reports/marathon-cloud/ios
     ```
   </Step>
