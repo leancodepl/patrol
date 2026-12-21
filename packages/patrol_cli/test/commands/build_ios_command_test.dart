@@ -385,9 +385,11 @@ void main() {
               any(),
               dartDefines: any(named: 'dartDefines'),
               appVersion: any(named: 'appVersion'),
+              defaultFlavor: any(named: 'defaultFlavor'),
             ),
           ).thenAnswer((_) async => MemoryFileSystem().file('app.dill'));
           when(() => mockPubspecReader.getAppVersion()).thenReturn('1.0.0+1');
+          when(() => mockPubspecReader.getDefaultFlavor()).thenReturn('dev');
         });
 
         test(
@@ -418,6 +420,7 @@ void main() {
                         any(),
                         dartDefines: captureAny(named: 'dartDefines'),
                         appVersion: '1.0.0+1',
+                        defaultFlavor: 'dev',
                       ),
                     ).captured.single
                     as Map<String, String>;
@@ -444,6 +447,7 @@ void main() {
                 any(),
                 dartDefines: any(named: 'dartDefines'),
                 appVersion: any(named: 'appVersion'),
+                defaultFlavor: any(named: 'defaultFlavor'),
               ),
             );
           });

@@ -418,10 +418,13 @@ class IOSAppOptions {
   ///
   /// [dartDefines] must be the full list that `flutter build ios
   /// --config-only` writes to `Generated.xcconfig`: the merged
-  /// `--dart-define`s plus Flutter's own `FLUTTER_*` defines.
+  /// `--dart-define`s plus Flutter's own `FLUTTER_*` defines. [defaultFlavor]
+  /// is pubspec's `flutter: default-flavor`, which `flutter build ios` takes
+  /// without a flavor.
   List<String> toKernelAssembleInvocation({
     required String outputDir,
     required Map<String, String> dartDefines,
+    required String? defaultFlavor,
   }) {
     return [
       ..._kernelAssembleInvocationStart(flutter, outputDir: outputDir),
@@ -429,7 +432,8 @@ class IOSAppOptions {
       // `flutter build ios` has no --track-widget-creation flag, so it writes
       // TRACK_WIDGET_CREATION=false for Xcode.
       '-dTrackWidgetCreation=false',
-      if (flutter.flavor case final flavor?) '-dFlavor=$flavor',
+      if (flutter.flavor ?? defaultFlavor case final flavor?)
+        '-dFlavor=$flavor',
       '--DartDefines=${encodeDartDefines(dartDefines)}',
     ];
   }

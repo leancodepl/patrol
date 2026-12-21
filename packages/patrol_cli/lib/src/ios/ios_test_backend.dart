@@ -16,6 +16,7 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart'
     show getObservationUrl;
+import 'package:patrol_cli/src/crossplatform/flutter_version_at_least.dart';
 import 'package:patrol_cli/src/crossplatform/kernel_assembler.dart';
 import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/patrol_build_environment.dart';
@@ -213,25 +214,29 @@ class IOSTestBackend {
   ///
   /// [dartDefines] are the `--dart-define`s merged with the ones from
   /// `--dart-define-from-file`. [appVersion] is pubspec's `version`, which
-  /// `flutter build ios` falls back to without a build name or number.
+  /// `flutter build ios` falls back to without a build name or number, and
+  /// [defaultFlavor] is pubspec's `flutter: default-flavor`, which it falls
+  /// back to without a flavor.
   Future<File> buildKernel(
     IOSAppOptions options, {
     required Map<String, String> dartDefines,
     required String? appVersion,
+    required String? defaultFlavor,
   }) async {
     final outputDir = kernelOutputDirectory(_rootDirectory, 'ios');
     final versionParts = appVersion?.split('+');
     return assembleKernel(
       options.toKernelAssembleInvocation(
         outputDir: outputDir.path,
+        defaultFlavor: defaultFlavor,
         dartDefines: {
           ...dartDefines,
-          'FLUTTER_BUILD_NAME':
-              ?(options.flutter.buildName ?? versionParts?.first),
-          'FLUTTER_BUILD_NUMBER':
-              ?(options.flutter.buildNumber ??
-              versionParts?.elementAtOrNull(1)),
-          ...await _flutterVersionDartDefines(options.flutter.command),
+          ...await _flutterDartDefines(
+            options.flutter.command,
+            buildName: options.flutter.buildName ?? versionParts?.first,
+            buildNumber:
+                options.flutter.buildNumber ?? versionParts?.elementAtOrNull(1),
+          ),
         },
       ),
       outputDir: outputDir,
@@ -241,11 +246,13 @@ class IOSTestBackend {
     );
   }
 
-  /// The defines `flutter build` adds to every build to expose the Flutter
-  /// SDK's version at runtime.
-  Future<Map<String, String>> _flutterVersionDartDefines(
-    FlutterCommand command,
-  ) async {
+  /// The defines `flutter build` adds to every build: the app's build name and
+  /// number from Flutter 3.47, and the Flutter SDK's version.
+  Future<Map<String, String>> _flutterDartDefines(
+    FlutterCommand command, {
+    required String? buildName,
+    required String? buildNumber,
+  }) async {
     final result = await _processManager.run([
       command.executable,
       ...command.arguments,
@@ -258,14 +265,33 @@ class IOSTestBackend {
       throwToolExit('`$command --version` exited with code ${result.exitCode}');
     }
     final version = jsonDecode(cleanJsonResult(result)) as Map<String, dynamic>;
+    final frameworkVersion = version['frameworkVersion'] as String;
+    final repositoryUrl = version['repositoryUrl'] as String;
+    // Flutter shortens a revision only when it is longer than 10 characters:
+    // it is empty when git can't read the SDK's HEAD.
+    String shortRevision(String revision) =>
+        revision.length > 10 ? revision.substring(0, 10) : revision;
     return {
-      'FLUTTER_VERSION': version['frameworkVersion'] as String,
+      if (flutterVersionAtLeast(frameworkVersion, '3.47.0')) ...{
+        'FLUTTER_BUILD_NAME': ?buildName,
+        'FLUTTER_BUILD_NUMBER': ?buildNumber,
+      },
+      'FLUTTER_VERSION': frameworkVersion,
       'FLUTTER_CHANNEL': version['channel'] as String,
-      'FLUTTER_GIT_URL': version['repositoryUrl'] as String,
-      'FLUTTER_FRAMEWORK_REVISION': (version['frameworkRevision'] as String)
-          .substring(0, 10),
-      'FLUTTER_ENGINE_REVISION': (version['engineRevision'] as String)
-          .substring(0, 10),
+      // Without a git remote, `--version --machine` says `unknown source`.
+      // From 3.46 the build defines `null` then. Older versions read
+      // `unknown source` back from the version file they cache.
+      'FLUTTER_GIT_URL':
+          repositoryUrl == 'unknown source' &&
+              flutterVersionAtLeast(frameworkVersion, '3.46.0')
+          ? 'null'
+          : repositoryUrl,
+      'FLUTTER_FRAMEWORK_REVISION': shortRevision(
+        version['frameworkRevision'] as String,
+      ),
+      'FLUTTER_ENGINE_REVISION': shortRevision(
+        version['engineRevision'] as String,
+      ),
       'FLUTTER_DART_VERSION': version['dartSdkVersion'] as String,
     };
   }

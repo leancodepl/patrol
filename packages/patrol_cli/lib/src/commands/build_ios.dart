@@ -233,6 +233,7 @@ class BuildIOSCommand extends PatrolCommand {
             _dartDefinesReader,
           ),
           appVersion: _pubspecReader.getAppVersion(),
+          defaultFlavor: _pubspecReader.getDefaultFlavor(),
         );
         _logger.info('${kernel.path} (app.dill)');
       } else {

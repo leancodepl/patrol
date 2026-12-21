@@ -129,8 +129,17 @@ void main() {
 
   group('IOSTestBackend.buildKernel', () {
     late IOSTestBackend backend;
+    late Map<String, String> flutterVersion;
 
     setUp(() {
+      flutterVersion = {
+        'frameworkVersion': '3.47.8',
+        'channel': 'stable',
+        'repositoryUrl': 'https://github.com/flutter/flutter.git',
+        'frameworkRevision': '737ba8f885dc774b53b442759999a312c9461e4e',
+        'engineRevision': 'cf636b1dfb818dd6a3ff16e390e93b1a036969c8',
+        'dartSdkVersion': '3.13.7',
+      };
       backend = IOSTestBackend(
         processManager: processManager,
         platform: TestNativePlatform(),
@@ -149,19 +158,7 @@ void main() {
           '--machine',
         ], runInShell: true),
       ).thenAnswer(
-        (_) async => ProcessResult(
-          0,
-          0,
-          jsonEncode({
-            'frameworkVersion': '3.47.8',
-            'channel': 'stable',
-            'repositoryUrl': 'https://github.com/flutter/flutter.git',
-            'frameworkRevision': '737ba8f885dc774b53b442759999a312c9461e4e',
-            'engineRevision': 'cf636b1dfb818dd6a3ff16e390e93b1a036969c8',
-            'dartSdkVersion': '3.13.7',
-          }),
-          '',
-        ),
+        (_) async => ProcessResult(0, 0, jsonEncode(flutterVersion), ''),
       );
     });
 
@@ -180,6 +177,7 @@ void main() {
         iosOpts(flutterOpts()),
         dartDefines: {'FOO': 'bar', 'FROM_FILE': '1'},
         appVersion: '1.2.3+4',
+        defaultFlavor: null,
       );
 
       expect(kernel.path, '/app/build/patrol/kernel/ios/app.dill');
@@ -204,6 +202,7 @@ void main() {
         iosOpts(flutterOpts(buildName: '9.9.9', buildNumber: '99')),
         dartDefines: const {},
         appVersion: '1.2.3+4',
+        defaultFlavor: null,
       );
 
       expect(
@@ -220,11 +219,61 @@ void main() {
         iosOpts(flutterOpts()),
         dartDefines: const {},
         appVersion: '1.2.3',
+        defaultFlavor: null,
       );
 
       final defines = decodedDartDefines(assembleInvocation);
       expect(defines, containsPair('FLUTTER_BUILD_NAME', '1.2.3'));
       expect(defines, isNot(contains('FLUTTER_BUILD_NUMBER')));
+    });
+
+    for (final (version, buildName, gitUrl) in [
+      ('3.44.9', null, 'unknown source'),
+      ('3.47.8', '1.2.3', 'null'),
+    ]) {
+      test('on Flutter $version without a git remote', () async {
+        flutterVersion
+          ..['frameworkVersion'] = version
+          ..['repositoryUrl'] = 'unknown source';
+
+        await backend.buildKernel(
+          iosOpts(flutterOpts()),
+          dartDefines: const {},
+          appVersion: '1.2.3+4',
+          defaultFlavor: null,
+        );
+
+        final defines = decodedDartDefines(assembleInvocation);
+        expect(defines['FLUTTER_BUILD_NAME'], buildName);
+        expect(defines['FLUTTER_GIT_URL'], gitUrl);
+      });
+    }
+
+    test('keeps a revision of 10 characters or fewer', () async {
+      flutterVersion['frameworkRevision'] = '';
+
+      await backend.buildKernel(
+        iosOpts(flutterOpts()),
+        dartDefines: const {},
+        appVersion: '1.2.3+4',
+        defaultFlavor: null,
+      );
+
+      expect(
+        decodedDartDefines(assembleInvocation),
+        containsPair('FLUTTER_FRAMEWORK_REVISION', ''),
+      );
+    });
+
+    test('falls back to the default flavor', () async {
+      await backend.buildKernel(
+        iosOpts(flutterOpts()),
+        dartDefines: const {},
+        appVersion: '1.2.3+4',
+        defaultFlavor: 'dev',
+      );
+
+      expect(assembleInvocation, contains('-dFlavor=dev'));
     });
   });
 }

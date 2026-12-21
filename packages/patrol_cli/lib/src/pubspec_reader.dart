@@ -172,6 +172,13 @@ class PubspecReader {
     return yaml['version']?.toString();
   }
 
+  /// Gets the app's `flutter: default-flavor` from pubspec.yaml.
+  String? getDefaultFlavor() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return (yaml['flutter'] as Map?)?['default-flavor']?.toString();
+  }
+
   PatrolPubspecConfig read() {
     final filePath = _fs.path.join(_projectRoot.path, 'pubspec.yaml');
     final file = _fs.file(filePath);

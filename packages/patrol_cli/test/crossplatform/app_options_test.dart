@@ -1583,6 +1583,7 @@ void main() {
         options.toKernelAssembleInvocation(
           outputDir: outputDir,
           dartDefines: {'FLUTTER_VERSION': '3.47.8'},
+          defaultFlavor: 'prod',
         ),
         equals([
           ...commonArgs,
@@ -1594,24 +1595,30 @@ void main() {
       );
     });
 
-    test('on iOS passes no flavor without one', () {
-      final options = IOSAppOptions(
-        flutter: flutterOpts(),
-        scheme: 'Runner',
-        configuration: 'Debug',
-        simulator: true,
-        osVersion: 'latest',
-        appServerPort: 1,
-        testServerPort: 2,
-      );
+    for (final (defaultFlavor, matcher) in [
+      (null, isNot(contains(startsWith('-dFlavor')))),
+      ('dev', contains('-dFlavor=dev')),
+    ]) {
+      test('on iOS without a flavor passes default flavor $defaultFlavor', () {
+        final options = IOSAppOptions(
+          flutter: flutterOpts(),
+          scheme: 'Runner',
+          configuration: 'Debug',
+          simulator: true,
+          osVersion: 'latest',
+          appServerPort: 1,
+          testServerPort: 2,
+        );
 
-      expect(
-        options.toKernelAssembleInvocation(
-          outputDir: outputDir,
-          dartDefines: dartDefines,
-        ),
-        isNot(contains(startsWith('-dFlavor'))),
-      );
-    });
+        expect(
+          options.toKernelAssembleInvocation(
+            outputDir: outputDir,
+            dartDefines: dartDefines,
+            defaultFlavor: defaultFlavor,
+          ),
+          matcher,
+        );
+      });
+    }
   });
 }
