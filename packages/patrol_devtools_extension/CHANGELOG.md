@@ -7,6 +7,7 @@
 - Regenerate API contracts (adds `AndroidTakeNativeScreenshotRequest`). (#3222)
 - Regenerate API contracts (adds `AndroidSetFoldPostureRequest`). (#3336)
 - Regenerate API contracts (adds `IOSTakeNativeScreenshotRequest`). (#3271)
+- Regenerate API contracts (adds `HandlePermissionRequestCode.always`). (#3471)
 
 ## 0.4.1
 

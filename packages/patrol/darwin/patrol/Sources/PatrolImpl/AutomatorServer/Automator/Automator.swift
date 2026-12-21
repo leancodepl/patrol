@@ -255,6 +255,7 @@
     func isPermissionDialogVisible(timeout: TimeInterval) throws -> Bool
     func allowPermissionWhileUsingApp() throws
     func allowPermissionOnce() throws
+    func allowPermissionAlways() throws
     func denyPermission() throws
     func selectFineLocation() throws
     func selectCoarseLocation() throws

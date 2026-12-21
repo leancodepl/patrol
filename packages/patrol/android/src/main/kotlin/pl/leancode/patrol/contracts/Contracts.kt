@@ -25,6 +25,7 @@ class Contracts {
   enum class HandlePermissionRequestCode {
     whileUsing,
     onlyThisTime,
+    always,
     denied,
   }
 

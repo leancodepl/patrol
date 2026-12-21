@@ -441,6 +441,32 @@ abstract class NativeMobileAutomator implements MobileAutomator {
     );
   }
 
+  /// Taps "Change to Always Allow" on the iOS dialog that upgrades location
+  /// access from "While Using App" to "Always".
+  ///
+  /// iOS shows this dialog when the app already has "While Using App" access
+  /// and requests "Always" access.
+  ///
+  /// Throws if no such dialog is present.
+  ///
+  /// On Android, throws [UnsupportedError]: "Allow all the time" is set in the
+  /// app's settings, not in a permission dialog.
+  ///
+  /// See also:
+  ///
+  ///  * [grantPermissionWhenInUse], which grants the first location dialog
+  ///
+  ///  * [isPermissionDialogVisible], which should guard calls to this method
+  @override
+  Future<void> grantPermissionAlways() async {
+    await wrapRequest(
+      'grantPermissionAlways',
+      () => _client.handlePermissionDialog(
+        const HandlePermissionRequest(code: HandlePermissionRequestCode.always),
+      ),
+    );
+  }
+
   /// Denies the permission that the currently visible native permission request
   /// dialog is asking for.
   ///
