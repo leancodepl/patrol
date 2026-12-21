@@ -27,7 +27,7 @@ void main() {
       reason: 'Location dialog not shown after a denial',
     );
     await $.platform.mobile.grantPermissionWhenInUse();
-  }, tags: ['ios', 'physical_device', 'simulator']);
+  }, tags: ['ios', 'simulator']);
 
   patrol('1. denies location', ($) async {
     await createApp($);
@@ -46,5 +46,5 @@ void main() {
       await Permission.locationWhenInUse.status,
       PermissionStatus.permanentlyDenied,
     );
-  }, tags: ['ios', 'physical_device', 'simulator']);
+  }, tags: ['ios', 'simulator']);
 }

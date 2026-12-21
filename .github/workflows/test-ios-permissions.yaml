@@ -89,6 +89,7 @@ jobs:
         if: success() || failure()
         run: |
           xcrun simctl uninstall booted pl.leancode.patrol.e2eApp || true
+          xcrun simctl privacy booted reset all pl.leancode.patrol.e2eApp || true
           patrol test \
           --target patrol_test/permissions/clear_permissions_denied_location_test.dart \
           --target patrol_test/permissions/clear_permissions_location_always_test.dart \

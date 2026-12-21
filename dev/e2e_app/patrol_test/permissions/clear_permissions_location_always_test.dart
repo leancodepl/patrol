@@ -38,7 +38,7 @@ void main() {
       // permission_handler completes the Always request before the user
       // answers, so read the status again instead of trusting the tile.
       expect(await _waitForLocationAlways(), isTrue);
-    }, tags: ['ios', 'physical_device', 'simulator']);
+    }, tags: ['ios', 'simulator']);
   }
 }
 
