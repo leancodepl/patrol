@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/src/global_state.dart'
-    show isRunnable, lastRunnableEntryName;
+    show isRunnable, lastRunnableEntryName, truncateTestName;
 import 'package:test_api/src/backend/group.dart';
 import 'package:test_api/src/backend/invoker.dart' show LocalTest;
 import 'package:test_api/src/backend/metadata.dart';
@@ -48,6 +48,28 @@ void main() {
       ]);
 
       expect(lastRunnableEntryName(group), isNull);
+    });
+  });
+
+  group('truncateTestName()', () {
+    test('counts characters by default', () {
+      expect(truncateTestName('a' * 200), 'a' * 190);
+      expect(truncateTestName('가' * 100), '가' * 100);
+    });
+
+    test('counts UTF-8 bytes with countBytes', () {
+      expect(truncateTestName('a' * 200, countBytes: true), 'a' * 190);
+      // 3 bytes each: 63 take 189 bytes, 64 would take 192.
+      expect(truncateTestName('가' * 63, countBytes: true), '가' * 63);
+      expect(truncateTestName('가' * 64, countBytes: true), '가' * 63);
+    });
+
+    test('does not split a character stored as a surrogate pair', () {
+      // 4 bytes and 2 UTF-16 code units each.
+      expect(
+        truncateTestName('😀' * 3, maxLength: 10, countBytes: true),
+        '😀😀',
+      );
     });
   });
 
