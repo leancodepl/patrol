@@ -221,6 +221,31 @@ void main() {
         },
       );
 
+      for (final (newest, oldest) in [
+        ('arm64', 'arm64-x86_64'),
+        ('arm64-x86_64', 'arm64'),
+      ]) {
+        test('picks the $newest xctestrun over an older $oldest one', () async {
+          String path(String arch) =>
+              '/example_app/build/ios_integ/Build/Products/'
+              'Runner_iphonesimulator16.2-$arch.xctestrun';
+          fs.file(path(oldest))
+            ..createSync(recursive: true)
+            ..setLastModifiedSync(DateTime(2026));
+          fs.file(path(newest))
+            ..createSync(recursive: true)
+            ..setLastModifiedSync(DateTime(2026, 2));
+
+          final found = await iosTestBackend.xcTestRunPath(
+            real: false,
+            scheme: 'Runner',
+            sdkVersion: '16.2',
+          );
+
+          expect(found, path(newest));
+        });
+      }
+
       test('returns a CWD-relative path when absolutePath is false', () async {
         const name = 'Runner_iphoneos16.2.xctestrun';
         fs

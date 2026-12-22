@@ -284,6 +284,7 @@ class IOSAppOptions {
     required this.scheme,
     required this.configuration,
     required this.simulator,
+    this.simulatorId,
     required this.osVersion,
     required this.appServerPort,
     required this.testServerPort,
@@ -299,6 +300,14 @@ class IOSAppOptions {
   final String configuration;
   final String osVersion;
   final bool simulator;
+
+  /// UDID of the simulator the tests will run on, or null when it isn't known
+  /// at build time (`patrol build ios`).
+  ///
+  /// With a concrete simulator Xcode respects `ONLY_ACTIVE_ARCH`, like in
+  /// `flutter run`. With a generic destination it builds all architectures,
+  /// which fails if a dependency doesn't support one of them.
+  final String? simulatorId;
   final int appServerPort;
   final int testServerPort;
   final bool fullIsolation;
@@ -359,16 +368,19 @@ class IOSAppOptions {
   /// Translates these options into a proper `xcodebuild build-for-testing`
   /// invocation.
   List<String> buildForTestingInvocation() {
+    final destination = switch ((simulator, simulatorId)) {
+      (true, final id?) => 'platform=iOS Simulator,id=$id',
+      (true, null) => 'generic/platform=iOS Simulator',
+      (false, _) => 'generic/platform=iOS',
+    };
+
     final cmd = [
       ...['xcodebuild', 'build-for-testing'],
       ...['-workspace', 'Runner.xcworkspace'],
       ...['-scheme', scheme],
       ...['-configuration', configuration],
       ...['-sdk', if (simulator) 'iphonesimulator' else 'iphoneos'],
-      ...[
-        '-destination',
-        'generic/platform=${simulator ? 'iOS Simulator' : 'iOS'}',
-      ],
+      ...['-destination', destination],
       '-quiet',
       ...['-derivedDataPath', '../build/ios_integ'],
       r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
