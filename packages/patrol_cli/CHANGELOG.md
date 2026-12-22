@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Build only the architecture of the selected iOS simulator in `patrol test` and `patrol develop`,
+  like `flutter run` does. Building for both `arm64` and `x86_64` failed when a dependency, e.g. a
+  SwiftPM binary target, did not support one of them. `patrol build ios --simulator` still builds
+  both.
 - Add `--kernel-only` to `patrol build android` and `patrol build ios`. It compiles only the test
   bundle's Dart kernel, without Gradle or Xcode, to swap into a debug build with runtime discovery.
   See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel). (#3484)

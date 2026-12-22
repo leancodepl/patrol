@@ -816,6 +816,11 @@ class IOSTestBackend {
     }
   }
 
+  /// Returns the path to the most recently modified matching .xctestrun file.
+  ///
+  /// The file name contains the built architectures, so builds for different
+  /// ones (e.g. `patrol test` and `patrol build ios --simulator`) leave
+  /// separate files next to each other.
   // TODO: The path should be joined using platform-specific separator.
   // https://github.com/leancodepl/patrol/issues/1980
   Future<String> xcTestRunPath({
@@ -839,16 +844,20 @@ class IOSTestBackend {
     }
 
     _logger.detail(
-      'Found ${files.length} match(es), the first one will be used',
+      'Found ${files.length} match(es), the most recent one will be used',
     );
+    var newest = files.first;
+    var newestModified = newest.statSync().modified;
     for (final file in files) {
       _logger.detail('Found ${file.absolute.path}');
+      final modified = file.statSync().modified;
+      if (modified.isAfter(newestModified)) {
+        newest = file;
+        newestModified = modified;
+      }
     }
 
-    if (absolutePath) {
-      return files.first.absolute.path;
-    }
-    return files.first.path;
+    return absolutePath ? newest.absolute.path : newest.path;
   }
 
   /// [timestamp] (milliseconds since UNIX epoch) is required for the generation
