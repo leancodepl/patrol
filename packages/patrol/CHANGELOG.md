@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Fix the first test sometimes failing with "Test instrumentation process crashed", or hanging, on
+  Android 14 with the test orchestrator's `clearPackageData:true`. On Android 14, Patrol now closes
+  the app before its process ends, so the system no longer kills the next test's process while
+  cleaning up. This adds about a second per test there. (#3536)
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
