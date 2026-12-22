@@ -53,9 +53,11 @@ local versions. Run `flutter pub get` once in the repository root, or in any of
 the packages, to resolve all of them.
 
 [Melos](https://melos.invertase.dev) runs scripts across the packages. Its
-configuration lives under the `melos:` key in the root `pubspec.yaml`. Activate
-it with `dart pub global activate melos`, then run for example `melos bootstrap`,
-`melos run analyze`, `melos run format` or `melos run test`.
+configuration lives under the `melos:` key in the root `pubspec.yaml`. Install
+it with `dart install melos` (requires Dart 3.10 or newer, and its
+[install directory on your `PATH`](https://dart.dev/tools/dart-install)), then
+run for example `melos bootstrap`, `melos run analyze`, `melos run format` or
+`melos run test`.
 
 ## Running patrol_cli locally
 
