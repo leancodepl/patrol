@@ -27,9 +27,15 @@ jobs:
       - name: Clone repository
         uses: actions/checkout@v4
 
-      # pub.dev, not melos: local resolution would mask a stale patrol_cli constraint.
+      # pub.dev, not the pub workspace: local resolution would mask a stale
+      # patrol_cli constraint.
       - name: Set up Dart
         uses: dart-lang/setup-dart@v1
+
+      - name: Detach from the pub workspace
+        shell: bash
+        run: |
+          sed -i '/^resolution: workspace$/d' pubspec.yaml
 
       - name: Resolve dependencies (from pub.dev)
         run: dart pub get

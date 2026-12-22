@@ -8,13 +8,14 @@ on:
 
 jobs:
   prepare:
-    name: Dart ${{ matrix.dart-version }}
+    name: Flutter ${{ matrix.flutter-version }}
     runs-on: ubuntu-latest
 
     strategy:
       fail-fast: false
       matrix:
-        dart-version: ['3.14']
+        flutter-version: ['3.50.x']
+        flutter-channel: ['stable']
 
     defaults:
       run:
@@ -24,10 +25,13 @@ jobs:
       - name: Clone repository
         uses: actions/checkout@v4
 
-      - name: Set up Dart
-        uses: dart-lang/setup-dart@v1
+      # Flutter, not only Dart: the pub workspace that patrol_gen is a member
+      # of also contains Flutter packages.
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
-          sdk: ${{ matrix.dart-version }}
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: ${{ matrix.flutter-channel }}
 
       - name: dart pub get
         run: dart pub get

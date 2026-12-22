@@ -149,6 +149,96 @@ packages:
     });
   });
 
+  group('getPatrolVersion in a pub workspace', () {
+    late PubspecReader memberReader;
+
+    setUp(() {
+      final memberRoot = fs.directory('/workspace/apps/app')
+        ..createSync(recursive: true);
+      memberReader = PubspecReader(projectRoot: memberRoot);
+    });
+
+    void writePackageConfig(String patrolRootUri) {
+      fs.file('/workspace/.dart_tool/package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+{
+  "configVersion": 2,
+  "packages": [
+    {
+      "name": "app",
+      "rootUri": "../apps/app",
+      "packageUri": "lib/",
+      "languageVersion": "3.9"
+    },
+    {
+      "name": "patrol",
+      "rootUri": "$patrolRootUri",
+      "packageUri": "lib/",
+      "languageVersion": "3.9"
+    }
+  ]
+}
+''');
+    }
+
+    void writePatrolPubspec(String directory, String version) {
+      fs.file('$directory/pubspec.yaml')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+name: patrol
+version: $version
+''');
+    }
+
+    test('reads the version of a patrol package in the workspace', () {
+      writePackageConfig('../packages/patrol');
+      writePatrolPubspec('/workspace/packages/patrol', '4.1.0');
+
+      expect(memberReader.getPatrolVersion(), equals('4.1.0'));
+    });
+
+    test('reads the version of a hosted patrol package', () {
+      writePackageConfig('file:///pub-cache/hosted/pub.dev/patrol-4.0.1');
+      writePatrolPubspec('/pub-cache/hosted/pub.dev/patrol-4.0.1', '4.0.1');
+
+      expect(memberReader.getPatrolVersion(), equals('4.0.1'));
+    });
+
+    test('prefers the pubspec.lock of the project', () {
+      writePackageConfig('../packages/patrol');
+      writePatrolPubspec('/workspace/packages/patrol', '4.1.0');
+      fs.file('/workspace/apps/app/pubspec.lock').writeAsStringSync('''
+packages:
+  patrol:
+    dependency: "direct main"
+    description:
+      name: patrol
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.0.1"
+''');
+
+      expect(memberReader.getPatrolVersion(), equals('4.0.1'));
+    });
+
+    test('returns null when the workspace does not depend on patrol', () {
+      fs.file('/workspace/.dart_tool/package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"configVersion": 2, "packages": []}');
+
+      expect(memberReader.getPatrolVersion(), isNull);
+    });
+
+    test('returns null when the package configuration is invalid', () {
+      fs.file('/workspace/.dart_tool/package_config.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('not json');
+
+      expect(memberReader.getPatrolVersion(), isNull);
+    });
+  });
+
   group('read', () {
     test('returns default config when no patrol section exists', () {
       fs.file('/project/pubspec.yaml').writeAsStringSync('''

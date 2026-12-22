@@ -43,6 +43,22 @@ Using AI tools to write issues, investigate bugs or write code is fine. What mat
 2. **Auto-close for issues without a response.** Issues labeled `waiting for response` are closed automatically after 7 days. You can always reopen with the missing details.
 3. **Human triage.** A maintainer reviews complete issues and PRs, labels them, and asks follow-up questions if needed. We go through new items regularly, but we can't promise a response time — the team works on Patrol alongside other projects. A complete issue with a minimal reproduction is by far the fastest way to get a fix.
 
+## Setting up the repository
+
+The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces):
+every package, example and dev app in it is a member of the workspace that's
+defined in the root `pubspec.yaml`. All of them share a single resolution,
+locked in the root `pubspec.lock`, and the packages depend on each other's
+local versions. Run `flutter pub get` once in the repository root, or in any of
+the packages, to resolve all of them.
+
+[Melos](https://melos.invertase.dev) runs scripts across the packages. Its
+configuration lives under the `melos:` key in the root `pubspec.yaml`. Install
+it with `dart install melos` (requires Dart 3.10 or newer, and its
+[install directory on your `PATH`](https://dart.dev/tools/dart-install)), then
+run for example `melos bootstrap`, `melos run analyze`, `melos run format` or
+`melos run test`.
+
 ## Running patrol_cli locally
 
 If you want to work with a local version of patrol_cli, you can pick one of two approaches:

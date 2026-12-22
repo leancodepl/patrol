@@ -7,6 +7,8 @@ issue_tracker: https://github.com/leancodepl/patrol/issues?q=is%3Aopen+is%3Aissu
 environment:
   sdk: '>=3.8.0 <4.0.0'
 
+resolution: workspace
+
 dev_dependencies:
   leancode_lint: ^28.0.0
   mocktail: ^1.0.1

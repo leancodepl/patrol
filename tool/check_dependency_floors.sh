@@ -6,20 +6,22 @@
 #
 #   tool/check_dependency_floors.sh <package>
 #
-# Every other check resolves the siblings through the path overrides that
-# `melos bootstrap` writes to pubspec_overrides.yaml, and so does
-# `pub publish --dry-run`. Users get no overrides, so a constraint whose floor
-# lacks API the package calls goes unnoticed: patrol_cli shipped `adb: ^0.6.0`
-# while calling `Adb.pull`, added in adb 0.6.1.
+# Every other check resolves the siblings from their paths through the pub
+# workspace, and so does `pub publish --dry-run`. Users get no workspace, so a
+# constraint whose floor lacks API the package calls goes unnoticed: patrol_cli
+# shipped `adb: ^0.6.0` while calling `Adb.pull`, added in adb 0.6.1.
 #
 # A floor that isn't on pub.dev yet is accepted only if it is the sibling's
 # version in this tree, i.e. on a branch stacked on the sibling's release,
 # which is published first. It is then resolved from its path, and so are its
 # own unpublished siblings.
 #
-# Rewrites the package's pubspec_overrides.yaml, pubspec.lock and
-# analysis_options.yaml. Undo with `melos bootstrap` and
-# `git checkout -- packages/<package>/analysis_options.yaml`.
+# Detaches the package from the pub workspace, so it rewrites the package's
+# pubspec.yaml, pubspec_overrides.yaml, pubspec.lock and analysis_options.yaml.
+# Undo with
+# `git checkout -- packages/<package>/pubspec.yaml packages/<package>/analysis_options.yaml`,
+# `rm packages/<package>/pubspec_overrides.yaml packages/<package>/pubspec.lock`
+# and `flutter pub get`.
 #
 set -euo pipefail
 
@@ -120,6 +122,10 @@ for dep in $direct; do
 done
 
 cd "packages/$pkg"
+
+# Detach the package from the workspace, so that it resolves on its own.
+sed -i.bak '/^resolution: workspace$/d' pubspec.yaml
+rm -f pubspec.yaml.bak
 
 rm -f pubspec_overrides.yaml
 if [ -n "$overrides" ]; then
