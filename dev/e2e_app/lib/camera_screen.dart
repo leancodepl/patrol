@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:e2e_app/keys.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -38,11 +40,11 @@ class _CameraScreenState extends State<CameraScreen> {
           );
         }
       }
-    } catch (e) {
+    } catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error taking photo: $e'),
+            content: Text('Error taking photo: $err'),
             backgroundColor: Colors.red,
           ),
         );
@@ -72,11 +74,11 @@ class _CameraScreenState extends State<CameraScreen> {
           );
         }
       }
-    } catch (e) {
+    } catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error selecting photos: $e'),
+            content: Text('Error selecting photos: $err'),
             backgroundColor: Colors.red,
           ),
         );

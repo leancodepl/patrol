@@ -147,7 +147,7 @@ class McpCommand extends PatrolCommand {
     final server = _server = _buildServer(session);
     final transport = StdioServerTransport(stdout: _protocolStdout);
 
-    return io.IOOverrides.runZoned(
+    return await io.IOOverrides.runZoned(
       stdout: () => session.capturingStdout,
       stderr: () => session.capturingStderr,
       () => _serve(server, session, transport),

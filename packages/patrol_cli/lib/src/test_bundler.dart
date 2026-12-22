@@ -320,9 +320,9 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
   /// Output:
   /// ```dart
   /// '''
-  /// import 'example_test.dart' as example_test;
-  /// import 'permissions/permissions_location_test.dart' as permissions__permissions_location_test;
-  /// import '../integration_test/app_test.dart' as integration_test__app_test;
+  /// import 'example_test.dart' as example_test$;
+  /// import 'permissions/permissions_location_test.dart' as permissions__permissions_location_test$;
+  /// import '../integration_test/app_test.dart' as integration_test__app_test$;
   /// '''
   /// ```
   @visibleForTesting
@@ -339,7 +339,7 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
         web: web,
       );
       final testName = _createTestName(testDirectory, testFilePath);
-      imports.add("import '$importPath' as $testName;");
+      imports.add("import '$importPath' as ${_createImportAlias(testName)};");
     }
 
     return imports.join('\n');
@@ -358,8 +358,8 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
   ///
   /// ```dart
   /// '''
-  /// group('permissions.permissions_location_test', permissions_location_test.main);
-  /// group('example_test', example_test.main);
+  /// group('permissions.permissions_location_test', permissions__permissions_location_test$.main);
+  /// group('example_test', example_test$.main);
   /// '''
   /// ```
   @visibleForTesting
@@ -368,7 +368,7 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
     for (final testFilePath in testFilePaths) {
       final testName = _createTestName(testDirectory, testFilePath);
       final groupName = testName.replaceAll('__', '.');
-      final testEntrypoint = '$testName.main';
+      final testEntrypoint = '${_createImportAlias(testName)}.main';
       groups.add("group('$groupName', $testEntrypoint);");
     }
     return groups.join('\n');
@@ -401,8 +401,16 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
     return relativeTestFilePath.replaceAll(_fs.path.separator, '/');
   }
 
-  /// Builds a valid Dart identifier used as the import alias (and, after
-  /// replacing `__` with `.`, the group name) for [testFilePath].
+  /// Returns the import alias of the test file named [testName].
+  ///
+  /// A `$` is appended, so that the alias can't clash with a Dart keyword or a
+  /// name the bundle uses. [_createTestName] never produces a `$`, so aliases
+  /// of different test files stay different.
+  String _createImportAlias(String testName) => '$testName\$';
+
+  /// Builds a valid Dart identifier used for the import alias (see
+  /// [_createImportAlias]) and, after replacing `__` with `.`, the group name
+  /// of [testFilePath].
   ///
   /// The name is derived from the path of the test file relative to the
   /// configured [testDirectory]. Any character that is not allowed in a Dart

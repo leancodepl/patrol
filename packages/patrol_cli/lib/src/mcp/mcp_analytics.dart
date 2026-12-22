@@ -86,9 +86,9 @@ final class McpAnalytics {
   /// outcome or why it did not run; for every other tool, whether it answered.
   static String outcomeOf(String tool, CallToolResult result) {
     if (tool != 'run' && tool != 'test') {
-      return result.isError == true ? 'error' : 'ok';
+      return result.isError ? 'error' : 'ok';
     }
-    if (result.isError == true) {
+    if (result.isError) {
       return 'refused';
     }
     final status = result.structuredContent;
@@ -149,7 +149,7 @@ final class McpAnalytics {
       return null;
     }
     // A wrapper that reads stdin waits on it until the timeout.
-    unawaited(process.stdin.close().catchError((Object _) {}));
+    process.stdin.close().ignore();
     final stdout = process.stdout.transform(utf8.decoder).join();
     unawaited(process.stderr.drain<void>());
     try {

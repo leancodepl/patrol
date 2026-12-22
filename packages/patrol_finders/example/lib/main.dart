@@ -1,3 +1,5 @@
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:patrol_finders_example/loading_screen.dart';
 import 'package:patrol_finders_example/overlay_screen.dart';
@@ -142,19 +144,25 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const LoadingScreen()),
+              MaterialPageRoute<void>(
+                builder: (context) => const LoadingScreen(),
+              ),
             ),
             child: const Text('Open loading screen'),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const OverlayScreen()),
+              MaterialPageRoute<void>(
+                builder: (context) => const OverlayScreen(),
+              ),
             ),
             child: const Text('Open overlay screen'),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ScrollingScreen()),
+              MaterialPageRoute<void>(
+                builder: (context) => const ScrollingScreen(),
+              ),
             ),
             child: const Text('Open scrolling screen'),
           ),

@@ -1,5 +1,4 @@
 include: package:leancode_lint/analysis_options.yaml
 
-analyzer:
-  plugins:
-    - custom_lint
+plugins:
+  leancode_lint: ^28.0.0

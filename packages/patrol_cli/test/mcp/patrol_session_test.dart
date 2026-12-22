@@ -1735,7 +1735,7 @@ packages:
       fake.onTestsCompleted?.call(
         const TestCompletionResult(success: false, error: 'app crashed'),
       );
-      return run;
+      return await run;
     });
 
     expect(result.status.testState, TestState.finishedFailed);

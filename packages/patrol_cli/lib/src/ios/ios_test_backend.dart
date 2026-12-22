@@ -225,7 +225,7 @@ class IOSTestBackend {
   }) async {
     final outputDir = kernelOutputDirectory(_rootDirectory, 'ios');
     final versionParts = appVersion?.split('+');
-    return assembleKernel(
+    return await assembleKernel(
       options.toKernelAssembleInvocation(
         outputDir: outputDir.path,
         defaultFlavor: defaultFlavor,

@@ -116,7 +116,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
 
     final input = stringArg('input');
     if (input != null) {
-      return _runPrebuiltWeb(input);
+      return await _runPrebuiltWeb(input);
     }
     if (stringArg('base-url') != null) {
       _logger.err('--base-url only applies to a web artifact. Pass --input.');

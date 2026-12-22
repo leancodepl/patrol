@@ -4,9 +4,9 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   app_links_linux
-  file_saver
   file_selector_linux
   flutter_timezone
+  file_saver
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

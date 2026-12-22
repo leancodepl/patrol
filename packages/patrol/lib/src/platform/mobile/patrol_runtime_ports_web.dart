@@ -1,7 +1,5 @@
 /// Web stub: runtime port injection is iOS/macOS-only.
-class PatrolRuntimePorts {
-  PatrolRuntimePorts._();
-
+abstract final class PatrolRuntimePorts {
   /// No-op on web.
   static Future<void> resolveNativeServerHost() async {}
 

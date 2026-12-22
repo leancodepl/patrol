@@ -28,9 +28,7 @@ import 'package:vm_service/vm_service_io.dart' as vms;
 /// to a comma-separated set of package regexps (matched against the package
 /// name from `package_config.json`). Defaults to including everything except
 /// `dart:`/`package:flutter/`/`package:flutter_test/`/`package:patrol`.
-class DeviceFarmCoverage {
-  DeviceFarmCoverage._();
-
+abstract final class DeviceFarmCoverage {
   /// Whether the coverage hook is enabled. Wired via `--dart-define`.
   ///
   /// The `PATROL_BS_COVERAGE*` names from patrol 4.x still work; the

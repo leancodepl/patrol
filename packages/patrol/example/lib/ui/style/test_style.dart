@@ -1,4 +1,6 @@
 import 'package:example/ui/style/colors.dart';
+// package:cupertino_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 
 abstract class PTTextStyles {

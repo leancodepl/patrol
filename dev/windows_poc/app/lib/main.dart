@@ -1,3 +1,5 @@
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 void main() {
@@ -47,10 +49,7 @@ class _DemoHomePageState extends State<DemoHomePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Patrol × Windows'),
-        centerTitle: false,
-      ),
+      appBar: AppBar(title: const Text('Patrol × Windows'), centerTitle: false),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
@@ -78,10 +77,7 @@ class _DemoHomePageState extends State<DemoHomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'In-app actions',
-                    style: theme.textTheme.titleMedium,
-                  ),
+                  Text('In-app actions', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 12),
                   Text(
                     '$_actions',
@@ -114,10 +110,7 @@ class _DemoHomePageState extends State<DemoHomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Live status',
-                    style: theme.textTheme.titleMedium,
-                  ),
+                  Text('Live status', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
                   Text(
                     _status,

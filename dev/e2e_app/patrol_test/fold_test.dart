@@ -3,45 +3,43 @@
 
 import 'dart:io';
 
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'common.dart';
 
 // Needs a foldable device, such as the iPhone Duo simulator or a Pixel Fold.
 void main() {
-  patrol(
-    'app moves between the displays when the device folds',
-    ($) async {
-      await createApp($);
+  patrol('app moves between the displays when the device folds', ($) async {
+    await createApp($);
 
-      await $.platform.mobile.setFoldPosture(FoldPosture.closed);
-      final closedSize = $.tester.view.physicalSize;
-      final closedFrame = await _getAppFrame($);
+    await $.platform.mobile.setFoldPosture(FoldPosture.closed);
+    final closedSize = $.tester.view.physicalSize;
+    final closedFrame = await _getAppFrame($);
 
-      await $.platform.mobile.setFoldPosture(FoldPosture.open);
-      final openSize = $.tester.view.physicalSize;
-      expect(openSize, isNot(closedSize));
-      expect(await _getAppFrame($), isNot(closedFrame));
+    await $.platform.mobile.setFoldPosture(FoldPosture.open);
+    final openSize = $.tester.view.physicalSize;
+    expect(openSize, isNot(closedSize));
+    expect(await _getAppFrame($), isNot(closedFrame));
 
-      await $(FloatingActionButton).tap();
-      expect($(#counterText).text, '1');
+    await $(FloatingActionButton).tap();
+    expect($(#counterText).text, '1');
 
-      await $.platform.mobile.setFoldPosture(FoldPosture.halfOpen);
-      expect($.tester.view.physicalSize, openSize);
+    await $.platform.mobile.setFoldPosture(FoldPosture.halfOpen);
+    expect($.tester.view.physicalSize, openSize);
 
-      await $.platform.mobile.setFoldPosture(FoldPosture.closed);
-      expect($.tester.view.physicalSize, closedSize);
-      expect(await _getAppFrame($), closedFrame);
+    await $.platform.mobile.setFoldPosture(FoldPosture.closed);
+    expect($.tester.view.physicalSize, closedSize);
+    expect(await _getAppFrame($), closedFrame);
 
-      await $(FloatingActionButton).tap();
-      expect($(#counterText).text, '2');
+    await $(FloatingActionButton).tap();
+    expect($(#counterText).text, '2');
 
-      if (Platform.isAndroid) {
-        await $.platform.android.resetFoldPosture();
-      }
-    },
-    tags: ['android', 'ios', 'foldable'],
-  );
+    if (Platform.isAndroid) {
+      await $.platform.android.resetFoldPosture();
+    }
+  }, tags: ['android', 'ios', 'foldable']);
 }
 
 Future<Rectangle> _getAppFrame(PatrolIntegrationTester $) async {

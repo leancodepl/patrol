@@ -7,9 +7,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:patrol/src/platform/contracts/contracts.dart';
 import 'package:shelf/shelf.dart';
-
-import 'contracts.dart';
 
 abstract class PatrolAppServiceServer {
   FutureOr<Response> handle(Request request) async {
