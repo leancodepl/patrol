@@ -1,13 +1,9 @@
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
-import 'package:patrol_cli/src/crossplatform/app_options.dart';
-import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/reuse_build/android_kernel_swapper.dart';
 import 'package:patrol_cli/src/reuse_build/build_reuse.dart';
-import 'package:patrol_cli/src/reuse_build/kernel_compiler.dart';
 import 'package:patrol_cli/src/reuse_build/native_fingerprint.dart';
-import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/testing.dart';
 import 'package:test/test.dart';
 
@@ -59,78 +55,6 @@ void main() {
     test('returns null without a test APK', () {
       touch('build/app/outputs/apk/debug/app-debug.apk');
       expect(AndroidApks.locateBuilt(root, buildMode: 'debug'), isNull);
-    });
-  });
-
-  group('KernelCompiler.bundleInvocation', () {
-    test('passes the dart-defines and the flavor', () {
-      final cmd = KernelCompiler.bundleInvocation(
-        const FlutterAppOptions(
-          command: FlutterCommand('flutter'),
-          target: '/app/patrol_test/test_bundle.dart',
-          flavor: 'dev',
-          buildMode: BuildMode.debug,
-          dartDefines: {'PATROL_WAIT': '0', 'API': 'staging'},
-          dartDefineFromFilePaths: ['defines.json'],
-          buildName: null,
-          buildNumber: null,
-        ),
-        platform: ReusePlatform.iosSimulator,
-        assetDir: '/out/flutter_assets',
-        depfile: '/out/kernel_blob.bin.d',
-      );
-
-      expect(cmd.take(3), ['flutter', 'build', 'bundle']);
-      expect(cmd, containsAllInOrder(['--target-platform', 'ios']));
-      expect(
-        cmd,
-        containsAllInOrder(['--target', '/app/patrol_test/test_bundle.dart']),
-      );
-      expect(cmd, containsAllInOrder(['--dart-define', 'API=staging']));
-      expect(
-        cmd,
-        containsAllInOrder(['--dart-define', 'FLUTTER_APP_FLAVOR=dev']),
-      );
-      // Their contents are already in dartDefines.
-      expect(cmd, isNot(contains('--dart-define-from-file')));
-    });
-  });
-
-  group('KernelCompiler.assembleIOSInvocation', () {
-    test('builds a release App.framework with the dart-defines', () {
-      final cmd = KernelCompiler.assembleIOSInvocation(
-        const FlutterAppOptions(
-          command: FlutterCommand('flutter'),
-          target: '/app/patrol_test/test_bundle.dart',
-          flavor: 'dev',
-          buildMode: BuildMode.release,
-          dartDefines: {'A': '1'},
-          dartDefineFromFilePaths: [],
-          buildName: null,
-          buildNumber: null,
-        ),
-        configuration: 'Release-dev',
-        sdkRoot: '/sdk',
-        outputDir: '/out',
-        sourceRoot: '/app/ios',
-      );
-
-      expect(cmd.take(2), ['flutter', 'assemble']);
-      expect(
-        cmd,
-        containsAll([
-          '--output=/out/',
-          '-dBuildMode=release',
-          '-dFlavor=dev',
-          '-dConfiguration=Release-dev',
-          '-dIosArchs=arm64',
-          '-dSdkRoot=/sdk',
-          '-dTreeShakeIcons=true',
-          // base64 of `A=1`
-          '--DartDefines=QT0x',
-        ]),
-      );
-      expect(cmd.last, 'release_ios_bundle_flutter_assets');
     });
   });
 

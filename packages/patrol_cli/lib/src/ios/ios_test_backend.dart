@@ -29,7 +29,6 @@ import 'package:patrol_cli/src/ios/ios_host_server.dart';
 import 'package:patrol_cli/src/ios/ios_video_recording_manager.dart';
 import 'package:patrol_cli/src/ios/simulator_hinge.dart';
 import 'package:patrol_cli/src/ios/xcode_runner_setup.dart';
-import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
 import 'package:platform/platform.dart';
@@ -208,19 +207,13 @@ class IOSTestBackend {
     required String? defaultFlavor,
   }) async {
     final outputDir = kernelOutputDirectory(_rootDirectory, 'ios');
-    final versionParts = appVersion?.split('+');
     return await assembleKernel(
       options.toKernelAssembleInvocation(
         outputDir: outputDir.path,
         defaultFlavor: defaultFlavor,
         dartDefines: {
           ...dartDefines,
-          ...await _flutterDartDefines(
-            options.flutter.command,
-            buildName: options.flutter.buildName ?? versionParts?.first,
-            buildNumber:
-                options.flutter.buildNumber ?? versionParts?.elementAtOrNull(1),
-          ),
+          ...await _flutterDartDefines(options.flutter, appVersion: appVersion),
         },
       ),
       outputDir: outputDir,
@@ -230,13 +223,63 @@ class IOSTestBackend {
     );
   }
 
+  /// Compiles only the `App.framework` the release build for physical devices
+  /// from [options] would hold, without `xcodebuild`. It isn't signed.
+  ///
+  /// The other parameters are the ones [buildKernel] takes.
+  Future<Directory> buildAppFramework(
+    IOSAppOptions options, {
+    required Map<String, String> dartDefines,
+    required String? appVersion,
+    required String? defaultFlavor,
+  }) async {
+    final outputDir = _rootDirectory
+        .childDirectory('build')
+        .childDirectory('patrol')
+        .childDirectory('app_framework');
+    if (outputDir.existsSync()) {
+      outputDir.deleteSync(recursive: true);
+    }
+    outputDir.createSync(recursive: true);
+
+    final sdk = await _processManager.run([
+      'xcrun',
+      ...['--sdk', 'iphoneos'],
+      '--show-sdk-path',
+    ], runInShell: true);
+    if (sdk.exitCode != 0) {
+      throwToolExit('Failed to find the iOS SDK: ${sdk.stdErr}');
+    }
+
+    await runFlutterAssemble(
+      options.toAppFrameworkAssembleInvocation(
+        outputDir: outputDir.path,
+        sdkRoot: sdk.stdOut.trim(),
+        sourceRoot: _rootDirectory.childDirectory('ios').path,
+        defaultFlavor: defaultFlavor,
+        dartDefines: {
+          ...dartDefines,
+          ...await _flutterDartDefines(options.flutter, appVersion: appVersion),
+        },
+      ),
+      subject: 'App.framework',
+      rootDirectory: _rootDirectory,
+      processManager: _processManager,
+      logger: _logger,
+    );
+    return outputDir.childDirectory('App.framework');
+  }
+
   /// The defines `flutter build` adds to every build: the app's build name and
   /// number from Flutter 3.47, and the Flutter SDK's version.
   Future<Map<String, String>> _flutterDartDefines(
-    FlutterCommand command, {
-    required String? buildName,
-    required String? buildNumber,
+    FlutterAppOptions flutter, {
+    required String? appVersion,
   }) async {
+    final command = flutter.command;
+    final versionParts = appVersion?.split('+');
+    final buildName = flutter.buildName ?? versionParts?.first;
+    final buildNumber = flutter.buildNumber ?? versionParts?.elementAtOrNull(1);
     final result = await _processManager.run([
       command.executable,
       ...command.arguments,

@@ -5,7 +5,6 @@ import 'package:patrol_cli/src/analytics/analytics.dart' show cleanJsonResult;
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/reuse_build/android_kernel_swapper.dart';
 import 'package:patrol_cli/src/reuse_build/ios_build_patcher.dart';
-import 'package:patrol_cli/src/reuse_build/kernel_compiler.dart';
 import 'package:patrol_cli/src/reuse_build/native_fingerprint.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/platform.dart';
@@ -167,13 +166,11 @@ class BuildReuseCache {
 class BuildReuseTools {
   const BuildReuseTools({
     required this.cache,
-    required this.kernelCompiler,
     required this.androidSwapper,
     required this.iosPatcher,
   });
 
   final BuildReuseCache cache;
-  final KernelCompiler kernelCompiler;
   final AndroidKernelSwapper androidSwapper;
   final IOSBuildPatcher iosPatcher;
 }

@@ -897,10 +897,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         artifacts = _ReusedBuild(
           apks: await _reuse.androidSwapper.swap(
             base: base.apks!,
-            kernel: await _reuse.kernelCompiler.compile(
-              flutterOpts,
-              platform: platform,
-            ),
+            kernel: await _androidTestBackend.buildKernel(androidOpts),
             outputDir: outputDir,
             javaHome: () => _androidTestBackend.findJavaHome(flutterCommand),
           ),
@@ -910,9 +907,11 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           products: await _reuse.iosPatcher.swapKernel(
             products: base.products!,
             configuration: iosOpts.configuration,
-            kernel: await _reuse.kernelCompiler.compile(
-              flutterOpts,
-              platform: platform,
+            kernel: await _iosTestBackend.buildKernel(
+              iosOpts,
+              dartDefines: flutterOpts.dartDefines,
+              appVersion: _pubspecReader.getAppVersion(),
+              defaultFlavor: _pubspecReader.getDefaultFlavor(),
             ),
             outputDir: outputDir.childDirectory('Products'),
           ),
@@ -922,9 +921,11 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           products: await _reuse.iosPatcher.swapAppFramework(
             products: base.products!,
             configuration: iosOpts.configuration,
-            appFramework: await _reuse.kernelCompiler.compileIOSAppFramework(
-              flutterOpts,
-              configuration: iosOpts.configuration,
+            appFramework: await _iosTestBackend.buildAppFramework(
+              iosOpts,
+              dartDefines: flutterOpts.dartDefines,
+              appVersion: _pubspecReader.getAppVersion(),
+              defaultFlavor: _pubspecReader.getDefaultFlavor(),
             ),
             outputDir: outputDir.childDirectory('Products'),
           ),

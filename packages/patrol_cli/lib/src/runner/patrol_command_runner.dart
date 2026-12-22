@@ -39,7 +39,6 @@ import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/reuse_build/android_kernel_swapper.dart';
 import 'package:patrol_cli/src/reuse_build/build_reuse.dart';
 import 'package:patrol_cli/src/reuse_build/ios_build_patcher.dart';
-import 'package:patrol_cli/src/reuse_build/kernel_compiler.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart' show addGlobalFlags;
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -186,11 +185,6 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
 
     final testFinderFactory = TestFinderFactory(rootDirectory: rootDirectory);
 
-    final kernelCompiler = KernelCompiler(
-      processManager: _processManager,
-      rootDirectory: rootDirectory,
-      logger: _logger,
-    );
     final buildReuseTools = BuildReuseTools(
       cache: BuildReuseCache(
         rootDirectory: rootDirectory,
@@ -198,7 +192,6 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
         platform: _platform,
         logger: _logger,
       ),
-      kernelCompiler: kernelCompiler,
       androidSwapper: AndroidKernelSwapper(
         processManager: _processManager,
         platform: _platform,

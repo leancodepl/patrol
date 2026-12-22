@@ -275,5 +275,43 @@ void main() {
 
       expect(assembleInvocation, contains('-dFlavor=dev'));
     });
+
+    test('builds the release App.framework with the same defines', () async {
+      when(
+        () => processManager.run([
+          'xcrun',
+          '--sdk',
+          'iphoneos',
+          '--show-sdk-path',
+        ], runInShell: true),
+      ).thenAnswer((_) async => ProcessResult(0, 0, '/sdk\n', ''));
+
+      final framework = await backend.buildAppFramework(
+        iosOpts(flutterOpts()),
+        dartDefines: {'FOO': 'bar'},
+        appVersion: '1.2.3+4',
+        defaultFlavor: 'dev',
+      );
+
+      expect(framework.path, '/app/build/patrol/app_framework/App.framework');
+      expect(
+        assembleInvocation,
+        containsAll([
+          '-dBuildMode=release',
+          '-dFlavor=dev',
+          '-dSdkRoot=/sdk',
+          '-dSrcRoot=/app/ios',
+        ]),
+      );
+      expect(assembleInvocation.last, 'release_ios_bundle_flutter_assets');
+      expect(
+        decodedDartDefines(assembleInvocation),
+        allOf(
+          containsPair('FOO', 'bar'),
+          containsPair('FLUTTER_BUILD_NAME', '1.2.3'),
+          containsPair('FLUTTER_VERSION', '3.47.8'),
+        ),
+      );
+    });
   });
 }

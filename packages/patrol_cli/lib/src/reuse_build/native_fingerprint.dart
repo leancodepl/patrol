@@ -16,12 +16,6 @@ enum ReusePlatform {
 
   final String id;
 
-  /// The value passed to `flutter build bundle --target-platform`.
-  String get bundleTargetPlatform => switch (this) {
-    ReusePlatform.android => 'android-arm64',
-    ReusePlatform.iosSimulator || ReusePlatform.iosDevice => 'ios',
-  };
-
   bool get isIOS => this != ReusePlatform.android;
 }
 

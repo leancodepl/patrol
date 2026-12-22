@@ -12,6 +12,33 @@ Directory kernelOutputDirectory(Directory rootDirectory, String platform) =>
         .childDirectory('kernel')
         .childDirectory(platform);
 
+/// Runs a `flutter assemble` [invocation], which compiles [subject].
+Future<void> runFlutterAssemble(
+  List<String> invocation, {
+  required String subject,
+  required Directory rootDirectory,
+  required ProcessManager processManager,
+  required Logger logger,
+}) async {
+  final task = logger.task('Compiling $subject');
+
+  // `flutter assemble` reads the project from its working directory.
+  final result = await processManager.run(
+    invocation,
+    runInShell: true,
+    workingDirectory: rootDirectory.path,
+  );
+  if (result.exitCode != 0) {
+    final cause = '`flutter assemble` exited with code ${result.exitCode}';
+    task.fail('Failed to compile $subject ($cause)');
+    logger
+      ..err(result.stdOut)
+      ..err(result.stdErr);
+    throwToolExit(cause);
+  }
+  task.complete('Compiled $subject');
+}
+
 /// Runs a `flutter assemble` [invocation] whose `--output` is [outputDir], and
 /// copies the compiled `app.dill` there.
 Future<File> assembleKernel(
@@ -22,22 +49,13 @@ Future<File> assembleKernel(
   required Logger logger,
 }) async {
   outputDir.createSync(recursive: true);
-  final task = logger.task('Compiling Dart kernel');
-
-  // `flutter assemble` reads the project from its working directory.
-  final result = await processManager.run(
+  await runFlutterAssemble(
     invocation,
-    runInShell: true,
-    workingDirectory: rootDirectory.path,
+    subject: 'Dart kernel',
+    rootDirectory: rootDirectory,
+    processManager: processManager,
+    logger: logger,
   );
-  if (result.exitCode != 0) {
-    final cause = '`flutter assemble` exited with code ${result.exitCode}';
-    task.fail('Failed to compile Dart kernel ($cause)');
-    logger
-      ..err(result.stdOut)
-      ..err(result.stdErr);
-    throwToolExit(cause);
-  }
 
   // `--build-outputs` leaves out everything under .dart_tool, app.dill
   // included, so find the build directory by the id assemble records in
@@ -46,12 +64,10 @@ Future<File> assembleKernel(
       .childFile('.last_build_id')
       .readAsStringSync()
       .trim();
-  final kernel = rootDirectory
+  return rootDirectory
       .childDirectory('.dart_tool')
       .childDirectory('flutter_build')
       .childDirectory(buildId)
       .childFile('app.dill')
       .copySync(outputDir.childFile('app.dill').path);
-  task.complete('Compiled Dart kernel');
-  return kernel;
 }
