@@ -10,6 +10,7 @@ import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/reuse_build/android_kernel_swapper.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:platform/testing.dart';
 import 'package:test/test.dart';
@@ -407,6 +408,143 @@ void main() {
         await androidTestBackend.installTestUtilApks(androidDevice);
 
         verifyNever(() => logger.warn(any()));
+      });
+    });
+
+    group('executeReusedBuild', () {
+      late List<List<String>> runs;
+
+      Future<String> execute(AndroidTestLayout testLayout) async {
+        fs.file('app.apk').createSync();
+        fs.file('test.apk').createSync();
+        fs.file('android/app/build.gradle.kts')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'testInstrumentationRunnerArguments["clearPackageData"] = "true"',
+          );
+        await androidTestBackend.executeReusedBuild(
+          AndroidAppOptions(
+            flutter: const FlutterAppOptions(
+              command: FlutterCommand('flutter'),
+              target: 'patrol_test/test_bundle.dart',
+              buildMode: BuildMode.debug,
+              flavor: null,
+              buildName: null,
+              buildNumber: null,
+              dartDefines: {},
+              dartDefineFromFilePaths: [],
+            ),
+            packageName: 'com.example',
+            appServerPort: 1,
+            testServerPort: 2,
+            uninstall: false,
+            testLayout: testLayout,
+          ),
+          androidDevice,
+          apks: AndroidApks(app: fs.file('app.apk'), test: fs.file('test.apk')),
+          showFlutterLogs: false,
+          hideTestSteps: false,
+          clearTestSteps: false,
+        );
+        final started = verify(
+          () => processManager.start(captureAny()),
+        ).captured.single;
+        return (started as List<Object>).last as String;
+      }
+
+      setUp(() {
+        when(() => logger.task(any())).thenReturn(MockTask());
+        when(() => process.pid).thenReturn(1);
+        when(() => process.kill()).thenReturn(true);
+        when(
+          () => adb.logcat(
+            device: any(named: 'device'),
+            arguments: any(named: 'arguments'),
+            filter: any(named: 'filter'),
+          ),
+        ).thenAnswer((_) async => process);
+        when(
+          () => adb.uninstall(any(), device: any(named: 'device')),
+        ).thenAnswer((_) async => ProcessResult(0, 0, '', ''));
+        when(
+          () => processManager.start(any()),
+        ).thenAnswer((_) async => process);
+
+        runs = [];
+        when(
+          () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+        ).thenAnswer((invocation) async {
+          final cmd = (invocation.positionalArguments.first as List)
+              .cast<String>();
+          final firstInstall =
+              cmd.contains('install') &&
+              !runs.any((run) => run.last == cmd.last);
+          runs.add(cmd);
+          return firstInstall && !cmd.contains('-g')
+              ? ProcessResult(0, 1, '', 'INSTALL_FAILED_UPDATE_INCOMPATIBLE')
+              : ProcessResult(0, 0, '', '');
+        });
+
+        androidTestBackend.androidTestUtilDirectory
+            .childFile('orchestrator-1.5.1.apk')
+            .createSync(recursive: true);
+      });
+
+      test('uninstalls apps of another key by their built IDs', () async {
+        for (final (apk, id) in [
+          ('build/app/outputs/apk/debug/app-debug.apk', 'com.example.custom'),
+          (
+            'build/patrolTest/outputs/apk/debug/patrolTest-debug.apk',
+            'com.example.tests',
+          ),
+        ]) {
+          final file = fs.file(apk)..createSync(recursive: true);
+          file.parent
+              .childFile('output-metadata.json')
+              .writeAsStringSync(
+                jsonEncode({
+                  'applicationId': id,
+                  'variantName': 'debug',
+                  'elements': [
+                    {'outputFile': file.basename},
+                  ],
+                }),
+              );
+        }
+
+        final command = await execute(AndroidTestLayout.selfInstrumenting);
+
+        verify(
+          () => adb.uninstall('com.example.custom', device: androidDeviceId),
+        ).called(1);
+        verify(
+          () => adb.uninstall('com.example.tests', device: androidDeviceId),
+        ).called(1);
+        expect(command, contains('-e patrolAppId com.example.custom '));
+        expect(
+          command,
+          contains('-e targetInstrumentation com.example.tests/'),
+        );
+      });
+
+      test('installs the orchestrator the build exported', () async {
+        await execute(AndroidTestLayout.selfInstrumenting);
+
+        expect(
+          runs.map((run) => run.last),
+          contains(endsWith('android_test_util/orchestrator-1.5.1.apk')),
+        );
+      });
+
+      test('passes clearPackageData only to in-app tests', () async {
+        expect(
+          await execute(AndroidTestLayout.inApp),
+          contains('-e clearPackageData true'),
+        );
+        expect(
+          await execute(AndroidTestLayout.selfInstrumenting),
+          isNot(contains('clearPackageData')),
+        );
       });
     });
 

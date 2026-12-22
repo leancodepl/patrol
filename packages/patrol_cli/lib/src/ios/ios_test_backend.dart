@@ -29,7 +29,6 @@ import 'package:patrol_cli/src/ios/ios_host_server.dart';
 import 'package:patrol_cli/src/ios/ios_video_recording_manager.dart';
 import 'package:patrol_cli/src/ios/simulator_hinge.dart';
 import 'package:patrol_cli/src/ios/xcode_runner_setup.dart';
-import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
 import 'package:platform/platform.dart';
@@ -117,23 +116,7 @@ class IOSTestBackend {
         );
       }
 
-      final runnerSetup = _runnerSetup
-        ..prepareBuild(emitTestManifest: options.emitTestManifest);
-
-      if (options.emitTestManifest) {
-        final manifestPath = await TestManifestGenerator(
-          processManager: _processManager,
-          rootDirectory: _rootDirectory,
-          logger: _logger,
-        ).generate(options.flutter, scope, targetPlatform: TargetPlatform.iOS);
-        if (manifestPath == null) {
-          throwToolExit(
-            'Build-time test discovery failed; fix the errors above, or pass '
-            '--no-emit-test-manifest to use runtime discovery.',
-          );
-        }
-        runnerSetup.generateTests(manifestPath);
-      }
+      await _prepareTestDiscovery(options, scope);
 
       // flutter build ios --config-only
 
@@ -174,7 +157,7 @@ class IOSTestBackend {
       exitCode = await process.exitCode;
       if (exitCode == 0) {
         task.complete('Completed building $subject');
-        runnerSetup.recordBuild(emitTestManifest: options.emitTestManifest);
+        _runnerSetup.recordBuild(emitTestManifest: options.emitTestManifest);
       } else if (exitCode == _xcodebuildInterrupted) {
         const cause = 'xcodebuild was interrupted';
         task.fail('Failed to execute tests of $subject ($cause)');
@@ -224,19 +207,13 @@ class IOSTestBackend {
     required String? defaultFlavor,
   }) async {
     final outputDir = kernelOutputDirectory(_rootDirectory, 'ios');
-    final versionParts = appVersion?.split('+');
     return await assembleKernel(
       options.toKernelAssembleInvocation(
         outputDir: outputDir.path,
         defaultFlavor: defaultFlavor,
         dartDefines: {
           ...dartDefines,
-          ...await _flutterDartDefines(
-            options.flutter.command,
-            buildName: options.flutter.buildName ?? versionParts?.first,
-            buildNumber:
-                options.flutter.buildNumber ?? versionParts?.elementAtOrNull(1),
-          ),
+          ...await _flutterDartDefines(options.flutter, appVersion: appVersion),
         },
       ),
       outputDir: outputDir,
@@ -246,13 +223,63 @@ class IOSTestBackend {
     );
   }
 
+  /// Compiles only the `App.framework` the release build for physical devices
+  /// from [options] would hold, without `xcodebuild`. It isn't signed.
+  ///
+  /// The other parameters are the ones [buildKernel] takes.
+  Future<Directory> buildAppFramework(
+    IOSAppOptions options, {
+    required Map<String, String> dartDefines,
+    required String? appVersion,
+    required String? defaultFlavor,
+  }) async {
+    final outputDir = _rootDirectory
+        .childDirectory('build')
+        .childDirectory('patrol')
+        .childDirectory('app_framework');
+    if (outputDir.existsSync()) {
+      outputDir.deleteSync(recursive: true);
+    }
+    outputDir.createSync(recursive: true);
+
+    final sdk = await _processManager.run([
+      'xcrun',
+      ...['--sdk', 'iphoneos'],
+      '--show-sdk-path',
+    ], runInShell: true);
+    if (sdk.exitCode != 0) {
+      throwToolExit('Failed to find the iOS SDK: ${sdk.stdErr}');
+    }
+
+    await runFlutterAssemble(
+      options.toAppFrameworkAssembleInvocation(
+        outputDir: outputDir.path,
+        sdkRoot: sdk.stdOut.trim(),
+        sourceRoot: _rootDirectory.childDirectory('ios').path,
+        defaultFlavor: defaultFlavor,
+        dartDefines: {
+          ...dartDefines,
+          ...await _flutterDartDefines(options.flutter, appVersion: appVersion),
+        },
+      ),
+      subject: 'App.framework',
+      rootDirectory: _rootDirectory,
+      processManager: _processManager,
+      logger: _logger,
+    );
+    return outputDir.childDirectory('App.framework');
+  }
+
   /// The defines `flutter build` adds to every build: the app's build name and
   /// number from Flutter 3.47, and the Flutter SDK's version.
   Future<Map<String, String>> _flutterDartDefines(
-    FlutterCommand command, {
-    required String? buildName,
-    required String? buildNumber,
+    FlutterAppOptions flutter, {
+    required String? appVersion,
   }) async {
+    final command = flutter.command;
+    final versionParts = appVersion?.split('+');
+    final buildName = flutter.buildName ?? versionParts?.first;
+    final buildNumber = flutter.buildNumber ?? versionParts?.elementAtOrNull(1);
     final result = await _processManager.run([
       command.executable,
       ...command.arguments,
@@ -305,6 +332,41 @@ class IOSTestBackend {
   @visibleForTesting
   static bool includesGeneratedTests(String runnerSource) =>
       XcodeRunnerSetup.includesGeneratedTests(runnerSource);
+
+  /// Runs build-time test discovery and generates the static XCTest methods,
+  /// or resets them when [IOSAppOptions.emitTestManifest] is off, as the
+  /// start of [build] does. `patrol test --reuse-build` runs it first, so the
+  /// generated tests count in its check of the native inputs.
+  ///
+  /// Preparing drops the discovery mode of the last build, so this records it
+  /// again for when that build is reused. A full build starts over.
+  Future<void> prepareTestDiscovery(IOSAppOptions options) async {
+    await _disposeScope.run((scope) => _prepareTestDiscovery(options, scope));
+    _runnerSetup.recordBuild(emitTestManifest: options.emitTestManifest);
+  }
+
+  Future<void> _prepareTestDiscovery(
+    IOSAppOptions options,
+    DisposeScope scope,
+  ) async {
+    final runnerSetup = _runnerSetup
+      ..prepareBuild(emitTestManifest: options.emitTestManifest);
+
+    if (options.emitTestManifest) {
+      final manifestPath = await TestManifestGenerator(
+        processManager: _processManager,
+        rootDirectory: _rootDirectory,
+        logger: _logger,
+      ).generate(options.flutter, scope, targetPlatform: TargetPlatform.iOS);
+      if (manifestPath == null) {
+        throwToolExit(
+          'Build-time test discovery failed; fix the errors above, or pass '
+          '--no-emit-test-manifest to use runtime discovery.',
+        );
+      }
+      runnerSetup.generateTests(manifestPath);
+    }
+  }
 
   /// Whether the last build generated test classes, i.e. ran with build-time
   /// discovery.
@@ -449,6 +511,7 @@ class IOSTestBackend {
     void Function(String url)? onVmServiceUrl,
     VideoRecordingConfig? videoConfig,
     String? screenshotsOutputDir,
+    String? productsRoot,
   }) async {
     // A develop session runs in the base runner class, whatever the mode.
     final onlyTesting = interruptible
@@ -579,6 +642,7 @@ class IOSTestBackend {
         real: device.real,
         scheme: options.scheme,
         sdkVersion: sdkVersion,
+        productsRoot: productsRoot,
       );
       final recordingXcTestRun = videosFromXcresult
           ? await writeRecordingXcTestRun(xctestRunFile, timestamp: timestamp)
@@ -816,6 +880,11 @@ class IOSTestBackend {
     }
   }
 
+  /// Where `xcodebuild build-for-testing` writes the app, the UI test runner
+  /// and the `.xctestrun`, relative to the project root.
+  static const productsDirectoryPath = 'build/ios_integ/Build/Products';
+
+  /// [productsRoot] overrides where to look, e.g. a `--reuse-build` copy.
   // TODO: The path should be joined using platform-specific separator.
   // https://github.com/leancodepl/patrol/issues/1980
   Future<String> xcTestRunPath({
@@ -823,12 +892,13 @@ class IOSTestBackend {
     required String scheme,
     required String sdkVersion,
     bool absolutePath = true,
+    String? productsRoot,
   }) async {
     final targetPlatform = real ? 'iphoneos' : 'iphonesimulator';
     final glob = Glob('${scheme}_*$targetPlatform$sdkVersion*.xctestrun');
 
-    var root = 'build/ios_integ/Build/Products';
-    if (absolutePath) {
+    var root = productsRoot ?? productsDirectoryPath;
+    if (absolutePath && productsRoot == null) {
       root = '${_rootDirectory.absolute.path}/$root';
     }
     _logger.detail('Looking for .xctestrun matching ${glob.pattern} at $root');

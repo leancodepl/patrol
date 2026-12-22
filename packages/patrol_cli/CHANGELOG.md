@@ -1,5 +1,12 @@
 ## Unreleased
 
+- Add `patrol test --reuse-build`, which skips the native build when only Dart code changed since the
+  last `--reuse-build` run: it compiles the Dart code and puts it into that build. Works on Android
+  and iOS simulators (debug) and physical iOS devices (release, where `App.framework` is built
+  again and signed). With build-time test discovery, adding, removing or renaming a test builds
+  in full. `--reuse-build-from` uses a build from another directory, such as
+  the APKs from `patrol build android --develop`. See the
+  [docs](https://patrol.leancode.co/cli-commands/test#reusing-the-native-build). (#3435)
 - Add `--kernel-only` to `patrol build android` and `patrol build ios`. It compiles only the test
   bundle's Dart kernel, without Gradle or Xcode, to swap into a debug build with runtime discovery.
   See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel). (#3484)
