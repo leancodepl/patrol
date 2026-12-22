@@ -2,6 +2,11 @@
 
 @implementation PatrolPlugin
 
+// Only app builds made by the patrol CLI define PATROL_ENABLED. In other
+// builds (e.g. release) the plugin does nothing; it exists only because
+// Flutter's plugin registrant references it.
+#if PATROL_ENABLED
+
 static NSString *const kChannelName = @"pl.leancode.patrol/main";
 static NSString *const kGetRuntimePortsMethod = @"getRuntimePorts";
 
@@ -29,5 +34,12 @@ static NSString *const kGetRuntimePortsMethod = @"getRuntimePorts";
     result(FlutterMethodNotImplemented);
   }
 }
+
+#else
+
++ (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
+}
+
+#endif
 
 @end

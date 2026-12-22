@@ -1,5 +1,5 @@
 import 'dart:io' as p show Platform;
-import 'dart:io' show ProcessSignal, stdin;
+import 'dart:io' show IOOverrides, ProcessSignal, exit, stderr, stdin;
 
 import 'package:adb/adb.dart';
 import 'package:args/args.dart';
@@ -21,6 +21,7 @@ import 'package:patrol_cli/src/commands/coverage.dart';
 import 'package:patrol_cli/src/commands/develop.dart';
 import 'package:patrol_cli/src/commands/devices.dart';
 import 'package:patrol_cli/src/commands/doctor.dart';
+import 'package:patrol_cli/src/commands/mcp.dart';
 import 'package:patrol_cli/src/commands/test.dart';
 import 'package:patrol_cli/src/commands/test_without_building.dart';
 import 'package:patrol_cli/src/commands/update.dart';
@@ -32,12 +33,14 @@ import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart' show addGlobalFlags;
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
 import 'package:patrol_cli/src/web/web_test_backend.dart';
+import 'package:patrol_cli/src/windows/windows_test_backend.dart';
 import 'package:platform/platform.dart';
 import 'package:process/process.dart';
 import 'package:pub_updater/pub_updater.dart';
@@ -47,10 +50,10 @@ Future<int> patrolCommandRunner(List<String> args) async {
   final pubUpdater = PubUpdater();
   final logger = Logger();
   const fs = LocalFileSystem();
-  const platform = LocalPlatform();
+  final platform = NativePlatform.current!;
   final processManager = LoggingLocalProcessManager(logger: logger);
   final isCI = ci.isCI;
-  final analyticsEnv = p.Platform.environment[_patrolAnalyticsEnvName];
+  final analyticsEnv = p.Platform.environment[Analytics.enabledEnvName];
   final analyticsEnabled = bool.tryParse(analyticsEnv ?? '');
 
   final runner = PatrolCommandRunner(
@@ -83,16 +86,13 @@ Future<int> patrolCommandRunner(List<String> args) async {
 
   final exitCode = await runner.run(args) ?? 0;
 
-  if (!runner._disposeScope.disposed) {
-    await runner.dispose();
-  }
+  await runner.dispose();
 
   return exitCode;
 }
 
 const _gaTrackingId = 'G-W8XN8GS5BC';
 const _gaApiSecret = 'CUIwI1nCQWGJQAK8E0AIfg';
-const _patrolAnalyticsEnvName = 'PATROL_ANALYTICS_ENABLED';
 const _helloPatrol = '''
 +---------------------------------------------------+
 |             Patrol - Ready for action!            |
@@ -109,21 +109,15 @@ const _helloPatrol = '''
 
 class PatrolCommandRunner extends CompletionCommandRunner<int> {
   PatrolCommandRunner({
-    required PubUpdater pubUpdater,
-    required Platform platform,
-    required FileSystem fs,
-    required ProcessManager processManager,
-    required Analytics analytics,
-    required Logger logger,
-    required bool isCI,
+    required this._pubUpdater,
+    required NativePlatform platform,
+    required this._fs,
+    required this._processManager,
+    required this._analytics,
+    required this._logger,
+    required this._isCI,
   }) : _platform = platform,
-       _pubUpdater = pubUpdater,
-       _fs = fs,
-       _analytics = analytics,
-       _processManager = processManager,
        _disposeScope = DisposeScope(),
-       _logger = logger,
-       _isCI = isCI,
        super(
          'patrol',
          'Tool for running Flutter-native UI tests with superpowers',
@@ -164,8 +158,24 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
       logger: _logger,
     );
 
+    final linuxTestBackend = LinuxTestBackend(
+      processManager: _processManager,
+      platform: _platform,
+      rootDirectory: rootDirectory,
+      parentDisposeScope: _disposeScope,
+      logger: _logger,
+    );
+
     final webTestBackend = WebTestBackend(
       processManager: _processManager,
+      parentDisposeScope: _disposeScope,
+      logger: _logger,
+    );
+
+    final windowsTestBackend = WindowsTestBackend(
+      processManager: _processManager,
+      fs: _fs,
+      rootDirectory: rootDirectory,
       parentDisposeScope: _disposeScope,
       logger: _logger,
     );
@@ -187,6 +197,10 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
         androidTestBackend: androidTestBackend,
         iosTestBackend: iosTestBackend,
         macosTestBackend: macosTestBackend,
+        webTestBackend: webTestBackend,
+        projectRoot: rootDirectory,
+        fs: _fs,
+        linuxTestBackend: linuxTestBackend,
         compatibilityChecker: CompatibilityChecker(
           projectRoot: rootDirectory,
           processManager: _processManager,
@@ -215,11 +229,18 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
           platform: _platform,
           parentDisposeScope: _disposeScope,
           logger: _logger,
+          // The dispose scope has to run before the process exits, so the
+          // processes it started die with it.
+          onExit: () async {
+            await dispose();
+            exit(0);
+          },
         ),
         androidTestBackend: androidTestBackend,
         iosTestBackend: iosTestBackend,
         macosTestBackend: macosTestBackend,
         webTestBackend: webTestBackend,
+        linuxTestBackend: linuxTestBackend,
         analytics: _analytics,
         logger: _logger,
         stdin: stdin,
@@ -242,6 +263,8 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
         iosTestBackend: iosTestBackend,
         macOSTestBackend: macosTestBackend,
         webTestBackend: webTestBackend,
+        windowsTestBackend: windowsTestBackend,
+        linuxTestBackend: linuxTestBackend,
         coverageTool: CoverageTool(
           fs: _fs,
           rootDirectory: rootDirectory,
@@ -268,6 +291,9 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
         pubspecReader: PubspecReader(projectRoot: rootDirectory),
         androidTestBackend: androidTestBackend,
         iosTestBackend: iosTestBackend,
+        webTestBackend: webTestBackend,
+        fs: _fs,
+        macosTestBackend: macosTestBackend,
         analytics: _analytics,
         logger: _logger,
       ),
@@ -278,6 +304,15 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
     addCommand(CoverageCommand(logger: _logger, fs: _fs));
 
     addCommand(DoctorCommand(logger: _logger, platform: _platform));
+
+    addCommand(
+      McpCommand(
+        deviceFinder: deviceFinder,
+        processManager: _processManager,
+        analytics: _analytics,
+        logger: _logger,
+      ),
+    );
 
     addCommand(
       UpdateCommand(
@@ -297,7 +332,7 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
   }
 
   final PubUpdater _pubUpdater;
-  final Platform _platform;
+  final NativePlatform _platform;
   final FileSystem _fs;
   final ProcessManager _processManager;
   final Analytics _analytics;
@@ -306,7 +341,13 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
   final Logger _logger;
   final bool _isCI;
 
-  Future<void> dispose() async {
+  Future<void>? _disposing;
+
+  /// Every caller waits for the same disposal: quitting with `q`, SIGINT and
+  /// the end of [run] can all ask for it at once.
+  Future<void> dispose() => _disposing ??= _dispose();
+
+  Future<void> _dispose() async {
     try {
       await _disposeScope.dispose();
     } catch (err, st) {
@@ -335,15 +376,43 @@ To install a specific version of Patrol CLI, run:
   dart pub global activate patrol_cli <version>
   Example: dart pub global activate patrol_cli 3.5.0''';
 
+  /// Whether this invocation is `patrol mcp`.
+  ///
+  /// Has to be decided before [parse], because [_handleFirstRun] runs first and
+  /// its greeting plus doctor report would land in the JSON-RPC channel. Any
+  /// `mcp` argument counts: a false match only sends this run's logs to stderr,
+  /// a miss corrupts the channel.
+  static bool _isMcpServer(Iterable<String> args) =>
+      args.contains(McpCommand.commandName);
+
   @override
   Future<int?> run(Iterable<String> args) async {
+    if (!_isMcpServer(args)) {
+      return await _run(args);
+    }
+    // stdout belongs to JSON-RPC for the whole command, so every diagnostic
+    // this runner writes — including the ToolExit handlers below — goes to
+    // stderr instead. McpCommand captured the real stdout beforehand.
+    final diagnostics = stderr;
+    return await IOOverrides.runZoned(
+      stdout: () => diagnostics,
+      () => _run(args, greetOnFirstRun: false),
+    );
+  }
+
+  Future<int?> _run(
+    Iterable<String> args, {
+    bool greetOnFirstRun = true,
+  }) async {
     var verbose = false;
 
     var exitCode = 1;
     try {
-      _handleFirstRun();
+      if (greetOnFirstRun) {
+        _handleFirstRun();
+      }
 
-      final topLevelResults = parse(_normalizeArgs(args));
+      final topLevelResults = parse(args);
       verbose = topLevelResults['verbose'] == true;
 
       if (verbose) {
@@ -394,47 +463,6 @@ To install a specific version of Patrol CLI, run:
     return exitCode;
   }
 
-  /// Rewrites the deprecated `--web-headless=<value>` and
-  /// `--web-headless <value>` forms to the `--web-headless`/`--no-web-headless`
-  /// flag syntax, warning about the deprecation.
-  List<String> _normalizeArgs(Iterable<String> args) {
-    final list = args.toList();
-    final result = <String>[];
-
-    for (var i = 0; i < list.length; i++) {
-      final arg = list[i];
-
-      // Everything after `--` is positional, not options.
-      if (arg == '--') {
-        result.addAll(list.sublist(i));
-        break;
-      }
-
-      bool? headless;
-      if (arg == '--web-headless' && i + 1 < list.length) {
-        headless = bool.tryParse(list[i + 1]);
-        if (headless != null) {
-          i++;
-        }
-      } else if (arg.startsWith('--web-headless=')) {
-        headless = bool.tryParse(arg.substring('--web-headless='.length));
-      }
-
-      if (headless == null) {
-        result.add(arg);
-        continue;
-      }
-
-      _logger.warn(
-        'Passing a value to --web-headless is deprecated. '
-        'Use --web-headless or --no-web-headless instead.',
-      );
-      result.add(headless ? '--web-headless' : '--no-web-headless');
-    }
-
-    return result;
-  }
-
   @override
   Future<int?> runCommand(ArgResults topLevelResults) async {
     final commandName = topLevelResults.command?.name;
@@ -464,7 +492,9 @@ To install a specific version of Patrol CLI, run:
   void printUsage() => _logger.info(usage);
 
   void _handleFirstRun() {
-    if (_analytics.firstRun && !_isCI) {
+    if (_analytics.firstRun &&
+        !_isCI &&
+        _platform.environment[Analytics.skipFirstRunEnvName] != 'true') {
       _handleAnalytics();
       _runDoctor();
     }
@@ -477,7 +507,7 @@ To install a specific version of Patrol CLI, run:
     /// use it to determine if the command should be sent.
     /// If not, analytics will be enabled by default.
     final patrolAnalyticsEnabled =
-        p.Platform.environment[_patrolAnalyticsEnvName];
+        p.Platform.environment[Analytics.enabledEnvName];
     _analytics.enabled =
         bool.tryParse(patrolAnalyticsEnabled ?? 'true') ?? true;
     if (_analytics.enabled) {
@@ -498,10 +528,6 @@ To install a specific version of Patrol CLI, run:
 
   /// For testing purposes only
   @visibleForTesting
-  List<String> testNormalizeArgs(Iterable<String> args) => _normalizeArgs(args);
-
-  /// For testing purposes only
-  @visibleForTesting
   Future<void> testCheckForUpdates({
     required String currentVersion,
     required String latestVersion,
@@ -518,6 +544,7 @@ To install a specific version of Patrol CLI, run:
 
     if (commandName == 'update' ||
         commandName == 'doctor' ||
+        commandName == McpCommand.commandName ||
         commandName == HandleCompletionRequestCommand.commandName) {
       return false;
     }
@@ -661,9 +688,11 @@ To install a specific version of Patrol CLI, run:
 }
 
 // from: https://github.com/flutter/flutter/blob/285b9b11ec0d888078317445e56d6c1da397f5cd/packages/flutter_tools/lib/src/base/os.dart#L613
-Directory? findRootDirectory(FileSystem fileSystem) {
+///
+/// Walks up from [start], or from the working directory when it is not given.
+Directory? findRootDirectory(FileSystem fileSystem, {Directory? start}) {
   const kProjectRootSentinel = 'pubspec.yaml';
-  final directory = fileSystem.currentDirectory.path;
+  final directory = (start ?? fileSystem.currentDirectory).path;
   var currentDirectory = fileSystem.directory(directory).absolute;
   while (true) {
     if (currentDirectory.childFile(kProjectRootSentinel).existsSync()) {

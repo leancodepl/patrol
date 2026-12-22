@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' show ProcessResult;
 
 import 'package:dispose_scope/dispose_scope.dart';
@@ -5,11 +6,12 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
-import 'package:platform/platform.dart';
+import 'package:platform/testing.dart';
 import 'package:test/test.dart';
 
 import '../src/fixtures.dart';
@@ -36,7 +38,7 @@ void main() {
       androidTestBackend = AndroidTestBackend(
         adb: adb,
         processManager: processManager,
-        platform: FakePlatform(),
+        platform: TestNativePlatform(),
         rootDirectory: rootDirectory,
         parentDisposeScope: DisposeScope(),
         logger: logger,
@@ -54,6 +56,27 @@ void main() {
         () => processManager.start(any(), runInShell: any(named: 'runInShell')),
       ).thenAnswer((_) async => process);
     });
+
+    test(
+      'stops right away when asked after the backend was disposed',
+      () async {
+        final parent = DisposeScope();
+        final backend = AndroidTestBackend(
+          adb: adb,
+          processManager: processManager,
+          platform: TestNativePlatform(),
+          rootDirectory: rootDirectory,
+          parentDisposeScope: parent,
+          logger: logger,
+        );
+        await parent.dispose();
+
+        var stopped = false;
+        backend.stopOnDispose(() async => stopped = true);
+
+        expect(stopped, isTrue);
+      },
+    );
 
     group('pullDeviceScreenshots', () {
       test(
@@ -283,6 +306,22 @@ void main() {
                   .childDirectory('debug')
                   .childFile('app-debug-androidTest.apk')
                 ..createSync(recursive: true);
+          for (final (apk, variant) in [
+            (appApk, 'debug'),
+            (testApk, 'debugAndroidTest'),
+          ]) {
+            apk.parent
+                .childFile('output-metadata.json')
+                .writeAsStringSync(
+                  jsonEncode({
+                    'applicationId': 'com.example',
+                    'variantName': variant,
+                    'elements': [
+                      {'filters': <Object>[], 'outputFile': apk.basename},
+                    ],
+                  }),
+                );
+          }
           createTestUtilApks(['orchestrator-1.5.1.apk']);
 
           await androidTestBackend.installForRunWithoutBuilding(
@@ -300,6 +339,7 @@ void main() {
               appServerPort: 1,
               testServerPort: 2,
               uninstall: false,
+              testLayout: AndroidTestLayout.inApp,
             ),
             androidDevice,
           );
@@ -424,6 +464,7 @@ void main() {
             'build',
             'apk',
             '--config-only',
+            '--debug',
             '--build-name',
             '1.2.3',
             '--build-number',
@@ -454,6 +495,7 @@ void main() {
             'build',
             'apk',
             '--config-only',
+            '--debug',
             '-t',
             'patrol_test/test_bundle.dart',
           ], runInShell: true),
@@ -480,6 +522,7 @@ void main() {
             'build',
             'apk',
             '--config-only',
+            '--debug',
             '--build-name',
             '1.2.3',
             '-t',
@@ -508,6 +551,7 @@ void main() {
             'build',
             'apk',
             '--config-only',
+            '--debug',
             '--build-number',
             '456',
             '-t',
@@ -680,6 +724,75 @@ void main() {
         );
 
         expect(androidTestBackend.verifyAndroidSdkResolved, returnsNormally);
+      });
+    });
+
+    group('isPrebuiltAndroidTestApk', () {
+      test('recognizes in-app and self-instrumenting test APK names', () {
+        expect(
+          AndroidTestBackend.isPrebuiltAndroidTestApk(
+            'build/app-debug-androidTest.apk',
+          ),
+          isTrue,
+        );
+        expect(
+          AndroidTestBackend.isPrebuiltAndroidTestApk(
+            'build/patrolTest-debug.apk',
+          ),
+          isTrue,
+        );
+        expect(
+          AndroidTestBackend.isPrebuiltAndroidTestApk(
+            r'C:\out\patrolTest-dev-debug.apk',
+          ),
+          isTrue,
+        );
+        expect(
+          AndroidTestBackend.isPrebuiltAndroidTestApk('build/app-debug.apk'),
+          isFalse,
+        );
+      });
+    });
+
+    group('installPrebuiltApks', () {
+      setUp(() {
+        when(
+          () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+        ).thenAnswer((_) async => ProcessResult(0, 0, '', ''));
+      });
+
+      test('accepts patrolTest-*.apk as the instrumentation APK', () async {
+        final dir = fs.directory('/apks')..createSync(recursive: true);
+        dir.childFile('app-debug.apk').writeAsStringSync('app');
+        dir.childFile('patrolTest-debug.apk').writeAsStringSync('test');
+
+        await androidTestBackend.installPrebuiltApks(
+          apksDir: '/apks',
+          device: androidDevice,
+        );
+
+        verify(
+          () => processManager.run([
+            'adb',
+            '-s',
+            androidDeviceId,
+            'install',
+            '-r',
+            '-t',
+            '/apks/app-debug.apk',
+          ], runInShell: true),
+        ).called(1);
+        verify(
+          () => processManager.run([
+            'adb',
+            '-s',
+            androidDeviceId,
+            'install',
+            '-r',
+            '-t',
+            '/apks/patrolTest-debug.apk',
+          ], runInShell: true),
+        ).called(1);
       });
     });
   });

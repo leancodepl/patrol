@@ -3,16 +3,21 @@ import 'dart:convert' show LineSplitter;
 import 'dart:io' show Process;
 
 import 'package:adb/adb.dart';
-import 'package:dispose_scope/dispose_scope.dart';
+import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:file/file.dart';
 import 'package:meta/meta.dart';
+import 'package:patrol_cli/src/android/android_artifacts.dart';
 import 'package:patrol_cli/src/android/android_test_codegen.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/android/android_video_recording_manager.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/completer.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
+import 'package:patrol_cli/src/crossplatform/kernel_assembler.dart';
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest_generator.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
@@ -30,28 +35,27 @@ import 'package:process/process.dart';
 /// This class must be stateless.
 class AndroidTestBackend {
   AndroidTestBackend({
-    required Adb adb,
-    required ProcessManager processManager,
-    required Platform platform,
-    required Directory rootDirectory,
+    required this._adb,
+    required this._processManager,
+    required this._platform,
+    required this._rootDirectory,
     required DisposeScope parentDisposeScope,
-    required Logger logger,
-  }) : _adb = adb,
-       _processManager = processManager,
-       _rootDirectory = rootDirectory,
-       _platform = platform,
-       _disposeScope = DisposeScope(),
-       _logger = logger {
+    required this._logger,
+  }) : _disposeScope = DisposeScope() {
     _disposeScope.disposedBy(parentDisposeScope);
   }
 
   final Adb _adb;
   final ProcessManager _processManager;
-  final Platform _platform;
+  final NativePlatform _platform;
   final Directory _rootDirectory;
   final DisposeScope _disposeScope;
   final Logger _logger;
   late final String? javaPath;
+
+  AndroidTestLayout detectTestLayout() => AndroidTestLayoutDetector(
+    _rootDirectory.childDirectory('android'),
+  ).detect();
 
   Future<void> build(AndroidAppOptions options) async {
     await buildApkConfigOnly(options.flutter);
@@ -66,19 +70,18 @@ class AndroidTestBackend {
       Process process;
       int exitCode;
 
-      // Build-time test discovery + static JUnit codegen (experimental,
-      // opt-in). Runs a host `flutter test` in discovery mode to obtain a
-      // manifest of the Dart test tree, then generates a static JUnit class so
-      // each Dart test becomes a real, individually-selectable native @Test
-      // (and shows up under its own name in reports, not under the parameterized
-      // `runDartTest[...]` wrapper). Failures are non-fatal: the build falls
-      // back to the runtime-discovery host class.
+      // Build-time test discovery + static JUnit codegen. Runs a host
+      // `flutter test` in discovery mode to obtain a manifest of the Dart test
+      // tree, then generates a static JUnit class so each Dart test becomes a
+      // real, individually-selectable native @Test (and shows up under its own
+      // name in reports, not under the parameterized `runDartTest[...]`
+      // wrapper).
+      final codegen = AndroidTestCodegen(_rootDirectory.fileSystem);
+      final androidDir = _rootDirectory.childDirectory('android');
       // Always start from a clean slate: remove any previously generated class
       // so a stale one can't linger after a failed discovery or an opt-out
       // (which would double-run tests alongside the runtime host class).
-      final codegen = AndroidTestCodegen(_rootDirectory.fileSystem);
-      final androidDir = _rootDirectory.childDirectory('android');
-      codegen.deleteGenerated(androidDir);
+      codegen.deleteGenerated(androidDir, testLayout: options.testLayout);
       final testUtilExport = prepareTestUtilExport(
         emitTestManifest: options.emitTestManifest,
       );
@@ -96,29 +99,26 @@ class AndroidTestBackend {
             );
         if (manifestPath == null) {
           throwToolExit(
-            'Build-time test discovery failed; fix the errors above or disable '
-            'emit_test_manifest.',
+            'Build-time test discovery failed; fix the errors above, or pass '
+            '--no-emit-test-manifest to use runtime discovery.',
           );
         }
         final result = codegen.generate(
           manifestPath: manifestPath,
           androidDir: androidDir,
+          testLayout: options.testLayout,
         );
-        if (result != null) {
-          _logger.info(
-            'Generated ${result.testCount} static JUnit test method(s) in '
-            '${result.fullyQualifiedClassNames.length} class(es) → '
-            '${result.directoryPath}',
-          );
-        } else {
-          _logger.warn(
-            'Could not locate the androidTest host class; falling back to '
-            'runtime test discovery',
-          );
+        if (result == null) {
+          throwToolExit(missingAndroidHostTestMessage);
         }
+        _logger.info(
+          'Generated ${result.testCount} static JUnit test method(s) in '
+          '${result.fullyQualifiedClassNames.length} class(es) → '
+          '${result.directoryPath}',
+        );
       }
 
-      // :app:assembleDebug
+      // Build the app APK.
 
       process =
           await _processManager.start(
@@ -132,7 +132,7 @@ class AndroidTestBackend {
                 _ => {},
               },
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process.listenStdOut((l) => _logger.detail('\t: $l')).disposedBy(scope);
       process.listenStdErr((l) => _logger.err('\t$l')).disposedBy(scope);
       exitCode = await process.exitCode;
@@ -146,7 +146,7 @@ class AndroidTestBackend {
         throw Exception(cause);
       }
 
-      // :app:assembleDebugAndroidTest
+      // Build the test APK.
 
       process =
           await _processManager.start(
@@ -161,7 +161,7 @@ class AndroidTestBackend {
                 _ => {},
               },
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process.listenStdOut((l) => _logger.detail('\t: $l')).disposedBy(scope);
       process.listenStdErr((l) => _logger.err('\t$l')).disposedBy(scope);
 
@@ -178,6 +178,19 @@ class AndroidTestBackend {
         throw Exception(cause);
       }
     });
+  }
+
+  /// Compiles only the Dart kernel the APK built from [options] would hold,
+  /// without Gradle.
+  Future<File> buildKernel(AndroidAppOptions options) {
+    final outputDir = kernelOutputDirectory(_rootDirectory, 'android');
+    return assembleKernel(
+      options.toKernelAssembleInvocation(outputDir: outputDir.path),
+      outputDir: outputDir,
+      rootDirectory: _rootDirectory,
+      processManager: _processManager,
+      logger: _logger,
+    );
   }
 
   /// Where `patrol build android` puts the `androidTestUtil` APKs, so that
@@ -317,7 +330,7 @@ allprojects { project ->
               'doctor',
               '--verbose',
             ], runInShell: true)
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
 
       process
           .listenStdOut(
@@ -352,6 +365,9 @@ allprojects { project ->
   /// Execute `flutter build apk --config-only` to generate the gradlew file.
   ///
   /// This fix issue: https://github.com/leancodepl/patrol/issues/1668
+  ///
+  /// Without the build mode Flutter assumes release and leaves dev-dependency
+  /// plugins (Patrol itself) out of `GeneratedPluginRegistrant`.
   Future<void> buildApkConfigOnly(FlutterAppOptions options) async {
     await _disposeScope.run((scope) async {
       final process =
@@ -361,6 +377,7 @@ allprojects { project ->
               'build',
               'apk',
               '--config-only',
+              '--${options.buildMode.name}',
               if (options.buildName case final buildName?) ...[
                 '--build-name',
                 buildName,
@@ -373,7 +390,7 @@ allprojects { project ->
               '-t',
               options.target,
             ], runInShell: true)
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
 
       process.listenStdOut((l) => _logger.detail('\t: $l')).disposedBy(scope);
       process.listenStdErr((l) => _logger.err('\t$l')).disposedBy(scope);
@@ -393,7 +410,7 @@ allprojects { project ->
 
       process =
           await _processManager.start(
-              options.toGradleAppDependencies(isWindows: _platform.isWindows),
+              options.toGradleTestDependencies(isWindows: _platform.isWindows),
               runInShell: true,
               workingDirectory: _rootDirectory.childDirectory('android').path,
               environment: switch (javaPath) {
@@ -401,7 +418,7 @@ allprojects { project ->
                 _ => {},
               },
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process
           .listenStdOut((l) {
             if (l.contains('androidx.test:orchestrator:1.5.0')) {
@@ -465,6 +482,13 @@ allprojects { project ->
     bool pullScreenshots = false,
     String? screenshotsOutputDir,
   }) async {
+    final executedTestsCheck = ExecutedTestsCheck.forRun(
+      _rootDirectory,
+      _logger,
+      platform: TargetPlatform.android,
+      emitTestManifest: options.emitTestManifest,
+      interruptible: interruptible,
+    );
     await _disposeScope.run((scope) async {
       // Create video recording manager if enabled
       AndroidVideoRecordingManager? videoRecordingManager;
@@ -487,12 +511,13 @@ allprojects { project ->
               arguments: {'-T': '1'},
               filter: 'PatrolServer:I Patrol:I flutter:I *:S',
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
 
       final path = generateTestReportPath(
         rootPath: _rootDirectory.path,
         buildMode: options.flutter.buildMode,
         flavor: flavor,
+        testLayout: options.testLayout,
       );
       final reportPath = _platform.isWindows
           ? path.replaceAll(r'\', '/')
@@ -508,11 +533,13 @@ allprojects { project ->
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
               onLogEntry: composeLogEntryCallback(
-                onLogEntry: onLogEntry,
+                onLogEntry:
+                    executedTestsCheck?.wrapOnLogEntry(onLogEntry) ??
+                    onLogEntry,
                 videoRecordingManager: videoRecordingManager,
               ),
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject = '${options.description} on ${device.description}';
@@ -524,11 +551,23 @@ allprojects { project ->
       final generatedClasses = options.emitTestManifest
           ? AndroidTestCodegen(
               _rootDirectory.fileSystem,
-            ).findGeneratedClassNames(_rootDirectory.childDirectory('android'))
+            ).findGeneratedClassNames(
+              _rootDirectory.childDirectory('android'),
+              testLayout: options.testLayout,
+            )
           : const <String>[];
       final onlyTestClass = generatedClasses.isEmpty
           ? null
           : generatedClasses.join(',');
+      // Optional: in-app doesn't need it, and :patrolTest bakes APP_ID into the
+      // test APK. A failed lookup (custom buildDir, no package_name) must not
+      // abort a successful build.
+      String? targetAppId;
+      try {
+        targetAppId = _resolveBuiltApplicationId(options);
+      } on ToolExit {
+        targetAppId = null;
+      }
 
       // Start from a clean slate so the screenshots pulled after this run
       // belong to it. Leftovers from an aborted run or from `develop` (which
@@ -546,6 +585,8 @@ allprojects { project ->
               options.toGradleConnectedTestInvocation(
                 isWindows: _platform.isWindows,
                 onlyTestClass: onlyTestClass,
+                targetAppId: targetAppId,
+                develop: interruptible,
               ),
               runInShell: true,
               environment: {
@@ -554,8 +595,13 @@ allprojects { project ->
               },
               workingDirectory: _rootDirectory.childDirectory('android').path,
             )
-            ..disposedBy(scope);
-      process.listenStdOut((l) => _logger.detail('\t: $l')).disposedBy(scope);
+            ..disposedByTree(scope, grace: _testRunExitGrace);
+      process
+          .listenStdOut((l) {
+            executedTestsCheck?.onRunnerOutput(l);
+            _logger.detail('\t: $l');
+          })
+          .disposedBy(scope);
       process
           .listenStdErr((l) {
             const prefix = 'There were failing tests. ';
@@ -570,7 +616,7 @@ allprojects { project ->
 
       final exitCode = await process.exitCode;
       patrolLogReader.stopTimer();
-      processLogcat.kill();
+      await processLogcat.killTree();
 
       // Cleanup video recording manager
       await videoRecordingManager?.dispose();
@@ -592,6 +638,7 @@ allprojects { project ->
       }
 
       if (exitCode == 0) {
+        executedTestsCheck?.verifyTask(task, subject);
         task.complete('Completed executing $subject');
       } else if (exitCode != 0 && interruptible) {
         task.complete('App shut down on request');
@@ -648,7 +695,7 @@ allprojects { project ->
                 path,
               ],
             ], runInShell: true)
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process.listenStdOut((l) => _logger.detail('	: $l')).disposedBy(scope);
       process.listenStdErr((l) => _logger.err('	$l')).disposedBy(scope);
       final exitCode = await process.exitCode;
@@ -681,7 +728,7 @@ allprojects { project ->
       if (entity is! File || !entity.path.endsWith('.apk')) {
         continue;
       }
-      if (entity.path.endsWith('-androidTest.apk')) {
+      if (isPrebuiltAndroidTestApk(entity.path)) {
         testApks.add(entity);
       } else {
         appApks.add(entity);
@@ -690,7 +737,8 @@ allprojects { project ->
     if (appApks.length != 1 || testApks.length != 1) {
       final found = [...appApks, ...testApks].map((f) => f.path).join(', ');
       throwToolExit(
-        'Expected exactly one app APK and one *-androidTest.apk in $apksDir '
+        'Expected exactly one app APK and one test APK '
+        '(*-androidTest.apk or patrolTest-*.apk) in $apksDir '
         '(found: ${found.isEmpty ? 'none' : found}).',
       );
     }
@@ -701,6 +749,13 @@ allprojects { project ->
     await _adbInstall(appApk.path, device);
     _logger.detail('Installing androidTest APK: ${testApk.path}');
     await _adbInstall(testApk.path, device);
+  }
+
+  @visibleForTesting
+  static bool isPrebuiltAndroidTestApk(String path) {
+    final name = path.split(RegExp(r'[/\\]')).last;
+    return name.endsWith('-androidTest.apk') ||
+        (name.startsWith('patrolTest-') && name.endsWith('.apk'));
   }
 
   /// Develop-mode counterpart of [execute] for APKs built on another machine
@@ -732,8 +787,14 @@ allprojects { project ->
       );
     }
 
-    final (instrumentPackage, instrumentRunner) =
-        await _resolveInstrumentationComponent(packageName, device);
+    final (
+      instrumentPackage,
+      instrumentRunner,
+    ) = await _resolvePatrolInstrumentation(
+      packageName,
+      device,
+      testLayout: options.testLayout,
+    );
 
     await _disposeScope.run((scope) async {
       final processLogcat =
@@ -742,16 +803,10 @@ allprojects { project ->
               arguments: {'-T': '1'},
               filter: 'PatrolServer:I Patrol:I flutter:I *:S',
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
 
-      final path = generateTestReportPath(
-        rootPath: _rootDirectory.path,
-        buildMode: options.flutter.buildMode,
-        flavor: options.flutter.flavor,
-      );
-      final reportPath = _platform.isWindows
-          ? path.replaceAll(r'\', '/')
-          : path;
+      // No Gradle run, so there is no HTML report to point at.
+      const reportPath = '';
 
       AndroidVideoRecordingManager? videoRecordingManager;
       if (videoConfig?.enabled ?? false) {
@@ -781,7 +836,7 @@ allprojects { project ->
                 acceptLogEntries: acceptLogEntries,
               ),
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject =
@@ -796,14 +851,16 @@ allprojects { project ->
               packageName: instrumentPackage,
               intentClass: instrumentRunner,
               device: device.id,
+              // Same as Gradle develop: skip the app-ready deadline.
+              arguments: const {'patrolDevelop': 'true'},
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process.listenStdOut((l) => _logger.detail('\t: $l')).disposedBy(scope);
       process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
 
       final exitCode = await process.exitCode;
       patrolLogReader.stopTimer();
-      processLogcat.kill();
+      await processLogcat.killTree();
 
       // Stops and saves any in-flight recording (e.g. the session was quit
       // mid-test).
@@ -819,7 +876,7 @@ allprojects { project ->
 
   /// Runs already-built tests without rebuilding, via `adb shell am instrument`
   /// (the true no-rebuild path, no Gradle up-to-date check). Requires a prior
-  /// `patrol build android --emit-test-manifest`, whose generated JUnit classes
+  /// `patrol build android` with build-time discovery, whose generated JUnit classes
   /// make each Dart test an individually-addressable `<class>#<method>`.
   ///
   /// [onlyTests] are Dart test names (as shown by discovery); empty runs the
@@ -842,18 +899,30 @@ allprojects { project ->
       );
     }
 
-    final generatedClassNames = AndroidTestCodegen(
-      _rootDirectory.fileSystem,
-    ).findGeneratedClassNames(_rootDirectory.childDirectory('android'));
+    final codegen = AndroidTestCodegen(_rootDirectory.fileSystem);
+    final androidDir = _rootDirectory.childDirectory('android');
+    if (!codegen.hasHostTest(androidDir, testLayout: options.testLayout)) {
+      throwToolExit(missingAndroidHostTestMessage);
+    }
+    final generatedClassNames = codegen.findGeneratedClassNames(
+      androidDir,
+      testLayout: options.testLayout,
+    );
     if (generatedClassNames.isEmpty) {
       throwToolExit(
-        'No generated test class found. Run `patrol build android '
-        '--emit-test-manifest` (or set patrol.emit_test_manifest in pubspec) '
-        'before `patrol test-without-building`.',
+        'No generated test class found. Run `patrol build android` without '
+        '--no-emit-test-manifest before `patrol test-without-building`.',
       );
     }
 
     final classArg = _resolveClassArg(generatedClassNames, onlyTests);
+    final executedTestsCheck = ExecutedTestsCheck.forRun(
+      _rootDirectory,
+      _logger,
+      platform: TargetPlatform.android,
+      emitTestManifest: true,
+      onlyTests: onlyTests,
+    );
 
     // `patrol build android` only ASSEMBLES the app + androidTest APKs; it does
     // not install them. Install both now so a clean device works with the
@@ -862,8 +931,13 @@ allprojects { project ->
 
     // Resolve the real instrumentation component from the device so custom
     // testApplicationId / custom runners are honored; falls back to the default.
-    final (instrumentPackage, instrumentRunner) =
-        await _resolveInstrumentationComponent(packageName, device);
+    final (
+      instrumentPackage,
+      instrumentRunner,
+    ) = await _resolveInstrumentationComponent(
+      _resolveBuiltTestApplicationId(options),
+      device,
+    );
 
     await _disposeScope.run((scope) async {
       final processLogcat =
@@ -872,29 +946,22 @@ allprojects { project ->
               arguments: {'-T': '1'},
               filter: 'PatrolServer:I Patrol:I flutter:I *:S',
             )
-            ..disposedBy(scope);
-
-      final path = generateTestReportPath(
-        rootPath: _rootDirectory.path,
-        buildMode: options.flutter.buildMode,
-        flavor: flavor,
-      );
-      final reportPath = _platform.isWindows
-          ? path.replaceAll(r'\', '/')
-          : path;
+            ..disposedByTree(scope);
 
       final patrolLogReader =
           PatrolLogReader(
               listenStdOut: processLogcat.listenStdOut,
               scope: scope,
               log: _logger.info,
-              reportPath: reportPath,
+              // No Gradle run, so there is no HTML report to point at.
+              reportPath: '',
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
-              onLogEntry: onLogEntry,
+              onLogEntry:
+                  executedTestsCheck?.wrapOnLogEntry(onLogEntry) ?? onLogEntry,
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject = '${options.description} on ${device.description}';
@@ -903,14 +970,20 @@ allprojects { project ->
       // `am instrument -w` exits 0 even when tests fail, so detect failure from
       // its textual output instead of the exit code.
       var failed = false;
+      String? targetAppId;
+      try {
+        targetAppId = _resolveBuiltApplicationId(options);
+      } on ToolExit {
+        targetAppId = null;
+      }
       final process =
           await _adb.instrument(
               packageName: instrumentPackage,
               intentClass: instrumentRunner,
               device: device.id,
-              arguments: {'class': classArg},
+              arguments: {'class': classArg, 'patrolAppId': ?targetAppId},
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process
           .listenStdOut((l) {
             if (l.contains('FAILURES!!!') ||
@@ -918,6 +991,7 @@ allprojects { project ->
                 l.contains('Process crashed')) {
               failed = true;
             }
+            executedTestsCheck?.onRunnerOutput(l);
             _logger.detail('\t: $l');
           })
           .disposedBy(scope);
@@ -925,10 +999,11 @@ allprojects { project ->
 
       final exitCode = await process.exitCode;
       patrolLogReader.stopTimer();
-      processLogcat.kill();
+      await processLogcat.killTree();
       _logger.info(patrolLogReader.summary);
 
       if (exitCode == 0 && !failed) {
+        executedTestsCheck?.verifyTask(task, subject);
         task.complete('Completed executing $subject');
       } else {
         const cause = 'am instrument reported failing tests';
@@ -954,11 +1029,14 @@ allprojects { project ->
       0,
       generatedClassNames.first.lastIndexOf('.'),
     );
-    final manifest = TestManifest.loadFromBuild(_rootDirectory);
+    final manifest = TestManifest.loadFromBuild(
+      _rootDirectory,
+      platform: TargetPlatform.android,
+    );
     if (manifest == null) {
       throwToolExit(
-        'No build-time test manifest found. Run `patrol build android '
-        '--emit-test-manifest` before `patrol test-without-building`.',
+        'No build-time test manifest found. Run `patrol build android` '
+        'without --no-emit-test-manifest before `patrol test-without-building`.',
       );
     }
     final tests = manifest.tests;
@@ -991,64 +1069,21 @@ allprojects { project ->
     Device device, {
     String? flavor,
   }) async {
-    final buildMode = options.flutter.buildMode.androidName.toLowerCase();
-    final apkDir = _rootDirectory
-        .childDirectory('build')
-        .childDirectory('app')
-        .childDirectory('outputs')
-        .childDirectory('apk');
+    final artifacts = AndroidArtifactResolver(_rootDirectory);
+    final app = artifacts.app(
+      buildMode: options.flutter.buildMode,
+      flavor: flavor,
+    );
+    final test = artifacts.test(
+      layout: options.testLayout,
+      buildMode: options.flutter.buildMode,
+      flavor: flavor,
+    );
 
-    if (!apkDir.existsSync()) {
-      throwToolExit(
-        'No built APKs found under ${apkDir.path}. Run `patrol build android '
-        '--emit-test-manifest` before `patrol test-without-building`.',
-      );
-    }
-
-    bool matches(File apk) {
-      final segments = apk.path.split(RegExp(r'[/\\]'));
-      if (!segments.contains(buildMode)) {
-        return false;
-      }
-      // When a flavor is set, its (case-sensitive) directory segment is present
-      // in both the app and androidTest APK paths; use it to disambiguate.
-      if (flavor != null && !segments.contains(flavor)) {
-        return false;
-      }
-      return true;
-    }
-
-    File? appApk;
-    File? testApk;
-    for (final entity in apkDir.listSync(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.apk')) {
-        continue;
-      }
-      if (!matches(entity)) {
-        continue;
-      }
-      final inAndroidTestDir = entity.path
-          .split(RegExp(r'[/\\]'))
-          .contains('androidTest');
-      if (entity.path.endsWith('-androidTest.apk')) {
-        testApk ??= entity;
-      } else if (!inAndroidTestDir) {
-        appApk ??= entity;
-      }
-    }
-
-    if (appApk == null || testApk == null) {
-      throwToolExit(
-        'Could not locate the built app and androidTest APKs under '
-        '${apkDir.path}. Run `patrol build android --emit-test-manifest` '
-        'before `patrol test-without-building`.',
-      );
-    }
-
-    _logger.detail('Installing app APK: ${appApk.path}');
-    await _adbInstall(appApk.path, device);
-    _logger.detail('Installing androidTest APK: ${testApk.path}');
-    await _adbInstall(testApk.path, device);
+    _logger.detail('Installing app APK: ${app.apk.path}');
+    await _adbInstall(app.apk.path, device);
+    _logger.detail('Installing test APK: ${test.apk.path}');
+    await _adbInstall(test.apk.path, device);
   }
 
   /// Installs everything `test-without-building` needs on [device]: the app,
@@ -1184,43 +1219,27 @@ allprojects { project ->
   /// `pm list instrumentation` on [device]. This makes custom `testApplicationId`
   /// and custom runners (e.g. BrowserStack's `BrowserstackPatrolJUnitRunner`)
   /// authoritative while keeping the conventional
-  /// `${packageName}.test/pl.leancode.patrol.PatrolJUnitRunner` as the fallback.
+  /// `<test applicationId>/pl.leancode.patrol.PatrolJUnitRunner` as the fallback.
   Future<(String, String)> _resolveInstrumentationComponent(
-    String packageName,
+    String testPackageName,
     Device device,
   ) async {
-    final fallback = (
-      '$packageName.test',
-      'pl.leancode.patrol.PatrolJUnitRunner',
-    );
-
-    final result = await _processManager.run([
-      'adb',
-      ...['-s', device.id],
-      'shell',
-      ...['pm', 'list', 'instrumentation'],
-    ], runInShell: true);
-
-    if (result.exitCode != 0) {
+    final fallback = (testPackageName, 'pl.leancode.patrol.PatrolJUnitRunner');
+    final entries = await _listInstrumentation(device);
+    if (entries == null) {
       _logger.detail(
-        'Could not query instrumentation (`pm list instrumentation` exited '
-        '${result.exitCode}); using default component '
+        'Could not query instrumentation; using default component '
         '${fallback.$1}/${fallback.$2}',
       );
       return fallback;
     }
 
-    final entries = _parseInstrumentation(result.stdOut);
-    // Prefer an exact applicationId (target) match; fall back to a prefix match
-    // to tolerate a flavor's applicationIdSuffix.
-    final exact = entries.where((e) => e.target == packageName).toList();
-    final prefixed = entries
-        .where((e) => e.target != null && e.target!.startsWith(packageName))
+    final candidates = entries
+        .where((entry) => entry.package == testPackageName)
         .toList();
-    final candidates = exact.isNotEmpty ? exact : prefixed;
     if (candidates.isEmpty) {
       _logger.detail(
-        'No instrumentation targeting $packageName found; using default '
+        'No instrumentation found in $testPackageName; using default '
         'component ${fallback.$1}/${fallback.$2}',
       );
       return fallback;
@@ -1237,6 +1256,89 @@ allprojects { project ->
       '(target=${chosen.target})',
     );
     return (chosen.package, chosen.runner);
+  }
+
+  Future<(String, String)> _resolvePatrolInstrumentation(
+    String appPackageName,
+    Device device, {
+    required AndroidTestLayout testLayout,
+  }) async {
+    final expectedPackage = testLayout == AndroidTestLayout.selfInstrumenting
+        ? '$appPackageName.patrol_test'
+        : '$appPackageName.test';
+    final fallback = (expectedPackage, 'pl.leancode.patrol.PatrolJUnitRunner');
+
+    final entries = await _listInstrumentation(device);
+    if (entries == null) {
+      _logger.detail(
+        'Could not query instrumentation; using default component '
+        '${fallback.$1}/${fallback.$2}',
+      );
+      return fallback;
+    }
+
+    final patrol = entries
+        .where((entry) => entry.runner.contains('PatrolJUnitRunner'))
+        .toList();
+
+    if (testLayout == AndroidTestLayout.selfInstrumenting) {
+      for (final entry in patrol) {
+        if (entry.package == expectedPackage) {
+          _logger.detail(
+            'Using instrumentation component ${entry.package}/${entry.runner} '
+            '(target=${entry.target})',
+          );
+          return (entry.package, entry.runner);
+        }
+      }
+    } else {
+      for (final entry in patrol) {
+        if (entry.target == appPackageName) {
+          _logger.detail(
+            'Using instrumentation component ${entry.package}/${entry.runner} '
+            '(target=${entry.target})',
+          );
+          return (entry.package, entry.runner);
+        }
+      }
+      for (final entry in patrol) {
+        if (entry.package == expectedPackage) {
+          _logger.detail(
+            'Using instrumentation component ${entry.package}/${entry.runner} '
+            '(target=${entry.target})',
+          );
+          return (entry.package, entry.runner);
+        }
+      }
+    }
+
+    // Do not fall back to another project's Patrol runner when the expected
+    // package is missing (layout mismatch / migration). Prefer the conventional
+    // component so `am instrument` fails loudly instead of driving the wrong app.
+    _logger.detail(
+      'No Patrol instrumentation for $expectedPackage; using default component '
+      '${fallback.$1}/${fallback.$2}',
+    );
+    return fallback;
+  }
+
+  Future<List<_Instrumentation>?> _listInstrumentation(Device device) async {
+    final result = await _processManager.run([
+      'adb',
+      ...['-s', device.id],
+      'shell',
+      ...['pm', 'list', 'instrumentation'],
+    ], runInShell: true);
+
+    if (result.exitCode != 0) {
+      _logger.detail(
+        'Could not query instrumentation (`pm list instrumentation` exited '
+        '${result.exitCode})',
+      );
+      return null;
+    }
+
+    return _parseInstrumentation(result.stdOut);
   }
 
   /// Parses `pm list instrumentation` output lines of the form
@@ -1262,11 +1364,28 @@ allprojects { project ->
     return out;
   }
 
-  Future<void> uninstall(String appId, Device device) async {
-    _logger.detail('Uninstalling $appId from ${device.name}');
-    await _adb.uninstall(appId, device: device.id);
-    _logger.detail('Uninstalling $appId.test from ${device.name}');
-    await _adb.uninstall('$appId.test', device: device.id);
+  Future<void> uninstall(AndroidAppOptions options, Device device) async {
+    String? appId;
+    String? testAppId;
+    try {
+      appId = _resolveBuiltApplicationId(options);
+    } on ToolExit catch (err) {
+      _logger.detail('Skipping app uninstall: $err');
+    }
+    try {
+      testAppId = _resolveBuiltTestApplicationId(options);
+    } on ToolExit catch (err) {
+      _logger.detail('Skipping test APK uninstall: $err');
+    }
+
+    if (appId != null) {
+      _logger.detail('Uninstalling $appId from ${device.name}');
+      await _adb.uninstall(appId, device: device.id);
+    }
+    if (testAppId != null) {
+      _logger.detail('Uninstalling $testAppId from ${device.name}');
+      await _adb.uninstall(testAppId, device: device.id);
+    }
   }
 
   /// Where patrol writes native screenshots on the device.
@@ -1314,15 +1433,108 @@ allprojects { project ->
     }
   }
 
+  /// How long disposing waits for a test run to end on its own. Stopping the
+  /// instrumentation or Ctrl+C ends it, and killing its tree mid-way can take
+  /// the Gradle daemon and the test report with it.
+  static const _testRunExitGrace = Duration(seconds: 10);
+
+  /// Starts the adb server from a short-lived `adb start-server`. A server that
+  /// a long-running adb client starts stays that client's child, so quitting
+  /// a session would kill it together with the session's process tree.
+  Future<void> startAdbServer() => _adb.init();
+
+  /// Runs [stop] when this backend is disposed, so an interrupted session
+  /// also ends what it started on the device.
+  void stopOnDispose(Future<void> Function() stop) {
+    if (_disposeScope.disposed) {
+      unawaited(stop());
+      return;
+    }
+    _disposeScope.addDispose(stop);
+  }
+
+  /// Stops [appId] and its instrumentation on [device].
+  ///
+  /// In develop mode the instrumentation stays alive so Hot Restart has
+  /// something to restart, and the Gradle Test Platform waits for it to
+  /// return - so quitting has to end it explicitly.
+  Future<void> stopInstrumentation(String appId, Device device) async {
+    // A custom `testApplicationId` changes the test package name. The lookup
+    // must not abort the shutdown; the conventional name is the fallback.
+    var testPackageName = '$appId.test';
+    try {
+      (testPackageName, _) = await _resolveInstrumentationComponent(
+        appId,
+        device,
+      ).timeout(const Duration(seconds: 10));
+    } catch (err) {
+      _logger.detail('Could not resolve the instrumentation package: $err');
+    }
+
+    for (final packageName in {appId, testPackageName}) {
+      _logger.detail('Stopping $packageName on ${device.name}');
+      try {
+        await _processManager
+            .run([
+              'adb',
+              '-s',
+              device.id,
+              'shell',
+              'am',
+              'force-stop',
+              packageName,
+            ], runInShell: true)
+            .timeout(const Duration(seconds: 10));
+      } catch (err) {
+        // Best effort - the app or the device may already be gone.
+        _logger.detail('Failed to stop $packageName: $err');
+      }
+    }
+  }
+
+  String _resolveBuiltApplicationId(AndroidAppOptions options) {
+    try {
+      return AndroidArtifactResolver(_rootDirectory).applicationId(
+        buildMode: options.flutter.buildMode,
+        flavor: options.flutter.flavor,
+      );
+    } on ToolExit {
+      final packageName = options.packageName;
+      if (packageName != null && packageName.isNotEmpty) {
+        return packageName;
+      }
+      rethrow;
+    }
+  }
+
+  String _resolveBuiltTestApplicationId(AndroidAppOptions options) {
+    try {
+      return AndroidArtifactResolver(_rootDirectory)
+          .test(
+            layout: options.testLayout,
+            buildMode: options.flutter.buildMode,
+            flavor: options.flutter.flavor,
+          )
+          .applicationId;
+    } on ToolExit {
+      final packageName = options.packageName;
+      if (packageName != null && packageName.isNotEmpty) {
+        return options.testLayout == AndroidTestLayout.selfInstrumenting
+            ? '$packageName.patrol_test'
+            : '$packageName.test';
+      }
+      rethrow;
+    }
+  }
+
   /// Generates the Android test report path based on build mode and flavor.
   ///
   /// This method creates the correct file:// URL for the HTML test report
-  /// generated by Gradle, following the structure:
-  /// - No flavor: `file://{rootPath}/build/app/reports/androidTests/connected/{buildMode}/index.html`
-  /// - With flavor: `file://{rootPath}/build/app/reports/androidTests/connected/{buildMode}/flavors/{flavor}/index.html`
+  /// generated by Gradle.
   static String generateTestReportPath({
     required String rootPath,
     required BuildMode buildMode,
+    required AndroidTestLayout testLayout,
     String? flavor,
   }) {
     var buildModeAndFlavorPath = '';
@@ -1334,7 +1546,10 @@ allprojects { project ->
       buildModeAndFlavorPath = '$buildModeString/';
     }
 
-    return 'file://$rootPath/build/app/reports/androidTests/connected/${buildModeAndFlavorPath}index.html';
+    final project = testLayout == AndroidTestLayout.selfInstrumenting
+        ? 'patrolTest'
+        : 'app';
+    return 'file://$rootPath/build/$project/reports/androidTests/connected/${buildModeAndFlavorPath}index.html';
   }
 }
 

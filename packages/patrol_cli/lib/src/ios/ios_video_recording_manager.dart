@@ -1,8 +1,9 @@
 import 'dart:io' as io;
 
-import 'package:dispose_scope/dispose_scope.dart';
+import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:file/file.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_manager.dart';
 import 'package:patrol_cli/src/devices.dart';
@@ -17,18 +18,13 @@ import 'package:process/process.dart';
 /// XCTest finalizes them.
 class IOSVideoRecordingManager extends VideoRecordingManager {
   IOSVideoRecordingManager({
-    required ProcessManager processManager,
-    required Directory rootDirectory,
-    required Logger logger,
-    required VideoRecordingConfig config,
-    required Device device,
-    required DisposeScope scope,
-  }) : _processManager = processManager,
-       _rootDirectory = rootDirectory,
-       _logger = logger,
-       _config = config,
-       _device = device,
-       _scope = scope;
+    required this._processManager,
+    required this._rootDirectory,
+    required this._logger,
+    required this._config,
+    required this._device,
+    required this._scope,
+  });
 
   final ProcessManager _processManager;
   final Directory _rootDirectory;
@@ -123,7 +119,7 @@ class IOSVideoRecordingManager extends VideoRecordingManager {
     try {
       // No shell: the stop SIGINT must reach `simctl` directly, not a wrapper.
       _currentRecordingProcess = await _processManager.start(command);
-      _currentRecordingProcess!.disposedBy(_scope);
+      _currentRecordingProcess!.disposedByTree(_scope);
 
       // Listen to stderr for any errors
       _currentRecordingProcess!.stderr.listen((data) {

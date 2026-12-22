@@ -3,14 +3,9 @@
 import Foundation
 import PackageDescription
 
-// PATROL_ENABLED flag must be set here, so OTHER_SWIFT_FLAGS don't work like they do in cocoapods
-// and we need to base it on a env flag set in patrol cli.
+// The patrol CLI sets PATROL_ENABLED=1 when it builds the app for tests. Only
+// then is PatrolImpl built, see the `patrol` target below and patrol.podspec.
 let patrolEnabled = ProcessInfo.processInfo.environment["PATROL_ENABLED"] == "1"
-
-let patrolImplSwiftSettings: [SwiftSetting] =
-  patrolEnabled
-  ? [.define("PATROL_ENABLED")]
-  : []
 
 let patrolImplBaseLinkerSettings: [LinkerSetting] = [
   .linkedFramework("UIKit", .when(platforms: [.iOS])),
@@ -27,15 +22,13 @@ let package = Package(
   defaultLocalization: "en",
   platforms: [
     .iOS("13.0"),
-    .macOS("10.14"),
+    .macOS("10.15"),
   ],
   products: [
     .library(name: "patrol", targets: ["patrol"])
   ],
   dependencies: [
-    // TODO: Add this when Patrol targets Flutter 3.41.0 or higher
-    // .package(name: "FlutterFramework", path: "../FlutterFramework"),
-    .package(url: "https://github.com/robbiehanson/CocoaAsyncSocket", from: "7.6.4")
+    .package(name: "FlutterFramework", path: "../FlutterFramework")
   ],
   targets: [
     .target(
@@ -53,9 +46,7 @@ let package = Package(
     .target(
       name: "PatrolImpl",
       dependencies: [
-        // TODO: Add this when Patrol targets Flutter 3.41.0 or higher
-        // .product(name: "FlutterFramework", package: "FlutterFramework")
-        .product(name: "CocoaAsyncSocket", package: "CocoaAsyncSocket"),
+        .product(name: "FlutterFramework", package: "FlutterFramework"),
         "HTTPParserC",
       ],
       path: "Sources/PatrolImpl",
@@ -68,7 +59,6 @@ let package = Package(
         .process("Resources/ja.lproj"),
         .process("Resources/ko.lproj"),
       ],
-      swiftSettings: patrolImplSwiftSettings,
       linkerSettings: patrolImplLinkerSettings
     ),
     // Public module named `patrol`. Flutter's registrants import this
@@ -79,9 +69,13 @@ let package = Package(
     // module into the Clang interface.
     .target(
       name: "patrol",
-      dependencies: ["PatrolImpl"],
+      // Without PATROL_ENABLED (app builds not made by the patrol CLI) only
+      // PatrolPlugin is built, see patrol.podspec.
+      dependencies: [.product(name: "FlutterFramework", package: "FlutterFramework")]
+        + (patrolEnabled ? ["PatrolImpl"] : []),
       path: "Sources/patrol",
-      publicHeadersPath: "include"
+      publicHeadersPath: "include",
+      cSettings: patrolEnabled ? [.define("PATROL_ENABLED", to: "1")] : []
     ),
   ]
 )

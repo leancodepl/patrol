@@ -8,8 +8,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
-import 'package:patrol/src/bs_coverage.dart';
 import 'package:patrol/src/constants.dart' as constants;
+import 'package:patrol/src/develop_generation.dart';
+import 'package:patrol/src/develop_view_assertion.dart';
+import 'package:patrol/src/device_farm_coverage.dart';
 import 'package:patrol/src/devtools_service_extensions/devtools_service_extensions.dart';
 import 'package:patrol/src/global_state.dart' as global_state;
 import 'package:patrol_log/patrol_log.dart';
@@ -60,7 +62,8 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
   ///
   /// You most likely don't want to call it yourself.
   PatrolBinding(PlatformAutomator platform)
-    : _serviceExtensions = DevtoolsServiceExtensions(platform) {
+    : _serviceExtensions = DevtoolsServiceExtensions(platform),
+      _developGeneration = _isDevelopMode ? claimDevelopGeneration() : 0 {
     setUp(() {
       if (_isDevelopMode) {
         return;
@@ -94,7 +97,8 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
           return;
         }
         logDevelopRunEnd(PatrolLogWriter());
-        while (true) {
+        // A web hot restart leaves this binding alive; stop once it's stale.
+        while (!_isStaleGeneration) {
           global_state.heartbeat();
           await Future<void>.delayed(const Duration(seconds: 1));
         }
@@ -135,10 +139,9 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
           );
         }
 
-        final nameOfRequestedTest =
-            await patrolAppService.testExecutionRequested;
+        final requestedTest = await patrolAppService.testExecutionRequested;
 
-        if (nameOfRequestedTest == _currentDartTest) {
+        if (requestedTest.name == _currentDartTest) {
           if (const bool.fromEnvironment('COVERAGE_ENABLED')) {
             postEvent('waitForCoverageCollection', {
               'mainIsolateId': Service.getIsolateId(Isolate.current),
@@ -166,7 +169,7 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
             'tearDown(): test "$testName" in group "$_currentDartTest", passed: $passed',
           );
 
-          await BrowserStackCoverage.recordTestCompleted(
+          await DeviceFarmCoverage.recordTestCompleted(
             testName: testName,
             testFilePath: _currentDartTest!,
             passed: passed,
@@ -201,6 +204,38 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
     return _instance!;
   }
 
+  /// The program generation that created this binding.
+  ///
+  /// A web hot restart re-runs `main()` in the same page, so the previous
+  /// binding stays alive. Claiming here, rather than once a test body starts,
+  /// makes the old one stale as early as possible.
+  @internal
+  int get developGeneration => _developGeneration;
+
+  final int _developGeneration;
+
+  bool get _isStaleGeneration =>
+      _isDevelopMode && !isCurrentDevelopGeneration(_developGeneration);
+
+  @override
+  void handleBeginFrame(Duration? rawTimeStamp) {
+    if (_isStaleGeneration) {
+      return;
+    }
+    super.handleBeginFrame(rawTimeStamp);
+  }
+
+  @override
+  void handleDrawFrame() {
+    // `fullyLive` reschedules from here, so a stale binding would otherwise
+    // render into the disposed view forever, once per frame, for the rest of
+    // the session. Returning early stops both the frame and the next one.
+    if (_isStaleGeneration) {
+      return;
+    }
+    super.handleDrawFrame();
+  }
+
   @override
   bool get overrideHttpClient => false;
 
@@ -212,6 +247,45 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
 
   /// @nodoc
   late PatrolAppService patrolAppService;
+
+  /// @nodoc
+  List<String> get entrypointArgs => _entrypointArgs;
+  set entrypointArgs(List<String> value) =>
+      _entrypointArgs = List.unmodifiable(value);
+  List<String> _entrypointArgs = const [];
+
+  /// The phase the native side asked this process to run: `0` for the first
+  /// process of a test, `1` after the first relaunch, and so on. Tests without
+  /// phases always run in phase `0`.
+  ///
+  /// It's `null` until the native side asks for a test. `patrolSetUp`,
+  /// `patrolTearDown` and the test body run after that; a plain `setUp` can
+  /// run before it.
+  int? get currentPhaseIndex {
+    if (_isDevelopMode) {
+      // patrol develop runs every test in one process and never relaunches.
+      return 0;
+    }
+    final request = patrolAppService.currentRequest;
+    return request == null ? null : request.phaseIndex ?? 0;
+  }
+
+  /// Whether Patrol will kill the app and relaunch it for the next phase of a
+  /// phased test.
+  ///
+  /// Becomes `true` once a phase that isn't the last one passes, and stays
+  /// `true` until the app is killed. It's `false` while the current test is
+  /// failing, for example after a framework error during the phase or a
+  /// `tearDown` that threw: the test then ends without a relaunch. Check it in
+  /// `patrolTearDown` before clearing state, so the next phase still finds
+  /// that state. (A plain `tearDown` also runs for the other tests of the run
+  /// in every phase's process, so it can't protect that state.)
+  bool get willRelaunchApp =>
+      !_isDevelopMode &&
+      patrolAppService.willRelaunchApp &&
+      // Last, so it's read only inside a test: a continuation exists only
+      // there.
+      global_state.isCurrentTestPassing;
 
   /// The singleton instance of this object.
   ///
@@ -281,6 +355,19 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
     _instance = this;
   }
 
+  /// Shows the app under test the default route name the native side started
+  /// the engine with, instead of the `/` flutter_test reports in its place.
+  ///
+  /// `patrolTest` calls it in a phase launched through a deep link: on
+  /// Android the engine then starts on the link's path, and `WidgetsApp` reads
+  /// it to pick its first screen. Everywhere else the stand-in stays, since on
+  /// web the native value is the page's current URL, which a hot restart in
+  /// `patrol develop` would carry over. flutter_test puts `/` back before the
+  /// next test.
+  @internal
+  void showNativeDefaultRouteName() =>
+      platformDispatcher.clearDefaultRouteNameTestValue();
+
   @override
   void initServiceExtensions() {
     super.initServiceExtensions();
@@ -298,11 +385,6 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
     Future<void> Function() testBody,
     VoidCallback invariantTester, {
     String description = '',
-    @Deprecated(
-      'This parameter has no effect. Use the `timeout` parameter on `testWidgets` instead. '
-      'This feature was deprecated after v2.6.0-1.0.pre.',
-    )
-    Duration? timeout,
   }) async {
     await super.runTest(
       // If we're in develop mode, we cannot overwrite FlutterError.onError
@@ -416,9 +498,17 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
     // widget's `onPressed` - would otherwise be printed nowhere. Dump them to
     // the console like a normal test failure, so `patrol develop` forwards the
     // full stack trace (file and line) instead of swallowing it.
-    if (_isDevelopMode) {
-      FlutterError.dumpErrorToConsole(exception, forceReport: true);
+    if (!_isDevelopMode) {
+      return;
     }
+
+    // A hot restart disposes the view before the new one exists, so frames
+    // already in flight assert (flutter/flutter#182377). Not the user's bug.
+    if (isDisposedViewAssertion(exception.exception)) {
+      return;
+    }
+
+    FlutterError.dumpErrorToConsole(exception, forceReport: true);
   }
 }
 

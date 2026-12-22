@@ -78,17 +78,17 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
             ),
           ),
           SizedBox(height: 8),
-          Container(
+          // Material, not a coloured Container: ListTile paints on the nearest Material.
+          Material(
             key: const Key('box1'),
             color: Theme.of(context).colorScheme.surface,
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('box 1'),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('box 1'),
+                  ListTile(
                     onTap: () => _incrementCounter(10),
                     key: const Key('tile1'),
                     title: const Text('Add'),
@@ -97,10 +97,7 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                       onPressed: _incrementCounter,
                     ),
                   ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
+                  ListTile(
                     onTap: () => _decrementCounter(10),
                     key: const Key('tile2'),
                     title: const Text('Subtract'),
@@ -109,22 +106,21 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                       onPressed: _decrementCounter,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
-          Container(
+          Material(
             key: const Key('box2'),
             color: Theme.of(context).colorScheme.surface,
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('box 2'),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('box 2'),
+                  ListTile(
                     onTap: () => _incrementCounter(10),
                     key: const Key('tile1'),
                     title: const Text('Add'),
@@ -133,10 +129,7 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                       onPressed: _incrementCounter,
                     ),
                   ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
+                  ListTile(
                     onTap: () => _decrementCounter(10),
                     key: const Key('tile2'),
                     title: const Text('Subtract'),
@@ -145,8 +138,8 @@ class _ExampleHomePageState extends State<ExampleHomePage> {
                       onPressed: _decrementCounter,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           TextButton(

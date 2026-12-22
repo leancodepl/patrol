@@ -13,7 +13,25 @@ device farm. This page shows how to run Patrol tests on it:
 
 ### Change runner
 
-Modify the **app-level build.gradle**:
+With the self-instrumenting [`:patrolTest`](/documentation#android-setup)
+layout, override the runner **after** `patrol_test.gradle` applies:
+
+```kotlin title="android/patrolTest/build.gradle.kts"
+plugins {
+    id("com.android.test")
+}
+
+apply(from = project(":patrol_android_test").projectDir.resolve("patrol_test.gradle"))
+
+android {
+    defaultConfig {
+        testInstrumentationRunner =
+            "pl.leancode.patrol.LambdaTestPatrolJUnitRunner"
+    }
+}
+```
+
+With the older in-app `androidTest` layout, set it on `:app` instead:
 
 ```groovy title="android/app/build.gradle"
 android {
@@ -24,8 +42,6 @@ android {
   }
   // ...
 }
-
-// ...
 ```
 
 ### Upload to TestMu AI
@@ -68,8 +84,11 @@ whole suite runs as a single `testInvocations()` session.
 
 ### Enable build-time test discovery
 
-Follow [build-time test discovery](/documentation/ci/build-time-test-discovery):
-set `emit_test_manifest: true` and switch `RunnerUITests.m` to the static runner.
+[Build-time test discovery](/documentation/ci/build-time-test-discovery) is on
+by default. Make sure `RunnerUITests.m` includes the generated tests (see the
+setup on that page; without it iOS builds fall back to runtime discovery) and
+that `emit_test_manifest` isn't set to
+`false`.
 
 ### Build and upload
 

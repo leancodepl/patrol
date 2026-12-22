@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
+import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 
@@ -27,9 +28,13 @@ abstract class PatrolCommand extends Command<int> {
   /// Seconds to wait after the individual test case finishes executing.
   final defaultWait = 0;
 
+  /// Rejects stray positional args, e.g. the `false` in `--web-headless false`.
+  @override
+  bool get takesArguments => false;
+
   var _usesBuildOption = false;
 
-  final _defaultTestServerPort = 8081;
+  final _defaultTestServerPort = defaultTestServerPort;
   final _defaultAppServerPort = 8082;
 
   final defaultFailureMessage =
@@ -133,17 +138,22 @@ abstract class PatrolCommand extends Command<int> {
   }
 
   void usesPortOptions() {
-    argParser
-      ..addOption(
-        'test-server-port',
-        help: 'Port to use for server running in the test instrumentation app.',
-        defaultsTo: _defaultTestServerPort.toString(),
-      )
-      ..addOption(
-        'app-server-port',
-        help: 'Port to use for server running in the app under test.',
-        defaultsTo: _defaultAppServerPort.toString(),
-      );
+    argParser.addOption(
+      'test-server-port',
+      help: 'Port to use for server running in the test instrumentation app.',
+      defaultsTo: _defaultTestServerPort.toString(),
+    );
+    usesAppServerPortOption();
+  }
+
+  /// Adds only `--app-server-port`, for platforms without a native test
+  /// server (Linux).
+  void usesAppServerPortOption() {
+    argParser.addOption(
+      'app-server-port',
+      help: 'Port to use for server running in the app under test.',
+      defaultsTo: _defaultAppServerPort.toString(),
+    );
   }
 
   void usesDartDefineFromFileOption() {
@@ -207,8 +217,8 @@ abstract class PatrolCommand extends Command<int> {
       );
   }
 
-  /// Registers the experimental `--emit-test-manifest` flag, shared by the iOS
-  /// and Android build/test paths.
+  /// Registers the `--emit-test-manifest` flag, shared by the Android, iOS
+  /// and macOS build/test paths.
   ///
   /// Declared with a null default (via [optionalBoolArg]) so that "flag not
   /// passed" is distinguishable from an explicit `--no-emit-test-manifest`;
@@ -218,12 +228,24 @@ abstract class PatrolCommand extends Command<int> {
     argParser.addFlag(
       'emit-test-manifest',
       help:
-          'Experimental: discover Dart tests at build time (host `flutter '
-          'test`) and generate static native test methods, so each Dart test '
-          'becomes an individually-selectable native test and the runtime '
-          'discovery launch is skipped. Defaults to the '
-          '`patrol.emit_test_manifest` value in pubspec.yaml.',
+          'Discover Dart tests at build time (host `flutter test`) and '
+          'generate static native test methods, so each Dart test becomes an '
+          'individually-selectable native test and the runtime discovery '
+          'launch is skipped. Defaults to the `patrol.emit_test_manifest` value '
+          'in pubspec.yaml, or on when unset (off for `patrol develop`). Pass '
+          '--no-emit-test-manifest to use runtime discovery.',
       defaultsTo: null,
+    );
+  }
+
+  void usesKernelOnlyOption() {
+    argParser.addFlag(
+      'kernel-only',
+      negatable: false,
+      help:
+          "Compile only the test bundle's Dart kernel to build/patrol/kernel/, "
+          'without Gradle or Xcode, to swap into a debug build with runtime '
+          'discovery as kernel_blob.bin. Needs --no-emit-test-manifest.',
     );
   }
 

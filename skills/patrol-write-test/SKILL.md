@@ -22,7 +22,7 @@ When working with Patrol tests:
 
 - Use `patrol-run({ "testFile": "patrol_test/your_test.dart" })` to run tests and wait for completion
 - If no session running: starts new session with specified test file
-- If session already running: automatically restarts current tests
+- If session already running: hot restarts it into the given test file, without a rebuild. `reset: true` quits it and starts a new session that reinstalls the app
 - A restart is a hot restart: app data and the answers given to permission dialogs stay from the previous run, so a rerun does not start from a fresh install. Suites deal with this in different ways: some reset what the app persists (secure storage, local databases, shared preferences) in the helper that starts the app, others have each test put back what it changed. Where a suite does neither, a test's result depends on what ran before it
 - `patrol-quit` followed by `patrol-run` starts a new session. By default a new session uninstalls the app first, resetting app-sandbox data, but iOS Keychain entries can survive uninstall and still need an explicit reset in the app-start helper. If a failure disappears in a new session, investigate state left by the previous run
 - A run also leaves what it changed outside the app, such as a record it created on the test backend, and a hot restart keeps a native screen the run left open. A run that failed halfway skipped any cleanup at its end, so the next run starts from that state

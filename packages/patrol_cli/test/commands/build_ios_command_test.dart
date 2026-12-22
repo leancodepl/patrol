@@ -6,12 +6,13 @@ import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' show join;
+import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/commands/build_ios.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
-import 'package:platform/platform.dart';
+import 'package:platform/testing.dart';
 import 'package:process/process.dart';
 import 'package:test/test.dart';
 
@@ -167,6 +168,20 @@ void main() {
         expect(opts.bundleId, isNull);
         expect(opts.simulator, equals(false));
         expect(opts.fullIsolation, equals(false));
+        expect(opts.emitTestManifest, isTrue);
+      });
+
+      test('uses runtime discovery with --no-emit-test-manifest', () async {
+        final result = await runCommand(['--no-emit-test-manifest']);
+
+        expect(result, equals(0));
+
+        final captured = verify(
+          () => mockIosTestBackend.build(captureAny()),
+        ).captured;
+        final opts = captured.first as IOSAppOptions;
+
+        expect(opts.emitTestManifest, isFalse);
       });
 
       test('builds iOS app with release build mode', () async {
@@ -361,6 +376,82 @@ void main() {
             'false',
           ),
         );
+      });
+
+      group('--kernel-only', () {
+        setUp(() {
+          when(
+            () => mockIosTestBackend.buildKernel(
+              any(),
+              dartDefines: any(named: 'dartDefines'),
+              appVersion: any(named: 'appVersion'),
+              defaultFlavor: any(named: 'defaultFlavor'),
+            ),
+          ).thenAnswer((_) async => MemoryFileSystem().file('app.dill'));
+          when(() => mockPubspecReader.getAppVersion()).thenReturn('1.0.0+1');
+          when(() => mockPubspecReader.getDefaultFlavor()).thenReturn('dev');
+        });
+
+        test(
+          'compiles the kernel of the same build instead of the app',
+          () async {
+            when(
+              () => mockDartDefinesReader.extractDartDefineConfigJsonMap(any()),
+            ).thenReturn({'FROM_FILE': 'file', 'CUSTOM_KEY': 'from_file'});
+            when(
+              () => mockDartDefinesReader.fromCli(args: any(named: 'args')),
+            ).thenReturn({'CUSTOM_KEY': 'custom_value'});
+
+            final result = await runCommand([
+              '--kernel-only',
+              '--no-emit-test-manifest',
+              '--simulator',
+              '--dart-define',
+              'CUSTOM_KEY=custom_value',
+              '--dart-define-from-file',
+              'defines.json',
+            ]);
+
+            expect(result, equals(0));
+            verifyNever(() => mockIosTestBackend.build(any()));
+            final dartDefines =
+                verify(
+                      () => mockIosTestBackend.buildKernel(
+                        any(),
+                        dartDefines: captureAny(named: 'dartDefines'),
+                        appVersion: '1.0.0+1',
+                        defaultFlavor: 'dev',
+                      ),
+                    ).captured.single
+                    as Map<String, String>;
+            expect(dartDefines, containsPair('FROM_FILE', 'file'));
+            expect(dartDefines, containsPair('CUSTOM_KEY', 'custom_value'));
+            expect(
+              dartDefines,
+              containsPair('PATROL_TEST_SERVER_PORT', '8081'),
+            );
+          },
+        );
+
+        for (final args in [
+          ['--release', '--no-emit-test-manifest'],
+          ['--emit-test-manifest'],
+        ]) {
+          test('fails with ${args.join(' ')}', () async {
+            await expectLater(
+              runCommand(['--kernel-only', ...args]),
+              throwsA(isA<ToolExit>()),
+            );
+            verifyNever(
+              () => mockIosTestBackend.buildKernel(
+                any(),
+                dartDefines: any(named: 'dartDefines'),
+                appVersion: any(named: 'appVersion'),
+                defaultFlavor: any(named: 'defaultFlavor'),
+              ),
+            );
+          });
+        }
       });
 
       test('builds iOS app with specific test targets', () async {
@@ -570,7 +661,7 @@ void main() {
             pubspecReader: mockPubspecReader,
             iosTestBackend: _NoopBuildIOSTestBackend(
               processManager: _FakeProcessManager(),
-              platform: FakePlatform(),
+              platform: TestNativePlatform(),
               fs: fs,
               rootDirectory: projectRoot,
               parentDisposeScope: DisposeScope(),

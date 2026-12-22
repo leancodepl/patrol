@@ -14,11 +14,14 @@ import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
-import 'package:platform/platform.dart';
+import 'package:platform/testing.dart';
 import 'package:process/process.dart';
 import 'package:test/test.dart';
 
+import '../src/fakes.dart' show FakeProcess;
 import '../src/mocks.dart';
+
+const legacyRunnerLine = 'PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests)';
 
 /// PNG file signature followed by a couple of filler bytes.
 final _pngBytes = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0];
@@ -81,7 +84,7 @@ void main() {
 
       iosTestBackend = IOSTestBackend(
         processManager: FakeProcessManager(),
-        platform: FakePlatform(),
+        platform: TestNativePlatform(),
         fs: fs,
         rootDirectory: fs.currentDirectory,
         parentDisposeScope: DisposeScope(),
@@ -351,62 +354,362 @@ void main() {
         emitTestManifest: emitTestManifest,
       );
 
-      test('explains the missing include when discovery is disabled', () async {
-        writeRunner(static: true);
+      const legacyRunner =
+          'PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests)\n';
+      const currentRunner =
+          'PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests)\n'
+          '#if __has_include("PatrolGeneratedTests.inc")\n'
+          '#include "PatrolGeneratedTests.inc"\n'
+          '#endif\n';
+
+      File runner() => fs.file('ios/RunnerUITests/RunnerUITests.m');
+      File inc() => fs.file('ios/RunnerUITests/PatrolGeneratedTests.inc');
+
+      // The fake process manager throws once the build gets past the setup
+      // checks, so a non-ToolExit error means the checks passed.
+      Future<void> buildPastSetup({required bool emitTestManifest}) =>
+          expectLater(
+            iosTestBackend.build(options(emitTestManifest: emitTestManifest)),
+            throwsA(isNot(isA<ToolExit>())),
+          );
+
+      test(
+        'builds with discovery when the runner includes the tests',
+        () async {
+          runner()
+            ..createSync(recursive: true)
+            ..writeAsStringSync(currentRunner);
+
+          await buildPastSetup(emitTestManifest: true);
+
+          expect(runner().readAsStringSync(), currentRunner);
+        },
+      );
+
+      test('stops when discovery is on and the include is missing', () async {
+        writeRunner(static: false);
 
         await expectLater(
-          iosTestBackend.build(options(emitTestManifest: false)),
+          iosTestBackend.build(options(emitTestManifest: true)),
           throwsA(
             isA<ToolExit>().having(
               (e) => e.message,
               'message',
-              contains('build-time discovery is disabled'),
+              allOf(
+                contains('#include "PatrolGeneratedTests.inc"'),
+                contains('--no-emit-test-manifest'),
+              ),
             ),
           ),
         );
+        expect(runner().readAsStringSync(), legacyRunner);
+      });
+
+      test('leaves a pre-5.0 runner alone when discovery is off', () async {
+        writeRunner(static: false);
+
+        await buildPastSetup(emitTestManifest: false);
+
+        expect(runner().readAsStringSync(), legacyRunner);
+        expect(inc().existsSync(), isFalse);
       });
 
       test(
-        'explains the missing static macro when discovery is enabled',
+        'deletes a stale .inc when the runner does not include it',
         () async {
           writeRunner(static: false);
-
-          await expectLater(
-            iosTestBackend.build(options(emitTestManifest: true)),
-            throwsA(
-              isA<ToolExit>().having(
-                (e) => e.message,
-                'message',
-                contains('PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BASE'),
-              ),
-            ),
-          );
-        },
-      );
-
-      test(
-        'explains the 4.7.0 STATIC_BEGIN/END form when discovery is enabled',
-        () async {
-          fs.file('ios/RunnerUITests/RunnerUITests.m')
+          inc()
             ..createSync(recursive: true)
             ..writeAsStringSync(
-              'PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BEGIN(RunnerUITests)\n'
-              '#include "PatrolGeneratedTests.inc"\n'
-              'PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_END\n',
+              '@interface PatrolGeneratedTests_old : X\n@end\n',
             );
 
-          await expectLater(
-            iosTestBackend.build(options(emitTestManifest: true)),
-            throwsA(
-              isA<ToolExit>().having(
-                (e) => e.message,
-                'message',
-                contains('cannot be compiled inside another class'),
-              ),
-            ),
-          );
+          await buildPastSetup(emitTestManifest: false);
+
+          expect(inc().existsSync(), isFalse);
         },
       );
+
+      test('empties a stale .inc when the runner includes it', () async {
+        writeRunner(static: true);
+        inc()
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            '@interface PatrolGeneratedTests_old : X\n@end\n',
+          );
+
+        await buildPastSetup(emitTestManifest: false);
+
+        expect(inc().readAsStringSync(), isNot(contains('@interface')));
+      });
+
+      test('keeps an unchanged empty .inc untouched', () async {
+        writeRunner(static: true);
+        await buildPastSetup(emitTestManifest: false);
+        final modified = DateTime(2020);
+        inc().setLastModifiedSync(modified);
+
+        await buildPastSetup(emitTestManifest: false);
+
+        expect(inc().lastModifiedSync(), modified);
+      });
+
+      for (final emitTestManifest in [true, false]) {
+        test(
+          'accepts a 4.x STATIC_BASE runner (discovery: $emitTestManifest)',
+          () async {
+            writeRunner(static: true);
+            final before = runner().readAsStringSync();
+
+            await buildPastSetup(emitTestManifest: emitTestManifest);
+
+            expect(runner().readAsStringSync(), before);
+          },
+        );
+      }
+    });
+
+    group('discoverySetupProblem', () {
+      File runner() =>
+          fs.file('ios/RunnerUITests/RunnerUITests.m')
+            ..createSync(recursive: true);
+
+      test('is null when the runner includes the generated tests', () {
+        runner().writeAsStringSync(
+          '$legacyRunnerLine\n#include "PatrolGeneratedTests.inc"\n',
+        );
+
+        expect(iosTestBackend.discoverySetupProblem(), isNull);
+      });
+
+      test('is null without a runner', () {
+        expect(iosTestBackend.discoverySetupProblem(), isNull);
+      });
+
+      test('names the lines to add when the include is missing', () {
+        runner().writeAsStringSync('$legacyRunnerLine;\r\n');
+
+        expect(
+          iosTestBackend.discoverySetupProblem(),
+          contains('#if __has_include("PatrolGeneratedTests.inc")'),
+        );
+        expect(runner().readAsStringSync(), '$legacyRunnerLine;\r\n');
+      });
+    });
+
+    group('hasGeneratedTests', () {
+      File modeFile() =>
+          fs.file('build/ios_integ/patrol_test_discovery_mode')
+            ..createSync(recursive: true);
+      File inc() =>
+          fs.file('ios/RunnerUITests/PatrolGeneratedTests.inc')
+            ..createSync(recursive: true);
+
+      test('reads the mode stored with the build', () {
+        modeFile().writeAsStringSync('build-time');
+
+        expect(iosTestBackend.hasGeneratedTests, isTrue);
+      });
+
+      test('ignores a leftover .inc when the build used runtime discovery', () {
+        modeFile().writeAsStringSync('runtime');
+        inc().writeAsStringSync(
+          '@interface PatrolGeneratedTests_a : X\n@end\n',
+        );
+
+        expect(iosTestBackend.hasGeneratedTests, isFalse);
+      });
+
+      test('falls back to the .inc for a build without a stored mode', () {
+        inc().writeAsStringSync(
+          '@interface PatrolGeneratedTests_a : X\n@end\n',
+        );
+
+        expect(iosTestBackend.hasGeneratedTests, isTrue);
+      });
+
+      test('a new build drops the mode of the previous one', () async {
+        modeFile().writeAsStringSync('build-time');
+        fs.file('ios/RunnerUITests/RunnerUITests.m')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(legacyRunnerLine);
+
+        await expectLater(
+          iosTestBackend.build(
+            IOSAppOptions(
+              flutter: const FlutterAppOptions(
+                command: FlutterCommand('flutter'),
+                target: 'patrol_test/test_bundle.dart',
+                flavor: null,
+                buildMode: BuildMode.release,
+                dartDefines: {},
+                dartDefineFromFilePaths: [],
+                buildName: null,
+                buildNumber: null,
+              ),
+              scheme: 'Runner',
+              configuration: 'Release',
+              simulator: false,
+              osVersion: 'latest',
+              appServerPort: 8080,
+              testServerPort: 8081,
+            ),
+          ),
+          throwsA(isNot(isA<ToolExit>())),
+        );
+
+        expect(
+          fs.file('build/ios_integ/patrol_test_discovery_mode').existsSync(),
+          isFalse,
+        );
+      });
+    });
+
+    group('includesGeneratedTests', () {
+      test('finds #include and #import', () {
+        expect(
+          IOSTestBackend.includesGeneratedTests(
+            '#include "PatrolGeneratedTests.inc"\n',
+          ),
+          isTrue,
+        );
+        expect(
+          IOSTestBackend.includesGeneratedTests(
+            '#import "PatrolGeneratedTests.inc"\n',
+          ),
+          isTrue,
+        );
+      });
+
+      test('finds an angle-bracket include', () {
+        expect(
+          IOSTestBackend.includesGeneratedTests(
+            '#include <PatrolGeneratedTests.inc>\n',
+          ),
+          isTrue,
+        );
+      });
+
+      test('ignores a commented-out include', () {
+        expect(
+          IOSTestBackend.includesGeneratedTests(
+            '// #include "PatrolGeneratedTests.inc"\n',
+          ),
+          isFalse,
+        );
+      });
+    });
+  });
+
+  group('IOSTestBackend.isFromSimulatorApp', () {
+    late IOSTestBackend iosTestBackend;
+    late MockProcessManager processManager;
+
+    // As printed by `xcrun simctl spawn <udid> log stream --type log`.
+    String vmServiceLine(int pid) =>
+        '2026-09-04 13:17:11.693981+0200 0x1cb243   Default     0x0      '
+        '            $pid  0    Runner: (Flutter) flutter: The Dart VM '
+        'service is listening on http://127.0.0.1:54296/4crAtS2Ux7w=/';
+
+    // As printed by `xcrun simctl spawn <udid> launchctl list`.
+    const launchctlList =
+        'PID\tStatus\tLabel\n'
+        '13320\t0\tUIKitApplication:com.apple.Spotlight[f014][rb-legacy]\n'
+        '39258\t0\tUIKitApplication:com.example.app[c627][rb-legacy]\n'
+        '41000\t0\tUIKitApplication:com.example.app.other[a1b2][rb-legacy]\n'
+        '-\t0\tcom.apple.mobile.keybagd\n';
+
+    late FakeProcess launchctl;
+
+    void stubLaunchctl(String stdout, {int? exitCode = 0}) {
+      when(() => processManager.start(any())).thenAnswer((_) async {
+        launchctl = FakeProcess();
+        if (exitCode != null) {
+          launchctl.writeStdout(stdout);
+          Timer.run(() => launchctl.exit(exitCode));
+        }
+        return launchctl;
+      });
+    }
+
+    Future<bool> fromApp(String line) => iosTestBackend.isFromSimulatorApp(
+      line,
+      deviceId: 'SIM-ID',
+      bundleId: 'com.example.app',
+    );
+
+    setUp(() {
+      processManager = MockProcessManager();
+      final fs = MemoryFileSystem.test();
+      iosTestBackend = IOSTestBackend(
+        processManager: processManager,
+        platform: TestNativePlatform(),
+        fs: fs,
+        rootDirectory: fs.currentDirectory,
+        parentDisposeScope: DisposeScope(),
+        logger: FakeLogger(),
+      );
+    });
+
+    test('accepts a line from the app', () async {
+      stubLaunchctl(launchctlList);
+
+      expect(await fromApp(vmServiceLine(39258)), isTrue);
+      verify(
+        () => processManager.start([
+          'xcrun',
+          'simctl',
+          'spawn',
+          'SIM-ID',
+          'launchctl',
+          'list',
+        ]),
+      ).called(1);
+    });
+
+    test('rejects a line from another app, one with a longer bundle ID '
+        'included', () async {
+      stubLaunchctl(launchctlList);
+
+      expect(await fromApp(vmServiceLine(13320)), isFalse);
+      expect(await fromApp(vmServiceLine(41000)), isFalse);
+    });
+
+    test('rejects a line printed while the app does not run', () async {
+      stubLaunchctl(
+        'PID\tStatus\tLabel\n'
+        '13320\t0\tUIKitApplication:com.apple.Spotlight[f014][rb-legacy]\n',
+      );
+
+      expect(await fromApp(vmServiceLine(39258)), isFalse);
+    });
+
+    test('accepts the line when the apps cannot be told apart', () async {
+      stubLaunchctl('', exitCode: 1);
+      expect(await fromApp(vmServiceLine(13320)), isTrue);
+
+      stubLaunchctl('PID\tStatus\tLabel\n-\t0\tcom.apple.mobile.keybagd\n');
+      expect(await fromApp(vmServiceLine(13320)), isTrue);
+
+      expect(
+        await fromApp('flutter: The Dart VM service is listening on http://x/'),
+        isTrue,
+      );
+    });
+
+    test('accepts the line and kills launchctl when it does not answer in '
+        'time', () async {
+      stubLaunchctl('', exitCode: null);
+
+      final ownApp = await iosTestBackend.isFromSimulatorApp(
+        vmServiceLine(13320),
+        deviceId: 'SIM-ID',
+        bundleId: 'com.example.app',
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(ownApp, isTrue);
+      expect(launchctl.signals, [ProcessSignal.sigkill]);
     });
   });
 
@@ -423,7 +726,7 @@ void main() {
 
       iosTestBackend = IOSTestBackend(
         processManager: processManager,
-        platform: FakePlatform(),
+        platform: TestNativePlatform(),
         fs: fs,
         rootDirectory: rootDirectory,
         parentDisposeScope: DisposeScope(),
@@ -716,17 +1019,15 @@ void main() {
       expect(rootDirectory.childDirectory('screenshots').existsSync(), isFalse);
     });
 
-    void writeStaticRunner() {
-      fs.file('ios/RunnerUITests/RunnerUITests.m')
+    /// What `patrol build ios` leaves after a build-time discovery build.
+    void writeBuildTimeDiscoveryBuild() {
+      fs.file('build/ios_integ/patrol_test_discovery_mode')
         ..createSync(recursive: true)
-        ..writeAsStringSync(
-          'PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC(RunnerUITests)\n'
-          '#include "PatrolGeneratedTests.inc"\n',
-        );
+        ..writeAsStringSync('build-time');
     }
 
     void writeTestManifest(String contents) {
-      fs.file('build/patrol/patrol_test_manifest.json')
+      fs.file('build/patrol/ios/patrol_test_manifest.json')
         ..createSync(recursive: true)
         ..writeAsStringSync(contents);
     }
@@ -777,7 +1078,7 @@ void main() {
     }
 
     test('names static-runner recordings after the Dart test', () async {
-      writeStaticRunner();
+      writeBuildTimeDiscoveryBuild();
       writeTestManifest(loginManifest);
 
       // What xcresult reports: `<class>/<method>`, without the target.
@@ -788,7 +1089,7 @@ void main() {
     });
 
     test('maps a static-runner id with a target prefix too', () async {
-      writeStaticRunner();
+      writeBuildTimeDiscoveryBuild();
       writeTestManifest(loginManifest);
 
       expect(
@@ -816,7 +1117,7 @@ void main() {
     test(
       'saves static-runner videos when the manifest is unreadable',
       () async {
-        writeStaticRunner();
+        writeBuildTimeDiscoveryBuild();
         writeTestManifest('{"group": 1}');
 
         expect(
@@ -979,7 +1280,7 @@ void main() {
       plutilStdout = null;
       iosTestBackend = IOSTestBackend(
         processManager: processManager,
-        platform: FakePlatform(),
+        platform: TestNativePlatform(),
         fs: fs,
         rootDirectory: fs.currentDirectory,
         parentDisposeScope: DisposeScope(),
@@ -1192,7 +1493,7 @@ void main() {
       xcodeVersion = 'Xcode 26.4\nBuild version 17E192';
       iosTestBackend = IOSTestBackend(
         processManager: processManager,
-        platform: FakePlatform(),
+        platform: TestNativePlatform(),
         fs: MemoryFileSystem.test(),
         rootDirectory: MemoryFileSystem.test().currentDirectory,
         parentDisposeScope: DisposeScope(),
@@ -1341,7 +1642,7 @@ void main() {
       xctestrunExistedAtStart = null;
       iosTestBackend = IOSTestBackend(
         processManager: processManager,
-        platform: FakePlatform(environment: {}),
+        platform: TestNativePlatform(environment: {}),
         fs: fs,
         rootDirectory: fs.currentDirectory,
         parentDisposeScope: DisposeScope(),
@@ -1514,10 +1815,13 @@ class FakeLogger extends Fake implements Logger {
   void detail(String? message, {String? Function(String?)? style}) {}
 
   @override
+  void info(String? message, {String? Function(String?)? style}) {}
+
+  @override
   ProgressTask task(String message) => FakeProgressTask();
 
   @override
-  void info(String? message, {String? Function(String?)? style}) {}
+  R routeStdout<R>(R Function() body) => body();
 
   final warnings = <String>[];
 

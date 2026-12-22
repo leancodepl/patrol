@@ -80,7 +80,7 @@ jobs:
 
       - name: patrol build android
         run: |
-          patrol build android --tags locale_testing_android --exclude patrol_test/web/,patrol_test/native_tests/,patrol_test/volume_test.dart --verbose
+          patrol build android --tags locale_testing_android --exclude patrol_test/web/,patrol_test/volume_test.dart --verbose
 
       - name: Run tests on Developer Device Platform
         id: tests_step

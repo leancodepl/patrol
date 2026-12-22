@@ -32,6 +32,13 @@ import 'package:patrol/src/platform/web/web_automator_empty.dart'
 import 'package:patrol/src/platform/web/web_automator_empty.dart'
     if (dart.library.js_interop) 'package:patrol/src/platform/web/web_automator_native.dart'
     as native_web_automator;
+import 'package:patrol/src/platform/windows/windows_automator.dart';
+import 'package:patrol/src/platform/windows/windows_automator_config.dart';
+import 'package:patrol/src/platform/windows/windows_automator_empty.dart'
+    as empty_windows_automator;
+import 'package:patrol/src/platform/windows/windows_automator_empty.dart'
+    if (dart.library.io) 'package:patrol/src/platform/windows/windows_automator_native.dart'
+    as native_windows_automator;
 
 /// Configuration for [PlatformAutomator].
 class PlatformAutomatorConfig {
@@ -41,6 +48,7 @@ class PlatformAutomatorConfig {
     this.iosConfig,
     this.macosConfig,
     this.webConfig,
+    this.windowsConfig,
   });
 
   /// Creates a new [PlatformAutomatorConfig] from individual options.
@@ -136,6 +144,13 @@ class PlatformAutomatorConfig {
         port: port,
       ),
       webConfig: WebAutomatorConfig(logger: logger),
+      windowsConfig: WindowsAutomatorConfig(
+        connectionTimeout: connectionTimeout,
+        findTimeout: findTimeout,
+        logger: logger,
+        host: host,
+        port: port,
+      ),
     );
   }
 
@@ -146,6 +161,7 @@ class PlatformAutomatorConfig {
       iosConfig: const IOSAutomatorConfig(),
       macosConfig: const MacOSAutomatorConfig(),
       webConfig: const WebAutomatorConfig(),
+      windowsConfig: const WindowsAutomatorConfig(),
     );
   }
 
@@ -161,6 +177,9 @@ class PlatformAutomatorConfig {
   /// Configuration for Web platform.
   final WebAutomatorConfig? webConfig;
 
+  /// Configuration for Windows platform.
+  final WindowsAutomatorConfig? windowsConfig;
+
   /// Whether Android platform is enabled.
   bool get androidEnabled => androidConfig != null;
 
@@ -172,6 +191,9 @@ class PlatformAutomatorConfig {
 
   /// Whether Web platform is enabled.
   bool get webEnabled => webConfig != null;
+
+  /// Whether Windows platform is enabled.
+  bool get windowsEnabled => windowsConfig != null;
 }
 
 /// Provides functionality to interact with the OS that the app under test is
@@ -194,6 +216,8 @@ class PlatformAutomator {
             ? MacOSAutomatorConfig.fromIOSTransport(config.iosConfig!)
             : const MacOSAutomatorConfig());
     final webConfig = config?.webConfig ?? const WebAutomatorConfig();
+    final windowsConfig =
+        config?.windowsConfig ?? const WindowsAutomatorConfig();
 
     android = action.fallback(
       android: (config?.androidEnabled ?? false)
@@ -225,6 +249,15 @@ class PlatformAutomator {
       fallback: () => empty_web_automator.WebAutomator(config: webConfig),
     );
 
+    windows = action.fallback(
+      windows: (config?.windowsEnabled ?? false)
+          ? () =>
+                native_windows_automator.WindowsAutomator(config: windowsConfig)
+          : null,
+      fallback: () =>
+          empty_windows_automator.WindowsAutomator(config: windowsConfig),
+    );
+
     mobile = MobileAutomator(platform: this);
   }
 
@@ -239,6 +272,9 @@ class PlatformAutomator {
 
   /// macOS-specific automator.
   late final MacOSAutomator macos;
+
+  /// Windows-specific automator.
+  late final WindowsAutomator windows;
 
   /// Mobile automator that works on both Android and iOS.
   late final MobileAutomator mobile;
@@ -269,6 +305,7 @@ class PlatformAutomator {
       ios: () => ios.tap(selector.ios, appId: appId, timeout: timeout),
       web: () => web.tap(selector.web),
       macos: () => macos.tap(selector.ios, appId: appId, timeout: timeout),
+      windows: _throwOnWindows,
     );
   }
 
@@ -279,6 +316,7 @@ class PlatformAutomator {
       android: () async => {await android.markPatrolAppServiceReady()},
       ios: () async => {await ios.markPatrolAppServiceReady()},
       macos: () async => {await macos.markPatrolAppServiceReady()},
+      windows: () async => {await windows.markPatrolAppServiceReady()},
     );
   }
 
@@ -293,6 +331,11 @@ class PlatformAutomator {
       ios: () => ios.takeNativeScreenshot(tag),
       web: () => web.takeNativeScreenshot(tag),
     );
+  }
+
+  /// Unsupported Windows native actions throw by default.
+  static T _throwOnWindows<T>() {
+    throw UnsupportedError('Windows native action is not supported');
   }
 }
 
@@ -406,6 +449,10 @@ class MobileAutomator {
   ///  * EditText or AutoCompleteTextView on Android
   ///  * TextField or SecureTextField on iOS
   ///
+  /// On iOS, with [KeyboardBehavior.showAndDismiss], the default, Return is
+  /// typed after [text] to dismiss the keyboard. A multi-line field keeps the
+  /// keyboard open instead, and the newline that Return adds is removed.
+  ///
   /// See also:
   ///  * [enterTextByIndex], which is less flexible but also less verbose
   ///
@@ -448,6 +495,10 @@ class MobileAutomator {
   /// Native views considered to be texts fields are:
   ///  * EditText on Android
   ///  * TextField or SecureTextField on iOS
+  ///
+  /// On iOS, with [KeyboardBehavior.showAndDismiss], the default, Return is
+  /// typed after [text] to dismiss the keyboard. A multi-line field keeps the
+  /// keyboard open instead, and the newline that Return adds is removed.
   ///
   /// See also:
   ///  * [enterText], which allows for more precise specification of the text
@@ -796,7 +847,7 @@ class MobileAutomator {
   /// app under test.
   ///
   /// This is equivalent to:
-  /// $.native.swipe(
+  /// $.platform.mobile.swipe(
   ///    from: Offset(0, dy),
   ///    to: Offset(1, dy),
   ///    appId: appId,
@@ -1091,7 +1142,7 @@ class MobileAutomator {
   ///
   /// Example:
   /// ```dart
-  /// final osVersion = await $.native.getOsVersion();
+  /// final osVersion = await $.platform.mobile.getOsVersion();
   /// if (osVersion >= 30) {
   ///   // Android 11+ specific behavior
   /// }
@@ -1136,6 +1187,8 @@ class PlatformAction {
     T Function()? ios,
     T Function()? web,
     T Function()? macos,
+    T Function()? windows,
+    T Function()? linux,
     T Function()? mobile,
   }) {
     final value = maybe(
@@ -1143,11 +1196,13 @@ class PlatformAction {
       ios: ios,
       web: web,
       macos: macos,
+      windows: windows,
+      linux: linux,
       mobile: mobile,
     );
 
     if (value == null) {
-      throw UnsupportedError('Unsupported platform');
+      throw _unsupported('This action is not supported on $_platformName.');
     }
 
     return value;
@@ -1159,6 +1214,8 @@ class PlatformAction {
     T Function()? ios,
     T Function()? web,
     T Function()? macos,
+    T Function()? windows,
+    T Function()? linux,
     T Function()? mobile,
   }) {
     T? empty() => null;
@@ -1168,6 +1225,8 @@ class PlatformAction {
       ios: ios ?? mobile ?? empty,
       web: web ?? empty,
       macos: macos ?? empty,
+      windows: windows ?? empty,
+      linux: linux ?? empty,
     );
   }
 
@@ -1177,6 +1236,8 @@ class PlatformAction {
     T Function()? ios,
     T Function()? web,
     T Function()? macos,
+    T Function()? windows,
+    T Function()? linux,
     T Function()? mobile,
     required T Function() fallback,
   }) {
@@ -1185,17 +1246,25 @@ class PlatformAction {
           ios: ios,
           web: web,
           macos: macos,
+          windows: windows,
+          linux: linux,
           mobile: mobile,
         ) ??
         fallback();
   }
 
   /// Safely calls the platform-specific action for current platform.
+  ///
+  /// [linux] is optional because Linux supports only Dart-side (Flutter)
+  /// interactions. If [linux] is null on Linux, an [UnsupportedError] is
+  /// thrown.
   T safe<T>({
     required T Function() android,
     required T Function() ios,
     required T Function() web,
     required T Function() macos,
+    required T Function() windows,
+    T Function()? linux,
   }) {
     if (current_platform.isAndroid) {
       return android();
@@ -1205,15 +1274,55 @@ class PlatformAction {
       return macos();
     } else if (current_platform.isWeb) {
       return web();
+    } else if (current_platform.isWindows) {
+      return windows();
+    } else if (current_platform.isLinux) {
+      if (linux == null) {
+        throw _unsupported('This action is not supported on Linux.');
+      }
+      return linux();
     }
 
-    throw UnsupportedError('Unkown platform');
+    throw UnsupportedError('Unknown platform');
   }
 
   /// Calls the action for mobile platforms (Android or iOS).
   T mobile<T>({required T Function() android, required T Function() ios}) {
-    T error() => throw UnsupportedError('Unsupported platform');
+    T error() => throw _unsupported(
+      'This action is supported only on Android and iOS, not on '
+      '$_platformName.',
+    );
 
-    return safe(android: android, ios: ios, web: error, macos: error);
+    return safe(
+      android: android,
+      ios: ios,
+      web: error,
+      macos: error,
+      windows: error,
+      linux: error,
+    );
+  }
+
+  String get _platformName => safe(
+    android: () => 'Android',
+    ios: () => 'iOS',
+    web: () => 'web',
+    macos: () => 'macOS',
+    windows: () => 'Windows',
+    linux: () => 'Linux',
+  );
+
+  /// Builds the error for an action the current platform doesn't support.
+  ///
+  /// On Linux it adds that only Dart-side (Flutter) interactions work there,
+  /// so every unsupported action on Linux explains why in the same words.
+  static UnsupportedError _unsupported(String message) {
+    if (current_platform.isLinux) {
+      return UnsupportedError(
+        '$message Patrol supports only Dart-side (Flutter) interactions on '
+        'Linux.',
+      );
+    }
+    return UnsupportedError(message);
   }
 }

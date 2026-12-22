@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dispose_scope/dispose_scope.dart';
+import 'package:mason_logger/mason_logger.dart' show Level;
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
@@ -51,6 +52,7 @@ void main() {
       flutterExitCode = Completer<int>();
       flutterProcess = _killableProcess(flutterExitCode);
       final logger = MockLogger();
+      when(() => logger.level).thenReturn(Level.info);
       when(() => logger.info(any())).thenReturn(null);
       when(() => logger.detail(any())).thenReturn(null);
 
@@ -88,6 +90,36 @@ void main() {
         throwsA(isA<ToolInterrupted>()),
       );
       verifyNever(() => processManager.start(any()));
+    });
+
+    test("fails with the end of Flutter's stderr when it exits before "
+        'serving', () async {
+      when(() => flutterProcess.stderr).thenAnswer(
+        (_) => Stream<List<int>>.value(
+          utf8.encode(
+            [
+              for (var i = 0; i < 40; i++) 'line $i',
+              "lib/main.dart:3:1: Error: Expected ';' after this.",
+            ].join('\n'),
+          ),
+        ),
+      );
+      final execution = webTestBackend.execute(_options, _webDevice);
+      await untilCalled(() => processManager.start(any()));
+
+      flutterExitCode.complete(1);
+
+      await expectLater(
+        execution,
+        throwsA(
+          allOf(
+            contains('Flutter process exited unexpectedly with code 1'),
+            contains("lib/main.dart:3:1: Error: Expected ';' after this."),
+            contains('line 39'),
+            isNot(contains('line 10\n')),
+          ),
+        ),
+      );
     });
 
     test('fails when Flutter exits with code 0 before serving', () async {
@@ -190,7 +222,7 @@ void main() {
     );
 
     Future<Process> startPlaywright() => processManager.start(
-      any(that: contains('playwright')),
+      any(that: allOf(contains('playwright'), isNot(contains('install')))),
       workingDirectory: any(named: 'workingDirectory'),
       environment: any(named: 'environment'),
       runInShell: any(named: 'runInShell'),
@@ -200,6 +232,7 @@ void main() {
       parentDisposeScope = DisposeScope();
       processManager = MockProcessManager();
       logger = MockLogger();
+      when(() => logger.level).thenReturn(Level.info);
       when(() => logger.info(any())).thenReturn(null);
       when(() => logger.detail(any())).thenReturn(null);
       when(() => logger.warn(any())).thenReturn(null);
@@ -219,6 +252,15 @@ void main() {
           runInShell: any(named: 'runInShell'),
         ),
       ).thenAnswer((_) async => ProcessResult(0, 0, '', ''));
+      when(
+        () => processManager.start(
+          any(that: contains('install')),
+          workingDirectory: any(named: 'workingDirectory'),
+          runInShell: any(named: 'runInShell'),
+        ),
+      ).thenAnswer(
+        (_) async => _killableProcess(Completer<int>()..complete(0)),
+      );
 
       playwrightExitCode = Completer<int>();
       playwrightProcess = _killableProcess(playwrightExitCode);
@@ -408,10 +450,116 @@ void main() {
       },
     );
   });
+
+  group('hotRestart', () {
+    late WebTestBackend backend;
+    late Completer<int> flutterExit;
+    late _MockIOSink flutterStdin;
+
+    setUp(() async {
+      backend = WebTestBackend(
+        processManager: MockProcessManager(),
+        parentDisposeScope: DisposeScope(),
+        logger: MockLogger(),
+      );
+      flutterExit = Completer<int>();
+      final process = _killableProcess(flutterExit);
+      flutterStdin = _MockIOSink();
+      when(() => process.stdin).thenReturn(flutterStdin);
+      when(() => flutterStdin.add(any<List<int>>())).thenReturn(null);
+      when(flutterStdin.flush).thenAnswer((_) => Future<void>.value());
+      // An exit with an error code fails the run, which these tests ignore.
+      final exited = Completer<void>()..future.ignore();
+      await backend.watchFlutterRun(process, exited);
+      backend.markAttached();
+    });
+
+    test('reports a restart flutter run completed', () async {
+      var completed = false;
+      String? failedWith;
+      await backend.hotRestart(
+        'patrol_test/test_bundle.dart',
+        onCompleted: () => completed = true,
+        onFailed: (output) => failedWith = output,
+      );
+
+      backend.onFlutterLine('Restarted application in 812ms.');
+
+      expect(completed, isTrue);
+      expect(failedWith, isNull);
+    });
+
+    test('reports a restart flutter run rejected', () async {
+      var completed = false;
+      String? failedWith;
+      await backend.hotRestart(
+        'patrol_test/test_bundle.dart',
+        onCompleted: () => completed = true,
+        onFailed: (output) => failedWith = output,
+      );
+
+      backend.onFlutterLine('Try again after fixing the above error(s).');
+
+      expect(failedWith, isNotNull);
+      expect(completed, isFalse);
+    });
+
+    test('fails the restart when flutter run exits before it ends', () async {
+      String? failedWith;
+      await backend.hotRestart(
+        'patrol_test/test_bundle.dart',
+        onFailed: (output) => failedWith = output,
+      );
+
+      flutterExit.complete(1);
+      await pumpEventQueue();
+
+      expect(failedWith, contains('flutter run exited with code 1'));
+    });
+
+    test('refuses a restart while another one is in flight', () async {
+      var firstCompleted = false;
+      await backend.hotRestart(
+        'patrol_test/test_bundle.dart',
+        onCompleted: () => firstCompleted = true,
+      );
+      var secondCompleted = false;
+      String? secondFailedWith;
+      await backend.hotRestart(
+        'patrol_test/other_bundle.dart',
+        onCompleted: () => secondCompleted = true,
+        onFailed: (output) => secondFailedWith = output,
+      );
+
+      backend.onFlutterLine('Restarted application in 812ms.');
+
+      expect(secondFailedWith, contains('already in progress'));
+      expect(secondCompleted, isFalse);
+      expect(firstCompleted, isTrue);
+    });
+  });
+
+  test('hotRestart fails at once without flutter run', () async {
+    final backend = WebTestBackend(
+      processManager: MockProcessManager(),
+      parentDisposeScope: DisposeScope(),
+      logger: MockLogger(),
+    );
+    String? failedWith;
+
+    await backend.hotRestart(
+      'patrol_test/test_bundle.dart',
+      onFailed: (output) => failedWith = output,
+    );
+
+    expect(failedWith, contains('flutter run is not running'));
+  });
 }
 
 MockProcess _killableProcess(Completer<int> exitCode, {String? stdout}) {
   final process = MockProcess();
+  // No real process has this PID, so killing its tree reaches nothing else.
+  when(() => process.pid).thenReturn(999999999);
   when(() => process.stdout).thenAnswer(
     (_) => stdout == null
         ? const Stream.empty()
@@ -428,6 +576,8 @@ MockProcess _killableProcess(Completer<int> exitCode, {String? stdout}) {
   });
   return process;
 }
+
+class _MockIOSink extends Mock implements IOSink {}
 
 class _ReadyWebTestBackend extends WebTestBackend {
   _ReadyWebTestBackend({

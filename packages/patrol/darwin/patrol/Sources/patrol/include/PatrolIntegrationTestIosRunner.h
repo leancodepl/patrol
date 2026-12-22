@@ -263,8 +263,11 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     return YES;                                                                                                      \
   }
 
-// For every Flutter dart test, dynamically generate an Objective-C method mirroring the test results
-// so it is reported as a native XCTest run result.
+// One runner for both test discovery modes. With build-time discovery, the
+// generated PatrolGeneratedTests.inc (#included right after this macro) declares
+// one subclass per Dart test file with real test_ methods, and this class runs
+// none. Without it, this class asks the app for its Dart tests at runtime and
+// registers one dynamic method per test, reported as a native XCTest result.
 #define PATROL_INTEGRATION_TEST_IOS_RUNNER(__test_class)                                                            \
   @interface __test_class : XCTestCase                                                                              \
   @property(class, strong, nonatomic, readonly) NSArray<NSString *> *selectedTestNames;                             \
@@ -273,6 +276,10 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
   @implementation __test_class                                                                                      \
                                                                                                                     \
   static NSMutableOrderedSet<NSString *> *_selectedTestNames = nil;                                                 \
+  static PatrolServer *_patrolServer = nil;                                                                         \
+  static ObjCPatrolAppServiceClient *_patrolAppServiceClient = nil;                                                 \
+  static int _patrolGeneratedTestIndex = 0;                                                                         \
+  static NSError *_patrolServerStartError = nil;                                                                    \
                                                                                                                     \
   +(NSArray<NSString *> *)selectedTestNames {                                                                       \
     return _selectedTestNames.array;                                                                                \
@@ -297,7 +304,55 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     return [[NSProcessInfo processInfo].environment[@"PATROL_DEVELOP"] isEqualToString:@"1"];                       \
   }                                                                                                                 \
                                                                                                                     \
+  /* True when build-time discovery generated test classes (PatrolGeneratedTests.inc)                               \
+     that subclass this one. They then own the tests, and this class runs none. */                                  \
+  +(BOOL)patrolHasGeneratedTests {                                                                                  \
+    static BOOL hasGeneratedTests = NO;                                                                             \
+    static dispatch_once_t onceToken;                                                                               \
+    dispatch_once(&onceToken, ^{                                                                                    \
+      unsigned int classCount = 0;                                                                                  \
+      Class *classes = objc_copyClassList(&classCount);                                                             \
+      for (unsigned int i = 0; i < classCount; i++) {                                                               \
+        if (class_getSuperclass(classes[i]) == [__test_class class]) {                                              \
+          hasGeneratedTests = YES;                                                                                  \
+          break;                                                                                                    \
+        }                                                                                                           \
+      }                                                                                                             \
+      free(classes);                                                                                                \
+    });                                                                                                             \
+    return hasGeneratedTests;                                                                                       \
+  }                                                                                                                 \
+                                                                                                                    \
+  +(BOOL)patrolStartServerIfNeeded {                                                                                \
+    if (_patrolServer != nil) {                                                                                     \
+      return YES;                                                                                                   \
+    }                                                                                                               \
+    PatrolServer *server = [[PatrolServer alloc] init];                                                             \
+    NSError *err = nil;                                                                                             \
+    [server startAndReturnError:&err];                                                                              \
+    if (err != nil) {                                                                                               \
+      NSLog(@"patrolServer.start(): failed, err: %@", err);                                                         \
+      _patrolServerStartError = err;                                                                                \
+      return NO;                                                                                                    \
+    }                                                                                                               \
+    _patrolServer = server;                                                                                         \
+    _patrolAppServiceClient = [[ObjCPatrolAppServiceClient alloc] initWithPort:server.boundAppPort];                \
+    return YES;                                                                                                     \
+  }                                                                                                                 \
+                                                                                                                    \
+  /* Allow the Local Network permission required by Dart Observatory */                                             \
+  +(void)patrolAllowLocalNetwork {                                                                                  \
+    XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];     \
+    if (springboard.alerts.buttons[@"Allow"].exists) {                                                              \
+      [springboard.alerts.buttons[@"Allow"] tap];                                                                   \
+    }                                                                                                               \
+  }                                                                                                                 \
+                                                                                                                    \
   +(void)launchPatrolAppWithServer : (PatrolServer *)server {                                                       \
+    [self launchPatrolAppWithServer:server url:nil];                                                                \
+  }                                                                                                                 \
+  /* Opens the app through url when it's set. Callers check it with patrolCanOpenDeepLinks first. */                \
+  +(void)launchPatrolAppWithServer : (PatrolServer *)server url : (NSURL *)url {                                    \
     server.appReady = NO;                                                                                           \
     XCUIApplication *app = [[XCUIApplication alloc] init];                                                          \
     NSMutableDictionary<NSString *, NSString *> *environment =                                                      \
@@ -306,17 +361,104 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     environment[@"PATROL_APP_SERVER_PORT"] = [NSString stringWithFormat:@"%ld", (long)server.boundAppPort];         \
     environment[@"PATROL_HOST_SERVER_PORT"] = NSProcessInfo.processInfo.environment[@"PATROL_HOST_PORT"];           \
     app.launchEnvironment = environment;                                                                            \
-    [app launch];                                                                                                   \
+    if (url == nil) {                                                                                               \
+      [app launch];                                                                                                 \
+    } else if (@available(iOS 16.4, *)) {                                                                           \
+      [app openURL:url];                                                                                            \
+    }                                                                                                               \
   }                                                                                                                 \
-  +(BOOL)waitForPatrolAppReadyWithServer : (PatrolServer *)server {                                                 \
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:60.0];                                                  \
+  /* XCUIApplication can open a URL in the app from iOS 16.4. On older iOS the system-wide                          \
+     XCUISystem openURL: fails with "Device does not have the capability to open the default                        \
+     app from a url". */                                                                                            \
+  +(BOOL)patrolCanOpenDeepLinks {                                                                                   \
+    if (@available(iOS 16.4, *)) {                                                                                  \
+      return YES;                                                                                                   \
+    }                                                                                                               \
+    return NO;                                                                                                      \
+  }                                                                                                                 \
+  +(BOOL)waitForPatrolAppReadyWithServer : (PatrolServer *)server timeout : (NSTimeInterval)timeout {               \
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];                                               \
     while (!server.appReady && deadline.timeIntervalSinceNow > 0) {                                                 \
       [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                            \
     }                                                                                                               \
     return server.appReady;                                                                                         \
   }                                                                                                                 \
                                                                                                                     \
+  /* Returns a failed result with the given details, reported like a Dart test failure. */                          \
+  +(ObjCRunDartTestResponse *)patrolFailureResponse : (NSString *)details {                                         \
+    return [[ObjCRunDartTestResponse alloc] initWithResult:@"failure"                                               \
+                                                   details:details                                                  \
+                                            nextPhaseIndex:nil                                                      \
+                                        nextPhaseLaunchUrl:nil];                                                    \
+  }                                                                                                                 \
+                                                                                                                    \
+  /* Runs a Dart test and, for a phased test, kills and relaunches the app for each next phase.                     \
+     Returns nil only when a request fails, for example because the app crashed. */                                 \
+  +(ObjCRunDartTestResponse *)patrolRunDartTest : (NSString *)dartTestName testCase : (XCTestCase *)testCase {      \
+    __block ObjCRunDartTestResponse *response = NULL;                                                               \
+    __block NSError *error = nil;                                                                                   \
+    /* Asking for phase 0 tells the app that this runner can relaunch it for the next phases. */                    \
+    NSNumber *phaseIndex = @0;                                                                                      \
+    while (true) {                                                                                                  \
+      response = NULL;                                                                                              \
+      error = nil;                                                                                                  \
+      [_patrolAppServiceClient                                                                                      \
+          runDartTestWithName:dartTestName                                                                          \
+                   phaseIndex:phaseIndex                                                                            \
+                   completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable err) {                     \
+                     if (err != NULL) {                                                                             \
+                       error = err;                                                                                 \
+                     } else {                                                                                       \
+                       response = r;                                                                                \
+                     }                                                                                              \
+                     NSString *status = err != NULL ? @"CRASHED" : response.result.uppercaseString;                 \
+                     NSLog(@"runDartTest(\"%@\"): call finished, test result: %@", dartTestName, status);           \
+                   }];                                                                                              \
+                                                                                                                    \
+      while (!response && !error) {                                                                                 \
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                          \
+      }                                                                                                             \
+      if (error != nil || response == nil || ![response.result isEqualToString:@"continuation"]) {                  \
+        break;                                                                                                      \
+      }                                                                                                             \
+                                                                                                                    \
+      phaseIndex = response.nextPhaseIndex;                                                                         \
+      if (phaseIndex == nil) {                                                                                      \
+        return [self patrolFailureResponse:@"A phased Patrol test returned continuation without a next phase"];     \
+      }                                                                                                             \
+      /* Check the link before the app is killed, so a bad one fails the test at once. */                           \
+      NSString *launchURL = response.nextPhaseLaunchUrl;                                                            \
+      NSURL *url = nil;                                                                                             \
+      if (launchURL != nil) {                                                                                       \
+        url = [NSURL URLWithString:launchURL];                                                                      \
+        if (url == nil) {                                                                                           \
+          NSString *details = [NSString stringWithFormat:@"Invalid deep link for the next phase: %@", launchURL];   \
+          return [self patrolFailureResponse:details];                                                              \
+        }                                                                                                           \
+        if (![self patrolCanOpenDeepLinks]) {                                                                       \
+          return [self patrolFailureResponse:@"A phase launched through a deep link needs iOS 16.4 or newer"];      \
+        }                                                                                                           \
+      }                                                                                                             \
+      XCUIApplication *app = [[XCUIApplication alloc] init];                                                        \
+      [app terminate];                                                                                              \
+      [self launchPatrolAppWithServer:_patrolServer url:url];                                                       \
+      if (![self waitForPatrolAppReadyWithServer:_patrolServer timeout:180.0]) {                                    \
+        if (PATROL_SCREENSHOT_ON_FAILURE) {                                                                         \
+          [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:testCase];                          \
+        }                                                                                                           \
+        NSString *details =                                                                                         \
+            [NSString stringWithFormat:@"Patrol app did not become ready for test \"%@\" phase %@ on port %ld",     \
+                                       dartTestName, phaseIndex, (long)_patrolServer.boundAppPort];                 \
+        return [self patrolFailureResponse:details];                                                                \
+      }                                                                                                             \
+    }                                                                                                               \
+    return response;                                                                                                \
+  }                                                                                                                 \
+                                                                                                                    \
   +(BOOL)instancesRespondToSelector : (SEL)aSelector {                                                              \
+    if (self != [__test_class class] || (![self isPatrolDevelopMode] && [self patrolHasGeneratedTests])) {          \
+      return [super instancesRespondToSelector:aSelector];                                                          \
+    }                                                                                                               \
     NSString *name = NSStringFromSelector(aSelector);                                                               \
     /* Accumulate Marathon/dart selectors (spaces, '+', or escaped '+'). */                                         \
     if ([name containsString:@" "] || [name containsString:@"+"] || [name containsString:@"__PLUS__"]) {            \
@@ -363,19 +505,12 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     dispatch_once(&onceToken, ^{                                                                                    \
       IMP implementation = imp_implementationWithBlock(^(id _self) {                                                \
         NSLog(@"Patrol develop session: starting native automation server");                                        \
-        PatrolServer *server = [[PatrolServer alloc] init];                                                         \
-        NSError *err = nil;                                                                                         \
-        [server startAndReturnError:&err];                                                                          \
-        if (err != nil) {                                                                                           \
-          NSLog(@"patrolServer.start(): failed, err: %@", err);                                                     \
-          XCTFail(@"patrolServer.start() failed: %@", err);                                                         \
+        if (![__test_class patrolStartServerIfNeeded]) {                                                            \
+          XCTFail(@"patrolServer.start() failed: %@", _patrolServerStartError);                                     \
           return;                                                                                                   \
         }                                                                                                           \
-        XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"]; \
-        if (springboard.alerts.buttons[@"Allow"].exists) {                                                          \
-          [springboard.alerts.buttons[@"Allow"] tap];                                                               \
-        }                                                                                                           \
-        [__test_class launchPatrolAppWithServer:server];                                                            \
+        [__test_class patrolAllowLocalNetwork];                                                                     \
+        [__test_class launchPatrolAppWithServer:_patrolServer];                                                     \
         NSLog(@"Patrol develop session: keeping XCTest alive for hot restart");                                     \
         while (true) {                                                                                              \
           [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                        \
@@ -391,40 +526,33 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
   }                                                                                                                 \
                                                                                                                     \
   +(NSArray<NSInvocation *> *)testInvocations {                                                                     \
+    /* A class generated by build-time discovery: XCTest finds its test_ methods. */                                \
+    if (self != [__test_class class]) {                                                                             \
+      return [self isPatrolDevelopMode] ? @[] : [super testInvocations];                                            \
+    }                                                                                                               \
+                                                                                                                    \
     if ([self isPatrolDevelopMode]) {                                                                               \
       return [self patrolDevelopTestInvocations];                                                                   \
     }                                                                                                               \
                                                                                                                     \
-    static PatrolServer *server = nil;                                                                              \
-    static ObjCPatrolAppServiceClient *appServiceClientSingleton = nil;                                             \
-    if (server == nil) {                                                                                            \
-      server = [[PatrolServer alloc] init];                                                                         \
-                                                                                                                    \
-      NSError *err = nil;                                                                                           \
-      [server startAndReturnError:&err];                                                                            \
-      if (err != nil) {                                                                                             \
-        NSLog(@"patrolServer.start(): failed, err: %@", err);                                                       \
-        server = nil;                                                                                               \
-        appServiceClientSingleton = nil;                                                                            \
-        XCTFail(@"patrolServer.start() failed: %@", err);                                                           \
-        return @[];                                                                                                 \
-      }                                                                                                             \
-                                                                                                                    \
-      appServiceClientSingleton = [[ObjCPatrolAppServiceClient alloc] initWithPort:server.boundAppPort];            \
+    if ([self patrolHasGeneratedTests]) {                                                                           \
+      return @[];                                                                                                   \
     }                                                                                                               \
-    __block ObjCPatrolAppServiceClient *appServiceClient = appServiceClientSingleton;                               \
                                                                                                                     \
-    /* Allow the Local Network permission required by Dart Observatory */                                           \
-    XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];     \
-    XCUIElementQuery *systemAlerts = springboard.alerts;                                                            \
-    if (systemAlerts.buttons[@"Allow"].exists) {                                                                    \
-      [systemAlerts.buttons[@"Allow"] tap];                                                                         \
+    /* Runtime discovery: launch the app once and ask it for its Dart tests. */                                     \
+    if (![self patrolStartServerIfNeeded]) {                                                                        \
+      XCTFail(@"patrolServer.start() failed: %@", _patrolServerStartError);                                         \
+      return @[];                                                                                                   \
     }                                                                                                               \
+    PatrolServer *server = _patrolServer;                                                                           \
+    __block ObjCPatrolAppServiceClient *appServiceClient = _patrolAppServiceClient;                                 \
+                                                                                                                    \
+    [self patrolAllowLocalNetwork];                                                                                 \
                                                                                                                     \
     static NSArray<NSDictionary *> *allDartTests = nil;                                                             \
     if (allDartTests == nil) {                                                                                      \
       [__test_class launchPatrolAppWithServer:server];                                                              \
-      if (![__test_class waitForPatrolAppReadyWithServer:server]) {                                                 \
+      if (![__test_class waitForPatrolAppReadyWithServer:server timeout:60.0]) {                                    \
         XCTFail(@"Patrol app did not become ready on port %ld", (long)server.boundAppPort);                         \
         return @[];                                                                                                 \
       }                                                                                                             \
@@ -512,7 +640,7 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
         }                                                                                                           \
                                                                                                                     \
         [__test_class launchPatrolAppWithServer:server];                                                            \
-        BOOL appReady = [__test_class waitForPatrolAppReadyWithServer:server];                                      \
+        BOOL appReady = [__test_class waitForPatrolAppReadyWithServer:server timeout:60.0];                         \
         if (!appReady) {                                                                                            \
           if (PATROL_SCREENSHOT_ON_FAILURE) {                                                                       \
             [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:_self];                           \
@@ -521,28 +649,10 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
           return;                                                                                                   \
         }                                                                                                           \
                                                                                                                     \
-        __block ObjCRunDartTestResponse *response = NULL;                                                           \
-        __block NSError *error;                                                                                     \
-        [appServiceClient                                                                                           \
-            runDartTestWithName:dartTestName                                                                        \
-                     completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable err) {                   \
-                       NSString *status;                                                                            \
-                       if (err != NULL) {                                                                           \
-                         error = err;                                                                               \
-                         status = @"CRASHED";                                                                       \
-                       } else {                                                                                     \
-                         response = r;                                                                              \
-                         status = response.passed ? @"PASSED" : @"FAILED";                                          \
-                       }                                                                                            \
-                       NSLog(@"runDartTest(\"%@\"): call finished, test result: %@", dartTestName, status);         \
-                     }];                                                                                            \
-                                                                                                                    \
-        while (!response && !error) {                                                                               \
-          [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                        \
-        }                                                                                                           \
-        BOOL passed = response ? response.passed : NO;                                                              \
+        ObjCRunDartTestResponse *response = [__test_class patrolRunDartTest:dartTestName testCase:_self];           \
+        BOOL passed = response != nil && [response.result isEqualToString:@"success"];                              \
         NSString *details = response ? response.details : @"(no details - app likely crashed)";                     \
-        if (response && response.skipped) {                                                                         \
+        if (response && [response.result isEqualToString:@"skipped"]) {                                             \
           XCTSkip(@"%@", details);                                                                                  \
         }                                                                                                           \
         [[PatrolScreenshotBuffer sharedBuffer] drainAttachingTo:_self];                                             \
@@ -568,155 +678,62 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     return invocations;                                                                                             \
   }                                                                                                                 \
                                                                                                                     \
+  /* Called by the test_ methods generated by build-time discovery. */                                              \
+  -(void)patrolExecuteDartTest : (NSString *)dartTestName skip : (BOOL)skip {                                       \
+    NSLog(@"RunnerUITests running Dart test: %@", dartTestName);                                                    \
+    /* A capture that landed after the previous test's drain isn't ours. */                                         \
+    [[PatrolScreenshotBuffer sharedBuffer] discardPending];                                                         \
+    if (![__test_class patrolStartServerIfNeeded]) {                                                                \
+      XCTFail(@"patrolServer.start() failed: %@", _patrolServerStartError);                                         \
+      return;                                                                                                       \
+    }                                                                                                               \
+    if (_patrolGeneratedTestIndex == 0) {                                                                           \
+      [__test_class patrolAllowLocalNetwork];                                                                       \
+    }                                                                                                               \
+    if (CLEAR_PERMISSIONS && _patrolGeneratedTestIndex > 0) {                                                       \
+      [__test_class resetPermissions];                                                                              \
+      NSLog(@"App permissions cleared");                                                                            \
+    }                                                                                                               \
+    if (FULL_ISOLATION && _patrolGeneratedTestIndex > 0) {                                                          \
+      NSLog(@"Uninstalling app");                                                                                   \
+      if (![__test_class uninstallAppReportingFailureTo:self]) {                                                    \
+        XCTFail(@"Could not delete the app for --full-isolation. The runner log says which step failed. "           \
+                @"Patrol finds Springboard's buttons in English, German, French, Polish, Japanese or Korean.");     \
+        return;                                                                                                     \
+      }                                                                                                             \
+      NSLog(@"Launching the app");                                                                                  \
+    }                                                                                                               \
+    _patrolGeneratedTestIndex++;                                                                                    \
+                                                                                                                    \
+    [__test_class launchPatrolAppWithServer:_patrolServer];                                                         \
+    if (skip) {                                                                                                     \
+      XCTSkip(@"Skip that test \"%@\"", dartTestName);                                                              \
+    }                                                                                                               \
+                                                                                                                    \
+    if (![__test_class waitForPatrolAppReadyWithServer:_patrolServer timeout:180.0]) {                              \
+      if (PATROL_SCREENSHOT_ON_FAILURE) {                                                                           \
+        [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:self];                                \
+      }                                                                                                             \
+      XCTFail(@"App did not report PatrolAppService readiness on port %ld", (long)_patrolServer.boundAppPort);      \
+      return;                                                                                                       \
+    }                                                                                                               \
+                                                                                                                    \
+    ObjCRunDartTestResponse *response = [__test_class patrolRunDartTest:dartTestName testCase:self];                \
+    BOOL passed = response != nil && [response.result isEqualToString:@"success"];                                  \
+    NSString *details = response ? response.details : @"(no details - app likely crashed)";                         \
+    if (response && [response.result isEqualToString:@"skipped"]) {                                                 \
+      XCTSkip(@"%@", details);                                                                                      \
+    }                                                                                                               \
+    [[PatrolScreenshotBuffer sharedBuffer] drainAttachingTo:self];                                                  \
+    /* The app died mid-test, so the Dart failure hook never captured. */                                           \
+    if (!response && PATROL_SCREENSHOT_ON_FAILURE) {                                                                \
+      [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:self];                                  \
+    }                                                                                                               \
+    XCTAssertTrue(passed, @"%@", details);                                                                          \
+  }                                                                                                                 \
+                                                                                                                    \
   @end
 
-// Static-codegen variant: build-time `patrol build ios` generates real XCTest
-// methods (a #included .inc) that call patrolExecuteDartTest:. BEGIN opens the
-// class and shared infra; END closes it. No +testInvocations - XCTest discovers
-// the generated `test_` methods natively (Xcode navigator, -only-testing).
-#define PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BEGIN(__test_class)                                                  \
-  @interface __test_class : XCTestCase                                                                                 \
-  @end                                                                                                                 \
-                                                                                                                       \
-  @implementation __test_class                                                                                         \
-                                                                                                                       \
-  static PatrolServer *_patrolStaticServer = nil;                                                                      \
-  static ObjCPatrolAppServiceClient *_patrolStaticClient = nil;                                                        \
-  static int _patrolStaticTestIndex = 0;                                                                               \
-                                                                                                                       \
-  /* XCTest calls +setUp once per class, and the generated per-file classes all                                        \
-   * share one server and one port. */                                                                                 \
-  +(void)setUp {                                                                                                       \
-    [super setUp];                                                                                                     \
-    static dispatch_once_t patrolServerOnce;                                                                           \
-    dispatch_once(&patrolServerOnce, ^{                                                                                \
-      _patrolStaticServer = [[PatrolServer alloc] init];                                                               \
-      NSError *err = nil;                                                                                              \
-      [_patrolStaticServer startAndReturnError:&err];                                                                  \
-      if (err != nil) {                                                                                                \
-        NSLog(@"patrolServer.start(): failed, err: %@", err);                                                          \
-      }                                                                                                                \
-      _patrolStaticClient = [[ObjCPatrolAppServiceClient alloc] initWithPort:_patrolStaticServer.boundAppPort];        \
-                                                                                                                       \
-      XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];      \
-      if (springboard.alerts.buttons[@"Allow"].exists) {                                                               \
-        [springboard.alerts.buttons[@"Allow"] tap];                                                                    \
-      }                                                                                                                \
-    });                                                                                                                \
-  }                                                                                                                    \
-                                                                                                                       \
-  +(void)launchPatrolApp {                                                                                             \
-    _patrolStaticServer.appReady = NO;                                                                                 \
-    XCUIApplication *app = [[XCUIApplication alloc] init];                                                             \
-    NSMutableDictionary<NSString *, NSString *> *environment =                                                         \
-        [app.launchEnvironment mutableCopy] ?: [NSMutableDictionary dictionary];                                       \
-    environment[@"PATROL_TEST_SERVER_PORT"] =                                                                          \
-        [NSString stringWithFormat:@"%ld", (long)_patrolStaticServer.boundTestPort];                                   \
-    environment[@"PATROL_APP_SERVER_PORT"] =                                                                           \
-        [NSString stringWithFormat:@"%ld", (long)_patrolStaticServer.boundAppPort];                                    \
-    environment[@"PATROL_HOST_SERVER_PORT"] = NSProcessInfo.processInfo.environment[@"PATROL_HOST_PORT"];              \
-    app.launchEnvironment = environment;                                                                               \
-    [app launch];                                                                                                      \
-  }                                                                                                                    \
-                                                                                                                       \
-  +(void)resetPermissions {                                                                                            \
-    NSLog(@"Clearing permissions");                                                                                    \
-    XCUIApplication *app = [[XCUIApplication alloc] init];                                                             \
-    if (@available(iOS 13.4, *)) {                                                                                     \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceLocation];                                         \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceContacts];                                         \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceCalendar];                                         \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceReminders];                                        \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourcePhotos];                                           \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceBluetooth];                                        \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceMicrophone];                                       \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceCamera];                                           \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceHomeKit];                                          \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceMediaLibrary];                                     \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceKeyboardNetwork];                                  \
-    }                                                                                                                  \
-    if (@available(iOS 14.0, *)) {                                                                                     \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceHealth];                                           \
-    }                                                                                                                  \
-    if (@available(iOS 15.0, *)) {                                                                                     \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceUserTracking];                                     \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceFocus];                                            \
-    }                                                                                                                  \
-    if (@available(iOS 15.4, *)) {                                                                                     \
-      [app resetAuthorizationStatusForResource:XCUIProtectedResourceLocalNetwork];                                     \
-    }                                                                                                                  \
-  }                                                                                                                    \
-                                                                                                                       \
-  PATROL_SPRINGBOARD_UNINSTALL_METHODS                                                                                 \
-                                                                                                                       \
-  -(void)patrolExecuteDartTest : (NSString *)dartTestName skip : (BOOL)skip {                                          \
-    NSLog(@"RunnerUITests running Dart test: %@", dartTestName);                                                       \
-    if (skip) {                                                                                                        \
-      XCTSkip(@"Skip that test \"%@\"", dartTestName);                                                                 \
-    }                                                                                                                  \
-    /* A capture that landed after the previous test's drain isn't ours. */                                            \
-    [[PatrolScreenshotBuffer sharedBuffer] discardPending];                                                            \
-    if (CLEAR_PERMISSIONS && _patrolStaticTestIndex > 0) {                                                             \
-      [[self class] resetPermissions];                                                                                 \
-      NSLog(@"App permissions cleared");                                                                               \
-    }                                                                                                                  \
-    if (FULL_ISOLATION && _patrolStaticTestIndex > 0) {                                                                \
-      NSLog(@"Uninstalling app");                                                                                      \
-      if (![[self class] uninstallAppReportingFailureTo:self]) {                                                       \
-        XCTFail(@"Could not delete the app for --full-isolation. The runner log says which step failed. "              \
-                @"Patrol finds Springboard's buttons in English, German, French, Polish, Japanese or Korean.");        \
-        return;                                                                                                        \
-      }                                                                                                                \
-      NSLog(@"Launching the app");                                                                                     \
-    }                                                                                                                  \
-    _patrolStaticTestIndex++;                                                                                          \
-                                                                                                                       \
-    [[self class] launchPatrolApp];                                                                                    \
-                                                                                                                       \
-    NSDate *_patrolReadyDeadline = [NSDate dateWithTimeIntervalSinceNow:180.0];                                        \
-    while (!_patrolStaticServer.appReady) {                                                                            \
-      if ([[NSDate date] compare:_patrolReadyDeadline] == NSOrderedDescending) {                                       \
-        if (PATROL_SCREENSHOT_ON_FAILURE) {                                                                            \
-          [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:self];                                 \
-        }                                                                                                              \
-        XCTFail(@"App did not report PatrolAppService readiness on port %ld", (long)_patrolStaticServer.boundAppPort); \
-        return;                                                                                                        \
-      }                                                                                                                \
-      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                               \
-    }                                                                                                                  \
-                                                                                                                       \
-    __block ObjCRunDartTestResponse *response = NULL;                                                                  \
-    __block NSError *error;                                                                                            \
-    [_patrolStaticClient runDartTestWithName:dartTestName                                                              \
-                                  completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable e) {           \
-                                    if (e != NULL) {                                                                   \
-                                      error = e;                                                                       \
-                                    } else {                                                                           \
-                                      response = r;                                                                    \
-                                    }                                                                                  \
-                                  }];                                                                                  \
-                                                                                                                       \
-    while (!response && !error) {                                                                                      \
-      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                               \
-    }                                                                                                                  \
-    BOOL passed = response ? response.passed : NO;                                                                     \
-    NSString *details = response ? response.details : @"(no details - app likely crashed)";                            \
-    if (response && response.skipped) {                                                                                \
-      XCTSkip(@"%@", details);                                                                                         \
-    }                                                                                                                  \
-    [[PatrolScreenshotBuffer sharedBuffer] drainAttachingTo:self];                                                     \
-    /* The app died mid-test, so the Dart failure hook never captured. */                                              \
-    if (!response && PATROL_SCREENSHOT_ON_FAILURE) {                                                                   \
-      [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:self];                                     \
-    }                                                                                                                  \
-    XCTAssertTrue(passed, @"%@", details);                                                                             \
-  }
-
-#define PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_END @end
-
-// Base class for the generated per-file test classes: shared infrastructure, no
-// tests of its own. The generated `.inc` is included AFTER it and declares one
-// XCTestCase subclass per Dart test file, so reports group by file.
-#define PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BASE(__test_class) \
-  PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BEGIN(__test_class)      \
-  PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_END
+// Deprecated: the runner above handles build-time discovery too. Kept so that
+// RunnerUITests.m files set up for build-time discovery in Patrol 4.x still compile.
+#define PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BASE(__test_class) PATROL_INTEGRATION_TEST_IOS_RUNNER(__test_class)

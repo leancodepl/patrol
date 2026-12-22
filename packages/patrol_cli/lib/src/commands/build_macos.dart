@@ -7,7 +7,9 @@ import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
+import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
@@ -16,22 +18,15 @@ import 'package:patrol_cli/src/test_finder.dart';
 
 class BuildMacOSCommand extends PatrolCommand {
   BuildMacOSCommand({
-    required TestFinderFactory testFinderFactory,
-    required TestBundler testBundler,
-    required DartDefinesReader dartDefinesReader,
-    required PubspecReader pubspecReader,
-    required MacOSTestBackend macosTestBackend,
-    required Analytics analytics,
-    required Logger logger,
-    required CompatibilityChecker compatibilityChecker,
-  }) : _testFinderFactory = testFinderFactory,
-       _testBundler = testBundler,
-       _dartDefinesReader = dartDefinesReader,
-       _pubspecReader = pubspecReader,
-       _macosTestBackend = macosTestBackend,
-       _analytics = analytics,
-       _logger = logger,
-       _compatibilityChecker = compatibilityChecker {
+    required this._testFinderFactory,
+    required this._testBundler,
+    required this._dartDefinesReader,
+    required this._pubspecReader,
+    required this._macosTestBackend,
+    required this._analytics,
+    required this._logger,
+    required this._compatibilityChecker,
+  }) {
     usesTargetOption();
     usesBuildModeOption();
     usesFlavorOption();
@@ -47,6 +42,7 @@ class BuildMacOSCommand extends PatrolCommand {
 
     usesMacOSOptions();
     usesAppNameOption();
+    usesEmitTestManifestOption();
   }
 
   final TestFinderFactory _testFinderFactory;
@@ -186,6 +182,14 @@ class BuildMacOSCommand extends PatrolCommand {
       configuration: flutterOpts.buildMode.createConfiguration(flavor),
       appServerPort: super.appServerPort,
       testServerPort: super.testServerPort,
+      emitTestManifest: resolveEmitTestManifest(
+        targetPlatform: TargetPlatform.macOS,
+        flag: optionalBoolArg('emit-test-manifest'),
+        pubspecValue: config.emitTestManifest,
+        testDirectory: config.projectTestDirectory,
+        logger: _logger,
+        setupProblem: _macosTestBackend.discoverySetupProblem(),
+      ),
     );
 
     try {

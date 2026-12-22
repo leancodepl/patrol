@@ -1,18 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Process;
+import 'dart:io' show Process, ProcessSignal;
 
-import 'package:dispose_scope/dispose_scope.dart';
+import 'package:collection/collection.dart';
+import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:file/file.dart';
 import 'package:glob/glob.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' show join;
+import 'package:patrol_cli/src/analytics/analytics.dart' show cleanJsonResult;
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart'
     show getObservationUrl;
+import 'package:patrol_cli/src/crossplatform/flutter_version_at_least.dart';
+import 'package:patrol_cli/src/crossplatform/kernel_assembler.dart';
+import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/patrol_build_environment.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest_generator.dart';
@@ -22,7 +28,8 @@ import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_host_server.dart';
 import 'package:patrol_cli/src/ios/ios_video_recording_manager.dart';
 import 'package:patrol_cli/src/ios/simulator_hinge.dart';
-import 'package:patrol_cli/src/ios/xcode_test_codegen.dart';
+import 'package:patrol_cli/src/ios/xcode_runner_setup.dart';
+import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
 import 'package:platform/platform.dart';
@@ -74,25 +81,20 @@ enum IOSVideoSource {
 
 class IOSTestBackend {
   IOSTestBackend({
-    required ProcessManager processManager,
-    required Platform platform,
-    required FileSystem fs,
-    required Directory rootDirectory,
+    required this._processManager,
+    required this._platform,
+    required this._fs,
+    required this._rootDirectory,
     required DisposeScope parentDisposeScope,
-    required Logger logger,
-  }) : _processManager = processManager,
-       _platform = platform,
-       _fs = fs,
-       _rootDirectory = rootDirectory,
-       _disposeScope = DisposeScope(),
-       _logger = logger {
+    required this._logger,
+  }) : _disposeScope = DisposeScope() {
     _disposeScope.disposedBy(parentDisposeScope);
   }
 
   static const _xcodebuildInterrupted = -15;
 
   final ProcessManager _processManager;
-  final Platform _platform;
+  final NativePlatform _platform;
   final FileSystem _fs;
   final Directory _rootDirectory;
   final DisposeScope _disposeScope;
@@ -115,21 +117,10 @@ class IOSTestBackend {
         );
       }
 
-      // Build-time test discovery (experimental, opt-in). Runs a host
-      // `flutter test` in discovery mode that writes a manifest of the Dart
-      // test tree. Failures are non-fatal: the native side falls back to
-      // runtime discovery when the manifest is absent.
-      // Always start from a clean slate: drop any previously generated .inc so a
-      // stale one can't be #included and silently run old tests. On discovery
-      // failure the file stays absent, so the static #include fails loudly
-      // instead of compiling stale tests.
-      final generatedInc = _generatedIncFile;
-      if (generatedInc.existsSync()) {
-        generatedInc.deleteSync();
-      }
+      final runnerSetup = _runnerSetup
+        ..prepareBuild(emitTestManifest: options.emitTestManifest);
 
       if (options.emitTestManifest) {
-        _verifyStaticRunnerSetup();
         final manifestPath = await TestManifestGenerator(
           processManager: _processManager,
           rootDirectory: _rootDirectory,
@@ -137,28 +128,25 @@ class IOSTestBackend {
         ).generate(options.flutter, scope, targetPlatform: TargetPlatform.iOS);
         if (manifestPath == null) {
           throwToolExit(
-            'Build-time test discovery failed; fix the errors above or disable '
-            'emit_test_manifest.',
+            'Build-time test discovery failed; fix the errors above, or pass '
+            '--no-emit-test-manifest to use runtime discovery.',
           );
         }
-        _generateXcodeTests(manifestPath);
-      } else {
-        _verifyRuntimeRunnerSetup();
+        runnerSetup.generateTests(manifestPath);
       }
 
       // flutter build ios --config-only
 
       var flutterBuildKilled = false;
-      process = await _processManager.start(
-        options.toFlutterBuildInvocation(options.flutter.buildMode),
-        runInShell: true,
-      );
-      scope.addDispose(() {
-        process.kill();
-        flutterBuildKilled = true; // `flutter build` has exit code 0 on SIGINT
-      });
-      process.listenStdOut((l) => _logger.info('\t$l')).disposedBy(scope);
-      process.listenStdErr((l) => _logger.err('\t$l')).disposedBy(scope);
+      process =
+          await _processManager.start(
+              options.toFlutterBuildInvocation(options.flutter.buildMode),
+              runInShell: true,
+            )
+            // `flutter build` has exit code 0 on SIGINT.
+            ..disposedByTree(scope, onKill: () => flutterBuildKilled = true)
+            ..listenStdOut((l) => _logger.info('\t$l')).disposedBy(scope)
+            ..listenStdErr((l) => _logger.err('\t$l')).disposedBy(scope);
       var exitCode = await process.exitCode;
       final flutterCommand = options.flutter.command;
       if (exitCode != 0) {
@@ -180,12 +168,13 @@ class IOSTestBackend {
               runInShell: true,
               workingDirectory: _rootDirectory.childDirectory('ios').path,
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
       process.listenStdOut((l) => _logger.detail('\t$l')).disposedBy(scope);
       process.listenStdErr((l) => _logger.err('\t$l')).disposedBy(scope);
       exitCode = await process.exitCode;
       if (exitCode == 0) {
         task.complete('Completed building $subject');
+        runnerSetup.recordBuild(emitTestManifest: options.emitTestManifest);
       } else if (exitCode == _xcodebuildInterrupted) {
         const cause = 'xcodebuild was interrupted';
         task.fail('Failed to execute tests of $subject ($cause)');
@@ -214,180 +203,113 @@ class IOSTestBackend {
     });
   }
 
-  /// Fails fast when build-time discovery is enabled but the iOS UITest runner
-  /// hasn't been switched to the static form. The generated
-  /// `PatrolGeneratedTests.inc` is only compiled in when `RunnerUITests.m` uses
-  /// the STATIC macro and `#include`s that file; otherwise the build would
-  /// silently fall back to runtime discovery, which is confusing.
-  void _verifyStaticRunnerSetup() {
-    final runner = _runnerFile;
-    // Missing target is surfaced by the regular xcodebuild step; nothing to
-    // guard here.
-    if (!runner.existsSync()) {
-      return;
-    }
+  XcodeRunnerSetup get _runnerSetup => XcodeRunnerSetup.ios(
+    fs: _fs,
+    rootDirectory: _rootDirectory,
+    logger: _logger,
+  );
 
-    if (_usesLegacyStaticRunner(runner)) {
-      throwToolExit(
-        '${runner.path} #includes PatrolGeneratedTests.inc between the '
-        'PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BEGIN and _END macros. The '
-        'generated file now declares whole test classes and cannot be compiled '
-        'inside another class. Replace the macros with:\n'
-        '\n'
-        '  PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BASE(RunnerUITests)\n'
-        '  #include "PatrolGeneratedTests.inc"\n'
-        '\n'
-        'See https://patrol.leancode.co/documentation/ci/build-time-test-discovery',
-      );
-    }
-
-    if (_usesStaticRunner(runner)) {
-      return;
-    }
-
-    throwToolExit(
-      "Build-time test discovery is enabled, but ${runner.path} isn't set up "
-      'for it. Replace the PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests) '
-      'macro with the static form:\n'
-      '\n'
-      '  PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BASE(RunnerUITests)\n'
-      '  #include "PatrolGeneratedTests.inc"\n'
-      '\n'
-      'See https://patrol.leancode.co/documentation/ci/build-time-test-discovery',
-    );
-  }
-
-  /// Fails fast when the runner is static but discovery is off: nobody
-  /// generates `PatrolGeneratedTests.inc` then, so the build would die on a bare
-  /// `'PatrolGeneratedTests.inc' file not found`.
-  void _verifyRuntimeRunnerSetup() {
-    final runner = _runnerFile;
-    if (!runner.existsSync() || !_usesStaticRunner(runner)) {
-      return;
-    }
-
-    throwToolExit(
-      '${runner.path} uses the static (build-time discovery) runner, but '
-      'build-time discovery is disabled, so PatrolGeneratedTests.inc is never '
-      'generated and the build cannot compile.\n'
-      '\n'
-      'Either enable discovery (patrol.emit_test_manifest: true in '
-      'pubspec.yaml, or --emit-test-manifest), or go back to runtime discovery '
-      'by restoring the PATROL_INTEGRATION_TEST_IOS_RUNNER(RunnerUITests) '
-      'macro.\n'
-      '\n'
-      'See https://patrol.leancode.co/documentation/ci/build-time-test-discovery',
-    );
-  }
-
-  bool get _isStaticRunner =>
-      _runnerFile.existsSync() && _usesStaticRunner(_runnerFile);
-
-  File get _runnerFile => _rootDirectory
-      .childDirectory('ios')
-      .childDirectory('RunnerUITests')
-      .childFile('RunnerUITests.m');
-
-  /// Whether [runner] is set up for build-time discovery: a static macro plus
-  /// the `#include` that pulls in the generated tests.
-  bool _usesStaticRunner(File runner) {
-    final contents = runner.readAsStringSync();
-    return contents.contains('PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC') &&
-        contents.contains('#include "PatrolGeneratedTests.inc"');
-  }
-
-  /// Whether [runner] still has the 4.7.0 static form, with the `#include`
-  /// between the STATIC_BEGIN/STATIC_END macros instead of after STATIC_BASE.
-  bool _usesLegacyStaticRunner(File runner) {
-    final contents = runner.readAsStringSync();
-    final includeIndex = contents.indexOf(
-      '#include "PatrolGeneratedTests.inc"',
-    );
-    final endIndex = contents.indexOf(
-      'PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_END',
-    );
-    return includeIndex != -1 && endIndex != -1 && includeIndex < endIndex;
-  }
-
-  /// Maps requested [onlyTests] entries to the generated XCTest selectors below
-  /// the target, using the build-time manifest: a Dart test name becomes
-  /// `<class>/<method>`, a test file path becomes the bare `<class>` so the whole
-  /// file costs one selector. Empty in → empty out (run every generated class).
-  /// Used by `patrol test-without-building --only`. Throws when the manifest is
-  /// missing or nothing matches.
-  List<String> _resolveOnlyTesting(List<String> onlyTests) {
-    if (onlyTests.isEmpty) {
-      return const [];
-    }
-    final manifest = TestManifest.loadFromBuild(_rootDirectory);
-    if (manifest == null) {
-      throwToolExit(
-        'No build-time test manifest found. Run `patrol build ios '
-        '--emit-test-manifest` (or set patrol.emit_test_manifest in pubspec) '
-        'before `patrol test-without-building`.',
-      );
-    }
-    final tests = manifest.tests;
-    final selection = resolveOnlySelection(tests, onlyTests);
-    if (selection.isEmpty) {
-      throwToolExit(
-        'None of the requested --only test(s) were found in the manifest.\n'
-        'Pass an exact Dart test name or a test file path.\n'
-        'Available tests:\n${tests.map((t) => '  ${t.dartName}').join('\n')}',
-      );
-    }
-    if (selection.unmatched.isNotEmpty) {
-      _logger.warn(
-        'Ignoring --only ${selection.unmatched.join(', ')}: no such Dart test '
-        'or test file in the manifest.',
-      );
-    }
-    return [
-      ...selection.classNames,
-      ...selection.tests.map((name) => name.selector),
-    ];
-  }
-
-  /// Every generated class, as an `-only-testing` selector, so a run restricted
-  /// to Patrol's own tests stays restricted: the generated tests live in per-file
-  /// subclasses now, and selecting the base class would select nothing. Empty for
-  /// the runtime runner (whose tests are all in one class) and when the manifest
-  /// is missing, in which case the whole target runs.
-  List<String> _generatedClassSelectors() {
-    if (!_isStaticRunner) {
-      return const [];
-    }
-    final manifest = TestManifest.loadFromBuild(_rootDirectory);
-    if (manifest == null) {
-      return const [];
-    }
-    return generatePerFileTestNames(
-      manifest.tests,
-    ).map((name) => name.className).toSet().toList();
-  }
-
-  /// The generated static-XCTest include file, `#include`d by RunnerUITests.m.
-  File get _generatedIncFile => _rootDirectory
-      .childDirectory('ios')
-      .childDirectory('RunnerUITests')
-      .childFile('PatrolGeneratedTests.inc');
-
-  /// Generates static XCTest methods from the manifest into the RunnerUITests
-  /// target. The file is `#included` by RunnerUITests.m (between the
-  /// PATROL_INTEGRATION_TEST_IOS_RUNNER_STATIC_BEGIN/END macros), so it compiles
-  /// as part of the test target - no project.pbxproj surgery needed.
+  /// Compiles only the Dart kernel the app built from [options] would hold,
+  /// without Xcode, so it also runs on Linux.
   ///
-  /// Because the tests are now real, statically-discoverable XCTest methods,
-  /// each can be selected individually with
-  /// `-only-testing RunnerUITests/RunnerUITests/test_...`, which is what makes
-  /// sharding across runners possible.
-  void _generateXcodeTests(String manifestPath) {
-    final output = _generatedIncFile;
-    final count = XcodeTestCodegen(
-      _fs,
-    ).generate(manifestPath: manifestPath, outputPath: output.path);
-    _logger.info('Generated $count static XCTest method(s) → ${output.path}');
+  /// [dartDefines] are the `--dart-define`s merged with the ones from
+  /// `--dart-define-from-file`. [appVersion] is pubspec's `version`, which
+  /// `flutter build ios` falls back to without a build name or number, and
+  /// [defaultFlavor] is pubspec's `flutter: default-flavor`, which it falls
+  /// back to without a flavor.
+  Future<File> buildKernel(
+    IOSAppOptions options, {
+    required Map<String, String> dartDefines,
+    required String? appVersion,
+    required String? defaultFlavor,
+  }) async {
+    final outputDir = kernelOutputDirectory(_rootDirectory, 'ios');
+    final versionParts = appVersion?.split('+');
+    return await assembleKernel(
+      options.toKernelAssembleInvocation(
+        outputDir: outputDir.path,
+        defaultFlavor: defaultFlavor,
+        dartDefines: {
+          ...dartDefines,
+          ...await _flutterDartDefines(
+            options.flutter.command,
+            buildName: options.flutter.buildName ?? versionParts?.first,
+            buildNumber:
+                options.flutter.buildNumber ?? versionParts?.elementAtOrNull(1),
+          ),
+        },
+      ),
+      outputDir: outputDir,
+      rootDirectory: _rootDirectory,
+      processManager: _processManager,
+      logger: _logger,
+    );
   }
+
+  /// The defines `flutter build` adds to every build: the app's build name and
+  /// number from Flutter 3.47, and the Flutter SDK's version.
+  Future<Map<String, String>> _flutterDartDefines(
+    FlutterCommand command, {
+    required String? buildName,
+    required String? buildNumber,
+  }) async {
+    final result = await _processManager.run([
+      command.executable,
+      ...command.arguments,
+      '--no-version-check',
+      '--suppress-analytics',
+      '--version',
+      '--machine',
+    ], runInShell: true);
+    if (result.exitCode != 0) {
+      throwToolExit('`$command --version` exited with code ${result.exitCode}');
+    }
+    final version = jsonDecode(cleanJsonResult(result)) as Map<String, dynamic>;
+    final frameworkVersion = version['frameworkVersion'] as String;
+    final repositoryUrl = version['repositoryUrl'] as String;
+    // Flutter shortens a revision only when it is longer than 10 characters:
+    // it is empty when git can't read the SDK's HEAD.
+    String shortRevision(String revision) =>
+        revision.length > 10 ? revision.substring(0, 10) : revision;
+    return {
+      if (flutterVersionAtLeast(frameworkVersion, '3.47.0')) ...{
+        'FLUTTER_BUILD_NAME': ?buildName,
+        'FLUTTER_BUILD_NUMBER': ?buildNumber,
+      },
+      'FLUTTER_VERSION': frameworkVersion,
+      'FLUTTER_CHANNEL': version['channel'] as String,
+      // Without a git remote, `--version --machine` says `unknown source`.
+      // From 3.46 the build defines `null` then. Older versions read
+      // `unknown source` back from the version file they cache.
+      'FLUTTER_GIT_URL':
+          repositoryUrl == 'unknown source' &&
+              flutterVersionAtLeast(frameworkVersion, '3.46.0')
+          ? 'null'
+          : repositoryUrl,
+      'FLUTTER_FRAMEWORK_REVISION': shortRevision(
+        version['frameworkRevision'] as String,
+      ),
+      'FLUTTER_ENGINE_REVISION': shortRevision(
+        version['engineRevision'] as String,
+      ),
+      'FLUTTER_DART_VERSION': version['dartSdkVersion'] as String,
+    };
+  }
+
+  /// Why this project can't use build-time discovery on iOS, or null when it
+  /// can: `RunnerUITests.m` has to `#include` the generated tests. Patrol never
+  /// edits the file; the caller warns or fails with the lines to add.
+  String? discoverySetupProblem() => _runnerSetup.discoverySetupProblem();
+
+  /// Whether [runnerSource] pulls in `PatrolGeneratedTests.inc`.
+  @visibleForTesting
+  static bool includesGeneratedTests(String runnerSource) =>
+      XcodeRunnerSetup.includesGeneratedTests(runnerSource);
+
+  /// Whether the last build generated test classes, i.e. ran with build-time
+  /// discovery.
+  @visibleForTesting
+  bool get hasGeneratedTests => _runnerSetup.hasGeneratedTests;
 
   /// Major iOS version in a `flutter devices` [sdk] string, or `null` when
   /// there is none (same pattern as flutter_tools).
@@ -442,6 +364,73 @@ class IOSTestBackend {
     return getObservationUrl(line);
   }
 
+  static final _logStreamPid = RegExp(
+    r'^\S+ \S+\s+0x[0-9a-f]+\s+\w+\s+0x[0-9a-f]+\s+(\d+)\s',
+  );
+
+  /// Whether [line] of a simulator's `log stream` comes from the app with
+  /// [bundleId]. Every app on the simulator writes to that stream.
+  ///
+  /// A line without a PID, or a `launchctl list` that fails, lists no apps or
+  /// outlives [timeout], gives true.
+  @visibleForTesting
+  Future<bool> isFromSimulatorApp(
+    String line, {
+    required String deviceId,
+    required String bundleId,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final pid = _logStreamPid.firstMatch(line)?.group(1);
+    if (pid == null) {
+      return true;
+    }
+    final String list;
+    try {
+      // No shell: a kill must reach `xcrun` itself.
+      final process = await _processManager.start([
+        'xcrun',
+        'simctl',
+        'spawn',
+        deviceId,
+        'launchctl',
+        'list',
+      ]);
+      final output = process.stdout.transform(utf8.decoder).join();
+      unawaited(process.stderr.drain<void>());
+      final exitCode = await process.exitCode.timeout(
+        timeout,
+        onTimeout: () {
+          process.kill(ProcessSignal.sigkill);
+          return -1;
+        },
+      );
+      if (exitCode != 0) {
+        _logger.detail('launchctl list on the simulator ended with $exitCode');
+        return true;
+      }
+      list = await output;
+    } on Exception catch (err) {
+      _logger.detail('Could not list the apps on the simulator: $err');
+      return true;
+    }
+    final apps = [
+      for (final row in LineSplitter.split(list))
+        if (row.split('\t') case [
+          final appPid,
+          _,
+          final label,
+        ] when label.startsWith('UIKitApplication:'))
+          (pid: appPid, label: label),
+    ];
+    if (apps.isEmpty) {
+      return true;
+    }
+    final app = apps.firstWhereOrNull(
+      (app) => app.label.startsWith('UIKitApplication:$bundleId['),
+    );
+    return app?.pid == pid;
+  }
+
   /// Executes the tests of the given [options] on the given [device].
   ///
   /// [build] must be called before this method.
@@ -461,9 +450,18 @@ class IOSTestBackend {
     VideoRecordingConfig? videoConfig,
     String? screenshotsOutputDir,
   }) async {
-    final onlyTesting = onlyTests.isNotEmpty
-        ? _resolveOnlyTesting(onlyTests)
-        : _generatedClassSelectors();
+    // A develop session runs in the base runner class, whatever the mode.
+    final onlyTesting = interruptible
+        ? const <String>[]
+        : _runnerSetup.onlyTestingFor(onlyTests);
+    final executedTestsCheck = ExecutedTestsCheck.forRun(
+      _rootDirectory,
+      _logger,
+      platform: TargetPlatform.iOS,
+      emitTestManifest: options.emitTestManifest && hasGeneratedTests,
+      interruptible: interruptible,
+      onlyTests: onlyTests,
+    );
     await _disposeScope.run((scope) async {
       final recordVideo = videoConfig?.enabled ?? false;
       final videoSource = recordVideo
@@ -511,7 +509,7 @@ class IOSTestBackend {
       // Read patrol logs from log stream
       final processLogs =
           await _processManager.start(patrolLogCommand, runInShell: true)
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
 
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final reportPath = resultBundlePath(timestamp: timestamp);
@@ -524,8 +522,28 @@ class IOSTestBackend {
       }) => processLogs.listenStdOut(
         (line) {
           final vmServiceUrl = extractVmServiceUrl(line);
-          if (vmServiceUrl != null) {
-            onVmServiceUrl?.call(vmServiceUrl);
+          if (vmServiceUrl != null && onVmServiceUrl != null) {
+            final bundleId = options.bundleId;
+            if (device.real || bundleId == null) {
+              onVmServiceUrl(vmServiceUrl);
+            } else {
+              unawaited(
+                isFromSimulatorApp(
+                  line,
+                  deviceId: device.id,
+                  bundleId: bundleId,
+                ).then((ownApp) {
+                  if (ownApp) {
+                    onVmServiceUrl(vmServiceUrl);
+                  } else {
+                    _logger.detail(
+                      'Ignored the Dart VM service URL of another app: '
+                      '$vmServiceUrl',
+                    );
+                  }
+                }),
+              );
+            }
           }
 
           onData(line);
@@ -535,6 +553,8 @@ class IOSTestBackend {
         cancelOnError: cancelOnError,
       );
 
+      final checkedOnLogEntry =
+          executedTestsCheck?.wrapOnLogEntry(onLogEntry) ?? onLogEntry;
       final patrolLogReader =
           PatrolLogReader(
               listenStdOut: listenPatrolLogs,
@@ -545,10 +565,10 @@ class IOSTestBackend {
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
               onLogEntry:
-                  videoRecordingManager?.wrapOnLogEntry(onLogEntry) ??
-                  onLogEntry,
+                  videoRecordingManager?.wrapOnLogEntry(checkedOnLogEntry) ??
+                  checkedOnLogEntry,
             )
-            ..listen()
+            ..listenThrough(_logger)
             ..startTimer();
 
       final subject = '${options.description} on ${device.description}';
@@ -573,7 +593,7 @@ class IOSTestBackend {
                   xcTestRunPath: recordingXcTestRun ?? xctestRunFile,
                   resultBundlePath: reportPath,
                   onlyTesting: onlyTesting,
-                  staticRunner: _isStaticRunner,
+                  staticRunner: !interruptible && hasGeneratedTests,
                 ),
                 runInShell: true,
                 environment: {
@@ -588,8 +608,13 @@ class IOSTestBackend {
                 },
                 workingDirectory: _rootDirectory.childDirectory('ios').path,
               )
-              ..disposedBy(_disposeScope);
-        process.listenStdOut((l) => _logger.detail('\t$l')).disposedBy(scope);
+              ..disposedByTree(_disposeScope);
+        process
+            .listenStdOut((l) {
+              executedTestsCheck?.onRunnerOutput(l);
+              _logger.detail('\t$l');
+            })
+            .disposedBy(scope);
         process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
 
         exitCode = await process.exitCode;
@@ -633,6 +658,7 @@ class IOSTestBackend {
       }
 
       if (exitCode == 0) {
+        executedTestsCheck?.verifyTask(task, subject);
         task.complete('Completed executing $subject');
       } else if (exitCode != 0 && interruptible) {
         task.complete('App shut down on request');
@@ -1348,11 +1374,14 @@ class IOSTestBackend {
   /// build-time manifest. Empty for the runtime runner, and when the manifest
   /// is missing or can't be read (e.g. left by another patrol version).
   Map<String, String> _dartNamesBySelector() {
-    if (!_isStaticRunner) {
+    if (!hasGeneratedTests) {
       return const {};
     }
     try {
-      final manifest = TestManifest.loadFromBuild(_rootDirectory);
+      final manifest = TestManifest.loadFromBuild(
+        _rootDirectory,
+        platform: _runnerSetup.targetPlatform,
+      );
       if (manifest == null) {
         return const {};
       }

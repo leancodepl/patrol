@@ -70,6 +70,8 @@ jobs:
           target: google_apis_playstore
           arch: x86_64
           ram-size: 3072M
+          # 37.4.2: on 37.3.10 with Flutter 3.44 the emulator dies mid-test.
+          emulator-build: '16982698'
           disk-size: 6G
           # The emulator's default software renderer crashes the whole emulator
           # once a Flutter 3.50 app starts drawing with Impeller.
@@ -120,3 +122,47 @@ jobs:
         run: |
           dart pub get
           dart patrol_develop_test.dart --ios 26.2
+
+  test-web:
+    name: Test `patrol develop` on Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.x'
+          channel: stable
+
+      - name: Preload Flutter artifacts
+        run: flutter precache --web
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: packages/patrol/web_runner/package-lock.json
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('packages/patrol/web_runner/package-lock.json') }}
+
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
+
+      - name: Set up Patrol CLI
+        working-directory: packages/patrol_cli
+        run: dart pub global activate --source path . && patrol
+
+      - name: Run patrol develop test
+        working-directory: dev/cli_tests
+        run: |
+          dart pub get
+          xvfb-run --auto-servernum dart patrol_develop_test.dart --web

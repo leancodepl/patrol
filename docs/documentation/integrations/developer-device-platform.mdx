@@ -39,9 +39,8 @@ Submit them to a device:
 gcloud beta device-run sessions submit instrumentation \
   --device=mediumphone-arm-34 \
   --target-app=build/app/outputs/apk/debug/app-debug.apk \
-  --test=build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+  --test=build/patrolTest/outputs/apk/debug/patrolTest-debug.apk \
   --orchestrator-version=auto \
-  --additional-test-options=clearPackageData=true \
   --instrumentation-timeout=30m \
   --orientation=portrait
 ```
@@ -50,7 +49,11 @@ gcloud beta device-run sessions submit instrumentation \
   includes the API level, for example `mediumphone-arm-34`.
 - `--orchestrator-version=auto` is the counterpart of `--use-orchestrator` on
   Firebase Test Lab.
-- `clearPackageData=true` clears the app data between tests.
+- The app data is cleared between tests by default: `patrol_test.gradle` bakes
+  `clearPackageData` into the test APK.
+- With the older in-app `androidTest` layout, pass
+  `build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk` as `--test`
+  and add `--additional-test-options=clearPackageData=true`.
 - `--instrumentation-timeout` covers the whole run and defaults to 5 minutes.
 - The command waits until the session finishes. Add `--async` to return right
   away.

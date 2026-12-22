@@ -11,19 +11,26 @@ void main() {
       expect(parsePatrolTargetPlatform('ios'), PatrolTargetPlatform.iOS);
       expect(parsePatrolTargetPlatform('macos'), PatrolTargetPlatform.macOS);
       expect(parsePatrolTargetPlatform('web'), PatrolTargetPlatform.web);
+      expect(
+        parsePatrolTargetPlatform('windows'),
+        PatrolTargetPlatform.windows,
+      );
+      expect(parsePatrolTargetPlatform('linux'), PatrolTargetPlatform.linux);
     });
 
-    test('explains an old patrol_cli that reports no platform', () {
-      expect(
-        () => parsePatrolTargetPlatform(''),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('Update patrol_cli'),
+    test('rejects a name patrol_cli does not pass', () {
+      for (final name in ['', 'fuchsia']) {
+        expect(
+          () => parsePatrolTargetPlatform(name),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('unknown target platform "$name"'),
+            ),
           ),
-        ),
-      );
+        );
+      }
     });
   });
 }

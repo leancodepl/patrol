@@ -16,7 +16,7 @@ class PatrolPubspecConfig with Equatable {
     this.testDirectory = 'patrol_test',
     this.testFileSuffix = '_test.dart',
     this.screenshotOnFailure = false,
-    this.emitTestManifest = false,
+    this.emitTestManifest,
   });
 
   PatrolPubspecConfig.empty({required String flutterPackageName})
@@ -34,13 +34,18 @@ class PatrolPubspecConfig with Equatable {
   String testDirectory;
   String testFileSuffix;
 
+  /// [testDirectory] relative to the project root, also when pubspec.yaml gives
+  /// it as an absolute path or through `..`. Unchanged when it points outside
+  /// the project.
+  String get projectTestDirectory => _projectTestDirectory ?? testDirectory;
+  String? _projectTestDirectory;
+
   /// Whether patrol captures a native screenshot when a test fails (Android).
   bool screenshotOnFailure;
 
-  /// Whether build-time test discovery + static native test codegen is enabled
-  /// for this project (the persistent equivalent of the `--emit-test-manifest`
-  /// CLI flag). See `patrol.emit_test_manifest` in pubspec.yaml.
-  bool emitTestManifest;
+  /// `patrol.emit_test_manifest` from pubspec.yaml: whether build-time test
+  /// discovery is on. `null` when unset, so the command's default applies.
+  bool? emitTestManifest;
 
   @override
   // flutterPackageName has never been part of equality; adding it would
@@ -107,6 +112,18 @@ class PubspecReader {
   final Directory _projectRoot;
   final FileSystem _fs;
 
+  String? _relativeToProject(String directory) {
+    final path = _fs.path;
+    final root = path.normalize(path.absolute(_projectRoot.path));
+    final absolute = path.normalize(
+      path.isAbsolute(directory) ? directory : path.join(root, directory),
+    );
+    if (!path.isWithin(root, absolute)) {
+      return null;
+    }
+    return path.relative(absolute, from: root);
+  }
+
   /// Gets the resolved version of the patrol package used in the project.
   ///
   /// Reads the project's pubspec.lock. A project that is a member of a pub
@@ -115,11 +132,11 @@ class PubspecReader {
   /// read from the pubspec.yaml of the patrol package that the workspace's
   /// package configuration points to.
   String? getPatrolVersion() {
-    return _getPatrolVersionFromLockfile() ??
-        _getPatrolVersionFromPackageConfig();
+    return getLockedVersion('patrol') ?? _getPatrolVersionFromPackageConfig();
   }
 
-  String? _getPatrolVersionFromLockfile() {
+  /// The version of [package] that pubspec.lock resolves, if it lists one.
+  String? getLockedVersion(String package) {
     final filePath = _fs.path.join(_projectRoot.path, 'pubspec.lock');
     final file = _fs.file(filePath);
 
@@ -143,12 +160,12 @@ class PubspecReader {
         return null;
       }
 
-      final patrol = packages['patrol'] as Map?;
-      if (patrol == null) {
+      final entry = packages[package] as Map?;
+      if (entry == null) {
         return null;
       }
 
-      final version = patrol['version'];
+      final version = entry['version'];
       if (version == null) {
         return null;
       }
@@ -158,6 +175,20 @@ class PubspecReader {
       // Handle YAML parsing errors
       return null;
     }
+  }
+
+  /// Gets the app's `version` from pubspec.yaml.
+  String? getAppVersion() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return yaml['version']?.toString();
+  }
+
+  /// Gets the app's `flutter: default-flavor` from pubspec.yaml.
+  String? getDefaultFlavor() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return (yaml['flutter'] as Map?)?['default-flavor']?.toString();
   }
 
   String? _getPatrolVersionFromPackageConfig() {
@@ -251,7 +282,9 @@ class PubspecReader {
 
     final dynamic testDirectory = patrol['test_directory'];
     if (testDirectory != null && testDirectory is String) {
-      config.testDirectory = testDirectory;
+      config
+        ..testDirectory = testDirectory
+        .._projectTestDirectory = _relativeToProject(testDirectory);
     }
 
     final dynamic testFileSuffix = patrol['test_file_suffix'];

@@ -4,10 +4,11 @@ import 'dart:io' as io;
 
 import 'package:adb/adb.dart';
 import 'package:coverage/coverage.dart' as coverage;
-import 'package:dispose_scope/dispose_scope.dart';
+import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:file/file.dart';
 import 'package:glob/glob.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/coverage/coverage_common.dart';
 import 'package:patrol_cli/src/coverage/device_to_host_port_transformer.dart';
 import 'package:patrol_cli/src/coverage/vm_connection_details.dart';
@@ -20,27 +21,21 @@ import 'package:vm_service/vm_service_io.dart';
 
 class CoverageTool {
   CoverageTool({
-    required FileSystem fs,
-    required Directory rootDirectory,
-    required ProcessManager processManager,
-    required Platform platform,
-    required Adb adb,
+    required this._fs,
+    required this._rootDirectory,
+    required this._processManager,
+    required this._platform,
+    required this._adb,
     required DisposeScope parentDisposeScope,
-    required Logger logger,
-  }) : _fs = fs,
-       _rootDirectory = rootDirectory,
-       _processManager = processManager,
-       _platform = platform,
-       _adb = adb,
-       _logger = logger,
-       _disposeScope = DisposeScope() {
+    required this._logger,
+  }) : _disposeScope = DisposeScope() {
     _disposeScope.disposedBy(parentDisposeScope);
   }
 
   final FileSystem _fs;
   final Directory _rootDirectory;
   final ProcessManager _processManager;
-  final Platform _platform;
+  final NativePlatform _platform;
   final Adb _adb;
   final Logger _logger;
   final DisposeScope _disposeScope;
@@ -80,7 +75,7 @@ class CoverageTool {
               workingDirectory: homeDirectory,
               runInShell: true,
             )
-            ..disposedBy(scope);
+            ..disposedByTree(scope);
 
       final vmConnectionDetailsStream = logsProcess.stdout
           .transform(utf8.decoder)

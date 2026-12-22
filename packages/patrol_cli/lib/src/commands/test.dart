@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show File, FileMode;
 
 import 'package:glob/glob.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/commands/dart_define_utils.dart';
@@ -11,47 +14,41 @@ import 'package:patrol_cli/src/coverage/coverage_mode.dart';
 import 'package:patrol_cli/src/coverage/coverage_tool.dart';
 import 'package:patrol_cli/src/coverage/web_coverage_tool.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
 import 'package:patrol_cli/src/web/web_test_backend.dart';
+import 'package:patrol_cli/src/windows/windows_app_options.dart';
+import 'package:patrol_cli/src/windows/windows_test_backend.dart';
+import 'package:patrol_log/patrol_log.dart';
 
 class TestCommand extends PatrolCommand {
   TestCommand({
-    required DeviceFinder deviceFinder,
-    required TestFinderFactory testFinderFactory,
-    required TestBundler testBundler,
-    required DartDefinesReader dartDefinesReader,
-    required CompatibilityChecker compatibilityChecker,
-    required PubspecReader pubspecReader,
-    required AndroidTestBackend androidTestBackend,
-    required IOSTestBackend iosTestBackend,
+    required this._deviceFinder,
+    required this._testFinderFactory,
+    required this._testBundler,
+    required this._dartDefinesReader,
+    required this._compatibilityChecker,
+    required this._pubspecReader,
+    required this._androidTestBackend,
+    required this._iosTestBackend,
     required MacOSTestBackend macOSTestBackend,
-    required WebTestBackend webTestBackend,
-    required CoverageTool coverageTool,
-    required WebCoverageTool webCoverageTool,
-    required Analytics analytics,
-    required Logger logger,
-  }) : _deviceFinder = deviceFinder,
-       _testBundler = testBundler,
-       _testFinderFactory = testFinderFactory,
-       _dartDefinesReader = dartDefinesReader,
-       _compatibilityChecker = compatibilityChecker,
-       _pubspecReader = pubspecReader,
-       _androidTestBackend = androidTestBackend,
-       _iosTestBackend = iosTestBackend,
-       _macosTestBackend = macOSTestBackend,
-       _webTestBackend = webTestBackend,
-       _coverageTool = coverageTool,
-       _webCoverageTool = webCoverageTool,
-       _analytics = analytics,
-       _logger = logger {
+    required this._webTestBackend,
+    required this._windowsTestBackend,
+    required this._linuxTestBackend,
+    required this._coverageTool,
+    required this._webCoverageTool,
+    required this._analytics,
+    required this._logger,
+  }) : _macosTestBackend = macOSTestBackend {
     usesTargetOption();
     usesDeviceOption();
     usesBuildModeOption();
@@ -79,7 +76,19 @@ class TestCommand extends PatrolCommand {
     usesEmitTestManifestOption();
 
     usesWeb();
+
+    argParser.addOption(
+      resultsFileOption,
+      hide: true,
+      help:
+          'Appends every test and error entry of the run to this file, one '
+          'JSON object per line, as the run reports it.',
+      valueHelp: 'path',
+    );
   }
+
+  /// The option a `patrol mcp` suite run reads its results through.
+  static const resultsFileOption = 'results-file';
 
   final DeviceFinder _deviceFinder;
   final TestFinderFactory _testFinderFactory;
@@ -91,6 +100,8 @@ class TestCommand extends PatrolCommand {
   final IOSTestBackend _iosTestBackend;
   final MacOSTestBackend _macosTestBackend;
   final WebTestBackend _webTestBackend;
+  final WindowsTestBackend _windowsTestBackend;
+  final LinuxTestBackend _linuxTestBackend;
   final CoverageTool _coverageTool;
   final WebCoverageTool _webCoverageTool;
 
@@ -187,8 +198,23 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     final device = devices.single;
     final isWeb = device.targetPlatform == TargetPlatform.web;
 
-    final emitTestManifest =
-        optionalBoolArg('emit-test-manifest') ?? config.emitTestManifest;
+    final emitTestManifest = resolveEmitTestManifest(
+      targetPlatform: device.targetPlatform,
+      flag: optionalBoolArg('emit-test-manifest'),
+      pubspecValue: config.emitTestManifest,
+      testDirectory: config.projectTestDirectory,
+      logger: _logger,
+      setupProblem: switch (device.targetPlatform) {
+        TargetPlatform.iOS => _iosTestBackend.discoverySetupProblem(),
+        TargetPlatform.macOS => _macosTestBackend.discoverySetupProblem(),
+        _ => null,
+      },
+    );
+    warnIfEmitTestManifestOnWeb(
+      targetPlatform: device.targetPlatform,
+      flag: optionalBoolArg('emit-test-manifest'),
+      logger: _logger,
+    );
 
     // Validate that flavors are not used with web platform
     if (isWeb && stringArg('flavor') != null) {
@@ -232,6 +258,13 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     final noTreeShakeIcons = boolArg('no-tree-shake-icons');
     final coverageEnabled = boolArg('coverage');
 
+    // Coverage collection finds the Dart VM service through `flutter logs`,
+    // which doesn't support Linux desktop.
+    if (coverageEnabled && device.targetPlatform == TargetPlatform.linux) {
+      _logger.err('Coverage is not supported on Linux yet.');
+      return 1;
+    }
+
     final coverageMode = switch ((coverageEnabled, isWeb)) {
       (false, _) => CoverageMode.none,
       (true, false) => CoverageMode.vm,
@@ -242,6 +275,16 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       _logger.err(
         'Coverage requires a debug build. '
         'Please remove the --${buildMode.name} flag.',
+      );
+      return 1;
+    }
+
+    // Windows launches the exe directly; the VM collector never attaches.
+    if (coverageMode == CoverageMode.vm &&
+        device.targetPlatform == TargetPlatform.windows) {
+      _logger.err(
+        'VM coverage is not supported on Windows yet. '
+        'Please remove the --coverage flag.',
       );
       return 1;
     }
@@ -280,6 +323,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         'PATROL_TEST_SERVER_PORT': super.testServerPort.toString(),
         'PATROL_APP_SERVER_PORT': super.appServerPort.toString(),
       },
+      if (device.targetPlatform == TargetPlatform.windows)
+        'PATROL_HOST': '127.0.0.1',
       'COVERAGE_ENABLED': (coverageMode == CoverageMode.vm).toString(),
     }.withNullsRemoved();
 
@@ -310,6 +355,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       TargetPlatform.android => androidFlavor,
       TargetPlatform.iOS => iosFlavor,
       TargetPlatform.macOS => macosFlavor,
+      // Linux has no pubspec config, so the flavor comes only from --flavor.
+      TargetPlatform.linux => stringArg('flavor'),
       _ => null,
     };
 
@@ -331,6 +378,9 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       appServerPort: super.appServerPort,
       testServerPort: super.testServerPort,
       uninstall: uninstall,
+      testLayout: device.targetPlatform == TargetPlatform.android
+          ? _androidTestBackend.detectTestLayout()
+          : AndroidTestLayout.inApp,
       emitTestManifest: emitTestManifest,
     );
 
@@ -356,6 +406,12 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       configuration: buildMode.createConfiguration(macosFlavor),
       appServerPort: super.appServerPort,
       testServerPort: super.testServerPort,
+      emitTestManifest: emitTestManifest,
+    );
+
+    final linuxOpts = LinuxAppOptions(
+      flutter: flutterOpts,
+      appServerPort: super.appServerPort,
     );
 
     final webCoverageDataDir = coverageMode == CoverageMode.web
@@ -405,9 +461,23 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       coverageDir: webCoverageDataDir,
     );
 
+    final windowsOpts = WindowsAppOptions(
+      flutter: flutterOpts,
+      appServerPort: super.appServerPort,
+      testServerPort: super.testServerPort,
+    );
+
     // No need to build web app for testing. It's done in the execute method.
     if (device.targetPlatform != TargetPlatform.web) {
-      await _build(androidOpts, iosOpts, macosOpts, webOpts, device);
+      await _build(
+        androidOpts,
+        iosOpts,
+        macosOpts,
+        webOpts,
+        windowsOpts,
+        linuxOpts,
+        device,
+      );
     }
 
     await _preExecute(androidOpts, iosOpts, macosOpts, device, uninstall);
@@ -432,6 +502,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       iosOpts,
       macosOpts,
       webOpts,
+      windowsOpts,
+      linuxOpts,
       uninstall: uninstall,
       device: device,
       showFlutterLogs: boolArg('show-flutter-logs'),
@@ -473,10 +545,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     late Future<void> Function()? action;
     switch (device.targetPlatform) {
       case TargetPlatform.android:
-        final packageName = androidOpts.packageName;
-        if (packageName != null) {
-          action = () => _androidTestBackend.uninstall(packageName, device);
-        }
+        action = () => _androidTestBackend.uninstall(androidOpts, device);
       case TargetPlatform.iOS:
         final bundleId = iosOpts.bundleId;
         if (bundleId != null) {
@@ -488,7 +557,9 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         }
       case TargetPlatform.macOS:
       case TargetPlatform.web:
-      // No uninstall needed for macOS and web
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+      // No uninstall needed for macOS, web, Windows and Linux
     }
 
     try {
@@ -503,6 +574,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     IOSAppOptions iosOpts,
     MacOSAppOptions macosOpts,
     WebAppOptions webOpts,
+    WindowsAppOptions windowsOpts,
+    LinuxAppOptions linuxOpts,
     Device device,
   ) async {
     final buildAction = switch (device.targetPlatform) {
@@ -510,6 +583,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       TargetPlatform.macOS => () => _macosTestBackend.build(macosOpts),
       TargetPlatform.iOS => () => _iosTestBackend.build(iosOpts),
       TargetPlatform.web => () => _webTestBackend.build(webOpts),
+      TargetPlatform.windows => () => _windowsTestBackend.build(windowsOpts),
+      TargetPlatform.linux => () => _linuxTestBackend.build(linuxOpts),
     };
 
     try {
@@ -528,7 +603,9 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     AndroidAppOptions android,
     IOSAppOptions ios,
     MacOSAppOptions macos,
-    WebAppOptions web, {
+    WebAppOptions web,
+    WindowsAppOptions windows,
+    LinuxAppOptions linux, {
     required bool uninstall,
     required Device device,
     required bool showFlutterLogs,
@@ -547,6 +624,21 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       bitRate: int.tryParse(stringArg('video-bit-rate') ?? ''),
     );
 
+    final results = switch (stringArg(resultsFileOption)) {
+      final path? => File(path).openSync(mode: FileMode.append),
+      null => null,
+    };
+    // An entry can still arrive from a log reader after the run returns.
+    var resultsClosed = false;
+    void Function(Entry)? onLogEntry;
+    if (results != null) {
+      onLogEntry = (entry) {
+        if (!resultsClosed && (entry is TestEntry || entry is ErrorEntry)) {
+          results.writeStringSync('${jsonEncode(entry.toJson())}\n');
+        }
+      };
+    }
+
     switch (device.targetPlatform) {
       case TargetPlatform.android:
         action = () => _androidTestBackend.execute(
@@ -556,13 +648,13 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           hideTestSteps: hideTestSteps,
           flavor: flutterOpts.flavor,
           clearTestSteps: clearTestSteps,
+          onLogEntry: onLogEntry,
           videoConfig: videoConfig,
           pullScreenshots: true,
           screenshotsOutputDir: screenshotsOutputDir,
         );
-        final package = android.packageName;
-        if (package != null && uninstall) {
-          finalizer = () => _androidTestBackend.uninstall(package, device);
+        if (uninstall) {
+          finalizer = () => _androidTestBackend.uninstall(android, device);
         }
       case TargetPlatform.macOS:
         action = () => _macosTestBackend.execute(macos, device);
@@ -573,6 +665,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           showFlutterLogs: showFlutterLogs,
           hideTestSteps: hideTestSteps,
           clearTestSteps: clearTestSteps,
+          onLogEntry: onLogEntry,
           videoConfig: videoConfig,
           screenshotsOutputDir: screenshotsOutputDir,
         );
@@ -591,6 +684,17 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           showFlutterLogs: showFlutterLogs,
           hideTestSteps: hideTestSteps,
           clearTestSteps: clearTestSteps,
+          onLogEntry: onLogEntry,
+        );
+      case TargetPlatform.windows:
+        action = () => _windowsTestBackend.execute(windows, device);
+      case TargetPlatform.linux:
+        action = () => _linuxTestBackend.execute(
+          linux,
+          device,
+          showFlutterLogs: showFlutterLogs,
+          hideTestSteps: hideTestSteps,
+          clearTestSteps: clearTestSteps,
         );
     }
 
@@ -604,6 +708,8 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         ..err(defaultFailureMessage);
       allPassed = false;
     } finally {
+      resultsClosed = true;
+      results?.closeSync();
       try {
         await finalizer?.call();
       } catch (err) {

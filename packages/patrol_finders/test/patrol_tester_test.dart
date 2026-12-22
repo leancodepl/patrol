@@ -435,6 +435,23 @@ void main() {
     });
 
     group('dragUntilExists()', () {
+      patrolWidgetTest('drags without a fling when a single call asks for it', (
+        tester,
+      ) async {
+        final controller = ScrollController();
+        await tester.pumpWidget(_ListOf40Items(controller: controller));
+        await tester.dragUntilExists(
+          finder: find.text('item 20'),
+          view: find.byType(Scrollable),
+          moveStep: const Offset(0, -defaultScrollDelta),
+          dragWithoutFling: true,
+        );
+
+        // each drag moves exactly 3 steps, a fling would add to it
+        final drags = controller.offset / (3 * defaultScrollDelta);
+        expect(drags, moreOrLessEquals(drags.roundToDouble(), epsilon: 0.001));
+      });
+
       patrolWidgetTest(
         'throws exception when no Scrollable is found within timeout',
         (tester) async {
@@ -658,6 +675,86 @@ void main() {
               ),
             ),
           );
+        },
+      );
+
+      patrolWidgetTest('flings on after each drag by default', (tester) async {
+        final controller = ScrollController();
+        await tester.pumpWidget(_ListOf40Items(controller: controller));
+
+        await tester.dragUntilVisible(
+          finder: find.text('item 12'),
+          view: find.byType(Scrollable),
+          moveStep: const Offset(0, -defaultScrollDelta),
+        );
+
+        expect(controller.offset, greaterThan(defaultScrollDelta));
+      });
+
+      patrolWidgetTest('drags without a fling when a single call asks for it', (
+        tester,
+      ) async {
+        final controller = ScrollController();
+        await tester.pumpWidget(_ListOf40Items(controller: controller));
+
+        await tester.dragUntilVisible(
+          finder: find.text('item 12'),
+          view: find.byType(Scrollable),
+          moveStep: const Offset(0, -defaultScrollDelta),
+          dragWithoutFling: true,
+        );
+
+        expect(controller.offset, moreOrLessEquals(3 * defaultScrollDelta));
+      });
+
+      patrolWidgetTest(
+        'finds the widget with noSettle when dragging without a fling',
+        (tester) async {
+          // https://github.com/leancodepl/patrol/issues/3115: with noSettle a
+          // fling keeps the scrollable ignoring pointers, so the target is
+          // never hit-testable. Without a fling the scrollable is idle again.
+          await tester.pumpWidget(
+            MaterialApp(
+              home: CustomScrollView(
+                slivers: [
+                  SliverList.list(
+                    children: [
+                      for (var i = 0; i < 40; i++)
+                        SizedBox(height: 50, child: Text('item $i')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+
+          await tester.dragUntilVisible(
+            finder: find.text('item 20'),
+            view: find.byType(Scrollable),
+            moveStep: const Offset(0, -defaultScrollDelta),
+            settlePolicy: SettlePolicy.noSettle,
+            dragWithoutFling: true,
+          );
+
+          expect(find.text('item 20').hitTestable(), findsOneWidget);
+        },
+      );
+
+      patrolWidgetTest(
+        'drags 3 steps and stops where the drag ends with dragWithoutFling',
+        config: const PatrolTesterConfig(dragWithoutFling: true),
+        (tester) async {
+          final controller = ScrollController();
+          await tester.pumpWidget(_ListOf40Items(controller: controller));
+
+          // item 12 starts just below the 600 px viewport
+          await tester.dragUntilVisible(
+            finder: find.text('item 12'),
+            view: find.byType(Scrollable),
+            moveStep: const Offset(0, -defaultScrollDelta),
+          );
+
+          expect(controller.offset, moreOrLessEquals(3 * defaultScrollDelta));
         },
       );
 
@@ -1206,6 +1303,189 @@ void main() {
       });
     });
 
+    group('pumpWidget()', () {
+      patrolWidgetTest('advances the clock by the named duration', ($) async {
+        final start = $.tester.binding.clock.now();
+
+        await $.pumpWidget(
+          const MaterialApp(home: Text('idle')),
+          duration: const Duration(seconds: 1),
+        );
+
+        final elapsed = $.tester.binding.clock.now().difference(start);
+        expect(elapsed, const Duration(seconds: 1));
+        expect($('idle'), findsOneWidget);
+      });
+
+      patrolWidgetTest('pumps a widget that has its own View', ($) async {
+        await $.pumpWidget(
+          View(
+            view: $.tester.view,
+            child: const MaterialApp(home: Text('own view')),
+          ),
+          wrapWithView: false,
+        );
+
+        expect($('own view'), findsOneWidget);
+      });
+    });
+
+    group('pumpWidgetAndSettle()', () {
+      Widget fadingInApp({Key? key}) {
+        return MaterialApp(
+          key: key,
+          home: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(seconds: 1),
+            builder: (context, value, child) =>
+                Opacity(opacity: value, child: const Text('fading in')),
+          ),
+        );
+      }
+
+      patrolWidgetTest('returns 1 when nothing is scheduled', ($) async {
+        final frames = await $.pumpWidgetAndSettle(
+          const MaterialApp(home: Text('idle')),
+        );
+
+        expect(frames, 1);
+      });
+
+      patrolWidgetTest(
+        'returns the frame count of WidgetTester.pumpAndSettle after pumpWidget',
+        ($) async {
+          final patrolCount = await $.pumpWidgetAndSettle(
+            fadingInApp(key: UniqueKey()),
+          );
+
+          await $.tester.pumpWidget(fadingInApp(key: UniqueKey()));
+          final flutterCount = await $.tester.pumpAndSettle();
+
+          expect(patrolCount, greaterThan(1));
+          expect(patrolCount, flutterCount);
+        },
+      );
+
+      patrolWidgetTest('throws after timeout when it never settles', ($) async {
+        final start = $.tester.binding.clock.now();
+
+        await expectLater(
+          () => $.pumpWidgetAndSettle(
+            const MaterialApp(home: CircularProgressIndicator()),
+            timeout: const Duration(seconds: 2),
+          ),
+          throwsA(
+            isA<FlutterError>().having(
+              (err) => err.message,
+              'message',
+              'pumpAndSettle timed out',
+            ),
+          ),
+        );
+
+        final elapsed = $.tester.binding.clock.now().difference(start);
+        expect(elapsed, greaterThanOrEqualTo(const Duration(seconds: 2)));
+        expect(elapsed, lessThan(const Duration(seconds: 10)));
+      });
+    });
+
+    group('pumpAndSettle()', () {
+      Widget fadingApp() {
+        var visible = true;
+        return MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  AnimatedOpacity(
+                    opacity: visible ? 1 : 0,
+                    duration: const Duration(seconds: 1),
+                    child: const Text('fading'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => visible = !visible),
+                    child: const Text('toggle'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      patrolWidgetTest('returns 1 when nothing is scheduled', ($) async {
+        await $.pumpWidget(const MaterialApp(home: Text('idle')));
+
+        expect(await $.pumpAndSettle(), 1);
+      });
+
+      patrolWidgetTest(
+        'returns the same frame count as WidgetTester.pumpAndSettle',
+        ($) async {
+          await $.pumpWidget(fadingApp());
+
+          await $('toggle').tap(settlePolicy: SettlePolicy.noSettle);
+          final patrolCount = await $.pumpAndSettle();
+
+          await $('toggle').tap(settlePolicy: SettlePolicy.noSettle);
+          final flutterCount = await $.tester.pumpAndSettle();
+
+          expect(patrolCount, greaterThan(1));
+          expect(patrolCount, flutterCount);
+        },
+      );
+
+      patrolWidgetTest('pumps fewer frames with a longer duration', ($) async {
+        await $.pumpWidget(fadingApp());
+
+        await $('toggle').tap(settlePolicy: SettlePolicy.noSettle);
+        final shortCount = await $.pumpAndSettle();
+
+        await $('toggle').tap(settlePolicy: SettlePolicy.noSettle);
+        final longCount = await $.pumpAndSettle(
+          duration: const Duration(milliseconds: 500),
+        );
+
+        expect(longCount, lessThan(shortCount));
+      });
+
+      patrolWidgetTest('reports invalid arguments through the future', (
+        $,
+      ) async {
+        await $.pumpWidget(const MaterialApp(home: Text('idle')));
+
+        final result = $.pumpAndSettle(duration: Duration.zero);
+
+        await expectLater(result, throwsA(isA<AssertionError>()));
+      });
+
+      patrolWidgetTest(
+        'throws after config.settleTimeout when it never settles',
+        config: const PatrolTesterConfig(settleTimeout: Duration(seconds: 2)),
+        ($) async {
+          await $.pumpWidget(
+            const MaterialApp(home: CircularProgressIndicator()),
+          );
+          final start = $.tester.binding.clock.now();
+
+          await expectLater(
+            $.pumpAndSettle,
+            throwsA(
+              isA<FlutterError>().having(
+                (err) => err.message,
+                'message',
+                'pumpAndSettle timed out',
+              ),
+            ),
+          );
+
+          final elapsed = $.tester.binding.clock.now().difference(start);
+          expect(elapsed, greaterThanOrEqualTo(const Duration(seconds: 2)));
+          expect(elapsed, lessThan(const Duration(seconds: 10)));
+        },
+      );
+    });
+
     group('pumpAndTrySettle()', () {
       late int count;
       late int state;
@@ -1312,4 +1592,23 @@ void main() {
       });
     });
   });
+}
+
+class _ListOf40Items extends StatelessWidget {
+  const _ListOf40Items({required this.controller});
+
+  final ScrollController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: ListView(
+        controller: controller,
+        children: [
+          for (var i = 0; i < 40; i++)
+            SizedBox(height: 50, child: Text('item $i')),
+        ],
+      ),
+    );
+  }
 }

@@ -7,6 +7,7 @@ environment:
 workspace:
   - dev/cli_tests
   - dev/e2e_app
+  - dev/windows_poc/app
   - packages/adb
   - packages/patrol
   - packages/patrol/example
@@ -16,7 +17,6 @@ workspace:
   - packages/patrol_finders/example
   - packages/patrol_gen
   - packages/patrol_log
-  - packages/patrol_mcp
 
 dev_dependencies:
   melos: ^8.11.0

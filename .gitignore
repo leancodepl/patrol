@@ -14,3 +14,14 @@ pubspec_overrides.yaml
 
 .fvmrc
 .fvm/**
+
+# .NET build outputs (Windows POC fixture only — do not ignore package bin/)
+dev/windows_poc/fixture/bin/
+dev/windows_poc/fixture/obj/
+dev/windows_poc/fixture/.vs/
+**/Properties/launchSettings.json
+*.user
+*.suo
+
+# CMake build (Windows runner)
+packages/patrol/windows_runner/build/
