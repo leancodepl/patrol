@@ -29,6 +29,9 @@
   iOS 17 or newer; otherwise simulators are still recorded with `simctl`. `patrol develop` still
   records simulators only. (#3289)
 - Warn when `--video-size` or `--video-bit-rate` is passed on iOS, where they have no effect. (#3289)
+- `patrol test -t` without a value opens a tree of the project's test files in a terminal: Space
+  marks files or whole directories, and Enter runs the marked ones. Without an interactive terminal
+  it fails at once and asks for a test file. (#3501)
 
 ## 5.0.0-dev.2
 
