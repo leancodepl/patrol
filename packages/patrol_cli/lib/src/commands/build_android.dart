@@ -14,6 +14,7 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
+import 'package:patrol_cli/src/ios/ios_test_backend.dart' show BuildMode;
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
@@ -59,6 +60,7 @@ class BuildAndroidCommand extends PatrolCommand {
           'bundled test is a placeholder - it is replaced on the first Hot '
           'Restart.',
     );
+    usesKernelOnlyOption();
   }
 
   final TestFinderFactory _testFinderFactory;
@@ -128,6 +130,10 @@ class BuildAndroidCommand extends PatrolCommand {
     final develop = boolArg('develop');
     if (develop && targets.length != 1) {
       throwToolExit('--develop requires exactly one --target');
+    }
+    final kernelOnly = boolArg('kernel-only');
+    if (kernelOnly && buildMode != BuildMode.debug) {
+      throwToolExit('--kernel-only works only in debug mode');
     }
     if (boolArg('generate-bundle')) {
       if (develop) {
@@ -253,13 +259,25 @@ class BuildAndroidCommand extends PatrolCommand {
       ),
     );
 
-    try {
-      await _androidTestBackend.build(androidOpts);
-      printApkPaths(
-        flavor: flavor,
-        buildMode: buildMode.androidName,
-        testLayout: androidOpts.testLayout,
+    if (kernelOnly && androidOpts.emitTestManifest) {
+      throwToolExit(
+        '--kernel-only works only with runtime discovery '
+        '(--no-emit-test-manifest)',
       );
+    }
+
+    try {
+      if (kernelOnly) {
+        final kernel = await _androidTestBackend.buildKernel(androidOpts);
+        _logger.info('${kernel.path} (app.dill)');
+      } else {
+        await _androidTestBackend.build(androidOpts);
+        printApkPaths(
+          flavor: flavor,
+          buildMode: buildMode.androidName,
+          testLayout: androidOpts.testLayout,
+        );
+      }
     } catch (err, st) {
       _logger
         ..err('$err')

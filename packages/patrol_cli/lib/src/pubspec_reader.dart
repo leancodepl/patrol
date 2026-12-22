@@ -177,6 +177,20 @@ class PubspecReader {
     }
   }
 
+  /// Gets the app's `version` from pubspec.yaml.
+  String? getAppVersion() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return yaml['version']?.toString();
+  }
+
+  /// Gets the app's `flutter: default-flavor` from pubspec.yaml.
+  String? getDefaultFlavor() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return (yaml['flutter'] as Map?)?['default-flavor']?.toString();
+  }
+
   String? _getPatrolVersionFromPackageConfig() {
     // The package configuration of a workspace is in the workspace root, so
     // look for it in the project root and its parent directories.

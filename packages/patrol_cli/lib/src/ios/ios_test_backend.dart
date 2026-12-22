@@ -8,6 +8,7 @@ import 'package:file/file.dart';
 import 'package:glob/glob.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' show join;
+import 'package:patrol_cli/src/analytics/analytics.dart' show cleanJsonResult;
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
@@ -15,6 +16,8 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/executed_tests_check.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart'
     show getObservationUrl;
+import 'package:patrol_cli/src/crossplatform/flutter_version_at_least.dart';
+import 'package:patrol_cli/src/crossplatform/kernel_assembler.dart';
 import 'package:patrol_cli/src/crossplatform/log_reader_output.dart';
 import 'package:patrol_cli/src/crossplatform/patrol_build_environment.dart';
 import 'package:patrol_cli/src/crossplatform/test_manifest.dart';
@@ -26,6 +29,7 @@ import 'package:patrol_cli/src/ios/ios_host_server.dart';
 import 'package:patrol_cli/src/ios/ios_video_recording_manager.dart';
 import 'package:patrol_cli/src/ios/simulator_hinge.dart';
 import 'package:patrol_cli/src/ios/xcode_runner_setup.dart';
+import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
 import 'package:platform/platform.dart';
@@ -204,6 +208,93 @@ class IOSTestBackend {
     rootDirectory: _rootDirectory,
     logger: _logger,
   );
+
+  /// Compiles only the Dart kernel the app built from [options] would hold,
+  /// without Xcode, so it also runs on Linux.
+  ///
+  /// [dartDefines] are the `--dart-define`s merged with the ones from
+  /// `--dart-define-from-file`. [appVersion] is pubspec's `version`, which
+  /// `flutter build ios` falls back to without a build name or number, and
+  /// [defaultFlavor] is pubspec's `flutter: default-flavor`, which it falls
+  /// back to without a flavor.
+  Future<File> buildKernel(
+    IOSAppOptions options, {
+    required Map<String, String> dartDefines,
+    required String? appVersion,
+    required String? defaultFlavor,
+  }) async {
+    final outputDir = kernelOutputDirectory(_rootDirectory, 'ios');
+    final versionParts = appVersion?.split('+');
+    return await assembleKernel(
+      options.toKernelAssembleInvocation(
+        outputDir: outputDir.path,
+        defaultFlavor: defaultFlavor,
+        dartDefines: {
+          ...dartDefines,
+          ...await _flutterDartDefines(
+            options.flutter.command,
+            buildName: options.flutter.buildName ?? versionParts?.first,
+            buildNumber:
+                options.flutter.buildNumber ?? versionParts?.elementAtOrNull(1),
+          ),
+        },
+      ),
+      outputDir: outputDir,
+      rootDirectory: _rootDirectory,
+      processManager: _processManager,
+      logger: _logger,
+    );
+  }
+
+  /// The defines `flutter build` adds to every build: the app's build name and
+  /// number from Flutter 3.47, and the Flutter SDK's version.
+  Future<Map<String, String>> _flutterDartDefines(
+    FlutterCommand command, {
+    required String? buildName,
+    required String? buildNumber,
+  }) async {
+    final result = await _processManager.run([
+      command.executable,
+      ...command.arguments,
+      '--no-version-check',
+      '--suppress-analytics',
+      '--version',
+      '--machine',
+    ], runInShell: true);
+    if (result.exitCode != 0) {
+      throwToolExit('`$command --version` exited with code ${result.exitCode}');
+    }
+    final version = jsonDecode(cleanJsonResult(result)) as Map<String, dynamic>;
+    final frameworkVersion = version['frameworkVersion'] as String;
+    final repositoryUrl = version['repositoryUrl'] as String;
+    // Flutter shortens a revision only when it is longer than 10 characters:
+    // it is empty when git can't read the SDK's HEAD.
+    String shortRevision(String revision) =>
+        revision.length > 10 ? revision.substring(0, 10) : revision;
+    return {
+      if (flutterVersionAtLeast(frameworkVersion, '3.47.0')) ...{
+        'FLUTTER_BUILD_NAME': ?buildName,
+        'FLUTTER_BUILD_NUMBER': ?buildNumber,
+      },
+      'FLUTTER_VERSION': frameworkVersion,
+      'FLUTTER_CHANNEL': version['channel'] as String,
+      // Without a git remote, `--version --machine` says `unknown source`.
+      // From 3.46 the build defines `null` then. Older versions read
+      // `unknown source` back from the version file they cache.
+      'FLUTTER_GIT_URL':
+          repositoryUrl == 'unknown source' &&
+              flutterVersionAtLeast(frameworkVersion, '3.46.0')
+          ? 'null'
+          : repositoryUrl,
+      'FLUTTER_FRAMEWORK_REVISION': shortRevision(
+        version['frameworkRevision'] as String,
+      ),
+      'FLUTTER_ENGINE_REVISION': shortRevision(
+        version['engineRevision'] as String,
+      ),
+      'FLUTTER_DART_VERSION': version['dartSdkVersion'] as String,
+    };
+  }
 
   /// Why this project can't use build-time discovery on iOS, or null when it
   /// can: `RunnerUITests.m` has to `#include` the generated tests. Patrol never

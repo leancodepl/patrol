@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Add `--kernel-only` to `patrol build android` and `patrol build ios`. It compiles only the test
+  bundle's Dart kernel, without Gradle or Xcode, to swap into a debug build with runtime discovery.
+  See the [docs](https://patrol.leancode.co/cli-commands/build#compiling-only-the-dart-kernel). (#3484)
 - Read the `patrol` version of a project that is a member of a pub workspace. Such a project has no `pubspec.lock` of its own, so `--check-compatibility` and the update check skipped the `patrol` version. (#3529)
 - Fix the generated test bundle not compiling when a test file is named after a Dart keyword or a name the bundle uses, e.g. `main.dart` or `Future.dart` with `test_file_suffix: .dart`. (#3328)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
