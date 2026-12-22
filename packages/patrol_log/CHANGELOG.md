@@ -1,6 +1,7 @@
 ## Unreleased
 
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+- Recognize test file prefixes for projects that override `patrol.test_file_suffix`. `PatrolLogReader` takes the suffix as `testFileSuffix` and uses it both to print a finished test with its file path and to match a finish entry to its start entry. `TestEntry.pretty` takes an optional `testFileSuffix`, and `TestEntry.nameWithPathFor` and `PatrolSingleTestEntry.nameWithPathFor` are added. (#3171)
 
 ## 0.10.2
 
