@@ -9,7 +9,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'contracts.dart';
+import 'package:patrol/src/platform/contracts/contracts.dart';
 
 class AndroidAutomatorClientException implements Exception {
   AndroidAutomatorClientException(this.statusCode, this.responseBody);

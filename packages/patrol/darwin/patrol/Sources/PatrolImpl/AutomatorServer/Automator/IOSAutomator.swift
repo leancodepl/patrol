@@ -1,4 +1,4 @@
-#if PATROL_ENABLED && os(iOS)
+#if os(iOS)
 
   import CoreLocation
   import XCTest
@@ -154,11 +154,6 @@
       dx: CGFloat,
       dy: CGFloat
     ) throws {
-      var data = data
-      if dismissKeyboard {
-        data = "\(data)\n"
-      }
-
       var view = createLogMessage(element: "text field", from: selector)
       view += " in app \(bundleId)"
 
@@ -196,7 +191,8 @@
           throw PatrolError.viewNotExists(view)
         }
 
-        self.clearAndEnterText(data: data, element: element, dx: dx, dy: dy)
+        self.clearAndEnterText(
+          data: data, element: element, in: app, dismissKeyboard: dismissKeyboard, dx: dx, dy: dy)
       }
 
       // Prevent keyboard dismissal from happening too fast
@@ -212,11 +208,6 @@
       dx: CGFloat,
       dy: CGFloat
     ) throws {
-      var data = data
-      if dismissKeyboard {
-        data = "\(data)\n"
-      }
-
       try runAction("entering text \(format: data) by index \(index) in app \(bundleId)") {
         let app = try self.getApp(withBundleId: bundleId)
 
@@ -241,7 +232,8 @@
           throw PatrolError.viewNotExists("text field at index \(index) in app \(bundleId)")
         }
 
-        self.clearAndEnterText(data: data, element: element, dx: dx, dy: dy)
+        self.clearAndEnterText(
+          data: data, element: element, in: app, dismissKeyboard: dismissKeyboard, dx: dx, dy: dy)
       }
 
       // Prevent keyboard dismissal from happening too fast
@@ -269,7 +261,7 @@
         "waiting until \(view) in app \(bundleId) becomes visible"
       ) {
         let app = try self.getApp(withBundleId: bundleId)
-        let query = app.descendants(matching: .any).containing(selector.toNSPredicate())
+        let query = app.descendants(matching: .any).matching(selector.toNSPredicate())
         guard
           let element = self.waitFor(
             query: query, index: selector.instance ?? 0, timeout: timeout ?? self.timeout)
@@ -772,7 +764,7 @@
         let labels = [ok, allow, allowOnce, allowWhileUsingApp, dontAllow]
 
         let button = self.waitForAnyElement(
-          elements: labels.map { systemAlerts.buttons[$0] },
+          elements: labels.map { systemAlerts.buttons[$0].firstMatch },
           timeout: timeout
         )
 
@@ -793,7 +785,7 @@
 
         guard
           let button = self.waitForAnyElement(
-            elements: labels.map { systemAlerts.buttons[$0] },
+            elements: labels.map { systemAlerts.buttons[$0].firstMatch },
             timeout: self.timeout
           )
         else {
@@ -819,7 +811,7 @@
 
         guard
           let button = self.waitForAnyElement(
-            elements: labels.map { systemAlerts.buttons[$0] },
+            elements: labels.map { systemAlerts.buttons[$0].firstMatch },
             timeout: self.timeout
           )
         else {
@@ -834,7 +826,7 @@
       try runAction("denying permission") {
         let dontAllow = try Localization.getLocalizedString(key: "dont_allow")
         let systemAlerts = self.springboard.alerts
-        let button = systemAlerts.buttons[dontAllow]
+        let button = systemAlerts.buttons[dontAllow].firstMatch
 
         let exists = button.waitForExistence(timeout: self.timeout)
         guard exists else {
@@ -860,7 +852,7 @@
         let alerts = self.springboard.alerts
 
         let preciseOff = try Localization.getLocalizedString(key: "precise_off")
-        let button = alerts.buttons[preciseOff]
+        let button = alerts.buttons[preciseOff].firstMatch
 
         let exists = button.waitForExistence(timeout: self.timeout)
         guard exists else {
@@ -879,7 +871,7 @@
 
       let alerts = self.springboard.alerts
       let preciseOn = try Localization.getLocalizedString(key: "precise_on")
-      let button = alerts.buttons[preciseOn]
+      let button = alerts.buttons[preciseOn].firstMatch
       let exists = button.waitForExistence(timeout: self.timeout)
       return exists
     }
@@ -899,7 +891,7 @@
         let alerts = self.springboard.alerts
 
         let preciseOn = try Localization.getLocalizedString(key: "precise_on")
-        let button = alerts.buttons[preciseOn]
+        let button = alerts.buttons[preciseOn].firstMatch
 
         let exists = button.waitForExistence(timeout: self.timeout)
         guard exists else {
@@ -955,7 +947,10 @@
     }
 
     // MARK: Private stuff
-    private func clearAndEnterText(data: String, element: XCUIElement, dx: CGFloat, dy: CGFloat) {
+    private func clearAndEnterText(
+      data: String, element: XCUIElement, in app: XCUIApplication, dismissKeyboard: Bool,
+      dx: CGFloat, dy: CGFloat
+    ) {
       let currentValue = element.value as? String
       var delete: String = ""
       if let value = currentValue {
@@ -966,7 +961,20 @@
       let coordinate = element.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
       coordinate.tap()
 
-      element.typeText(delete + data)
+      element.typeText(delete + data + (dismissKeyboard ? "\n" : ""))
+
+      guard dismissKeyboard else { return }
+      // Multi-line fields insert the newline instead of dismissing the keyboard, and keep the
+      // focus (#2081). Find the field by its focus rather than through `element`, whose query
+      // runs again and may no longer match once the field's value or placeholder changed.
+      // Comparing with the typed text leaves alone a field that Return moved the focus to.
+      let focusedField = app.descendants(matching: .any)
+        .matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+      if focusedField.exists, let value = focusedField.value as? String,
+        value.hasSuffix(data + "\n")
+      {
+        focusedField.typeText(XCUIKeyboardKey.delete.rawValue)
+      }
     }
 
     private func findKeyboardReturnKey(in keyboard: XCUIElement) -> XCUIElement? {
@@ -1116,7 +1124,7 @@
       let labels = [ok]
 
       if let button = self.waitForAnyElement(
-        elements: labels.map { systemAlerts.buttons[$0] },
+        elements: labels.map { systemAlerts.buttons[$0].firstMatch },
         timeout: self.timeout
       ) {
         button.tap()

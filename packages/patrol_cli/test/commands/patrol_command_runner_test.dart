@@ -244,6 +244,18 @@ packages:
       ).called(1);
     });
 
+    test('rejects a value passed to --web-headless', () async {
+      final result = await commandRunner.run([
+        'test',
+        '--web-headless',
+        'false',
+      ]);
+      expect(result, equals(1));
+      verify(
+        () => logger.err('Command "test" does not take any arguments.'),
+      ).called(1);
+    });
+
     test('prints usage when no command is passed', () async {
       final result = await commandRunner.run([]);
       expect(result, equals(0));
@@ -296,89 +308,43 @@ packages:
         }).called(1);
       });
     });
-
-    group('_normalizeArgs', () {
-      test('leaves args without --web-headless untouched', () {
-        final result = commandRunner.testNormalizeArgs([
-          'test',
-          '-d',
-          'chrome',
-          '--verbose',
-        ]);
-
-        expect(result, equals(['test', '-d', 'chrome', '--verbose']));
-        verifyNever(() => logger.warn(any()));
-      });
-
-      test('rewrites --web-headless=<value> and warns about deprecation', () {
-        final trueResult = commandRunner.testNormalizeArgs([
-          'test',
-          '--web-headless=true',
-        ]);
-        expect(trueResult, equals(['test', '--web-headless']));
-
-        final falseResult = commandRunner.testNormalizeArgs([
-          'test',
-          '--web-headless=false',
-        ]);
-        expect(falseResult, equals(['test', '--no-web-headless']));
-
-        verify(
-          () => logger.warn(
-            'Passing a value to --web-headless is deprecated. '
-            'Use --web-headless or --no-web-headless instead.',
-          ),
-        ).called(2);
-      });
-
-      test('rewrites --web-headless <value> passed as two arguments', () {
-        final trueResult = commandRunner.testNormalizeArgs([
-          'test',
-          '--web-headless',
-          'true',
-        ]);
-        expect(trueResult, equals(['test', '--web-headless']));
-
-        final falseResult = commandRunner.testNormalizeArgs([
-          'test',
-          '--web-headless',
-          'false',
-        ]);
-        expect(falseResult, equals(['test', '--no-web-headless']));
-      });
-
-      test('leaves --web-headless untouched when not followed by a bool', () {
-        final result = commandRunner.testNormalizeArgs([
-          'test',
-          '--web-headless',
-          '-d',
-          'chrome',
-        ]);
-
-        expect(result, equals(['test', '--web-headless', '-d', 'chrome']));
-        verifyNever(() => logger.warn(any()));
-      });
-
-      test('leaves --web-headless untouched when it is the last argument', () {
-        final result = commandRunner.testNormalizeArgs([
-          'test',
-          '--web-headless',
-        ]);
-
-        expect(result, equals(['test', '--web-headless']));
-        verifyNever(() => logger.warn(any()));
-      });
-
-      test('stops rewriting after a bare -- separator', () {
-        final result = commandRunner.testNormalizeArgs([
-          'test',
-          '--',
-          '--web-headless=true',
-        ]);
-
-        expect(result, equals(['test', '--', '--web-headless=true']));
-        verifyNever(() => logger.warn(any()));
-      });
-    });
   });
+
+  test(
+    'a run with the first run skipped leaves the analytics choice unsaved',
+    () async {
+      final analytics = _FreshAnalytics();
+      final logger = MockLogger();
+      when(() => logger.info(any())).thenReturn(null);
+      final pubUpdater = MockPubUpdater();
+      when(
+        () => pubUpdater.getLatestVersion(any()),
+      ).thenAnswer((_) async => constants.version);
+
+      await PatrolCommandRunner(
+        platform: TestNativePlatform(
+          environment: {'PATROL_SKIP_FIRST_RUN': 'true'},
+        ),
+        processManager: FakeProcessManager(),
+        pubUpdater: pubUpdater,
+        fs: MemoryFileSystem.test(),
+        analytics: analytics,
+        logger: logger,
+        isCI: false,
+      ).run(['--version']);
+
+      expect(analytics.savedEnabled, isNull);
+      verifyNever(() => logger.info(any(that: contains('Ready for action'))));
+    },
+  );
+}
+
+class _FreshAnalytics extends MockAnalytics {
+  bool? savedEnabled;
+
+  @override
+  bool get firstRun => savedEnabled == null;
+
+  @override
+  set enabled(bool value) => savedEnabled = value;
 }

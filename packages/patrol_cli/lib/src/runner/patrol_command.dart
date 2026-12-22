@@ -28,6 +28,10 @@ abstract class PatrolCommand extends Command<int> {
   /// Seconds to wait after the individual test case finishes executing.
   final defaultWait = 0;
 
+  /// Rejects stray positional args, e.g. the `false` in `--web-headless false`.
+  @override
+  bool get takesArguments => false;
+
   var _usesBuildOption = false;
 
   final _defaultTestServerPort = defaultTestServerPort;
@@ -134,17 +138,22 @@ abstract class PatrolCommand extends Command<int> {
   }
 
   void usesPortOptions() {
-    argParser
-      ..addOption(
-        'test-server-port',
-        help: 'Port to use for server running in the test instrumentation app.',
-        defaultsTo: _defaultTestServerPort.toString(),
-      )
-      ..addOption(
-        'app-server-port',
-        help: 'Port to use for server running in the app under test.',
-        defaultsTo: _defaultAppServerPort.toString(),
-      );
+    argParser.addOption(
+      'test-server-port',
+      help: 'Port to use for server running in the test instrumentation app.',
+      defaultsTo: _defaultTestServerPort.toString(),
+    );
+    usesAppServerPortOption();
+  }
+
+  /// Adds only `--app-server-port`, for platforms without a native test
+  /// server (Linux).
+  void usesAppServerPortOption() {
+    argParser.addOption(
+      'app-server-port',
+      help: 'Port to use for server running in the app under test.',
+      defaultsTo: _defaultAppServerPort.toString(),
+    );
   }
 
   void usesDartDefineFromFileOption() {
@@ -208,8 +217,8 @@ abstract class PatrolCommand extends Command<int> {
       );
   }
 
-  /// Registers the `--emit-test-manifest` flag, shared by the iOS
-  /// and Android build/test paths.
+  /// Registers the `--emit-test-manifest` flag, shared by the Android, iOS
+  /// and macOS build/test paths.
   ///
   /// Declared with a null default (via [optionalBoolArg]) so that "flag not
   /// passed" is distinguishable from an explicit `--no-emit-test-manifest`;
@@ -229,22 +238,21 @@ abstract class PatrolCommand extends Command<int> {
     );
   }
 
-  /// Registers `--only`, which selects already-built tests by their Dart name or
-  /// by test file. Selection happens natively (the entry is mapped to the
-  /// generated test method or class through the build-time manifest), so it needs
-  /// no rebuild.
   void usesKernelOnlyOption() {
     argParser.addFlag(
       'kernel-only',
       negatable: false,
       help:
-          'Only compile the Dart code (kernel_blob.bin) of a debug build, '
-          'with the same dart-defines as a full build, and print its path. '
-          'Put it into a debug build of the same native code to run other '
-          'tests without a native build.',
+          "Compile only the test bundle's Dart kernel to build/patrol/kernel/, "
+          'without Gradle or Xcode, to swap into a debug build with runtime '
+          'discovery as kernel_blob.bin. Needs --no-emit-test-manifest.',
     );
   }
 
+  /// Registers `--only`, which selects already-built tests by their Dart name or
+  /// by test file. Selection happens natively (the entry is mapped to the
+  /// generated test method or class through the build-time manifest), so it needs
+  /// no rebuild.
   void usesOnlyOption() {
     argParser.addMultiOption(
       'only',
@@ -543,14 +551,17 @@ abstract class PatrolCommand extends Command<int> {
       ..addFlag(
         'record-video',
         help:
-            'Record video of the test execution (Android emulators and iOS '
-            'simulators). May also work on physical Android devices, '
-            'depending on the vendor. iOS physical devices are not '
-            'supported.',
+            'Record a video of each test case. Android: emulators, and '
+            'physical devices depending on the vendor. iOS: simulators and '
+            'physical devices; `patrol test` takes the recordings from the '
+            '`.xcresult` after the run (Xcode 16 and iOS 17 or newer; otherwise '
+            'simulators only), `patrol develop` records simulators only.',
       )
       ..addOption(
         'video-output-dir',
-        help: 'Directory to save recorded videos.',
+        help:
+            'Directory to save recorded videos. Defaults to '
+            '<test-directory>/videos.',
         valueHelp: 'path/to/videos',
       )
       ..addOption(

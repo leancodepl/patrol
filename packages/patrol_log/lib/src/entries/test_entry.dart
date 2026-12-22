@@ -79,7 +79,7 @@ class TestEntry extends Entry {
   String toString() => 'TestEntry(${toJson()})';
 
   @override
-  List<Object?> get props => [name, status, error, timestamp, type];
+  List<Object?> get props => [name, status, error, ...super.props];
 
   /// Returns `true` if the test is finished, successfully or with a failure.
   bool get isFinished =>

@@ -1,6 +1,6 @@
 name: patrol_finders
 description: Streamlined, high-level API on top of flutter_test.
-version: 3.7.1
+version: 4.0.0-dev.1
 homepage: https://patrol.leancode.co
 repository: https://github.com/leancodepl/patrol/tree/master/packages/patrol_finders
 issue_tracker: https://github.com/leancodepl/patrol/issues?q=is%3Aopen+is%3Aissue+label%3Apackage%3Apatrol_finders
@@ -14,6 +14,8 @@ environment:
   sdk: '>=3.8.0 <4.0.0'
   flutter: '>=3.32.0'
   
+
+resolution: workspace
 platforms:
   android:
   ios:
@@ -31,4 +33,4 @@ dependencies:
   patrol_log: ^0.10.0
 
 dev_dependencies:
-  leancode_lint: ^17.0.0
+  leancode_lint: ^28.0.0

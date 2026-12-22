@@ -1,6 +1,8 @@
 // TODO: manage immutable classes
 // ignore_for_file: must_be_immutable
 
+import 'dart:convert';
+
 import 'package:equatable/equatable.dart';
 import 'package:file/file.dart';
 import 'package:yaml/yaml.dart';
@@ -46,6 +48,9 @@ class PatrolPubspecConfig with Equatable {
   bool? emitTestManifest;
 
   @override
+  // flutterPackageName has never been part of equality; adding it would
+  // change how configs compare.
+  // ignore: leancode_lint/missing_equatable_props
   List<Object?> get props => [
     android,
     ios,
@@ -119,9 +124,19 @@ class PubspecReader {
     return path.relative(absolute, from: root);
   }
 
-  /// Gets the patrol package version from pubspec.lock
-  /// This reads the actual resolved version that's being used in the project.
+  /// Gets the resolved version of the patrol package used in the project.
+  ///
+  /// Reads the project's pubspec.lock. A project that is a member of a pub
+  /// workspace has no pubspec.lock of its own, and the workspace's lockfile
+  /// doesn't list packages that are workspace members, so the version is then
+  /// read from the pubspec.yaml of the patrol package that the workspace's
+  /// package configuration points to.
   String? getPatrolVersion() {
+    return getLockedVersion('patrol') ?? _getPatrolVersionFromPackageConfig();
+  }
+
+  /// The version of [package] that pubspec.lock resolves, if it lists one.
+  String? getLockedVersion(String package) {
     final filePath = _fs.path.join(_projectRoot.path, 'pubspec.lock');
     final file = _fs.file(filePath);
 
@@ -145,12 +160,12 @@ class PubspecReader {
         return null;
       }
 
-      final patrol = packages['patrol'] as Map?;
-      if (patrol == null) {
+      final entry = packages[package] as Map?;
+      if (entry == null) {
         return null;
       }
 
-      final version = patrol['version'];
+      final version = entry['version'];
       if (version == null) {
         return null;
       }
@@ -158,6 +173,71 @@ class PubspecReader {
       return version.toString();
     } catch (err) {
       // Handle YAML parsing errors
+      return null;
+    }
+  }
+
+  /// Gets the app's `version` from pubspec.yaml.
+  String? getAppVersion() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return yaml['version']?.toString();
+  }
+
+  /// Gets the app's `flutter: default-flavor` from pubspec.yaml.
+  String? getDefaultFlavor() {
+    final file = _fs.file(_fs.path.join(_projectRoot.path, 'pubspec.yaml'));
+    final yaml = loadYaml(file.readAsStringSync()) as Map;
+    return (yaml['flutter'] as Map?)?['default-flavor']?.toString();
+  }
+
+  String? _getPatrolVersionFromPackageConfig() {
+    // The package configuration of a workspace is in the workspace root, so
+    // look for it in the project root and its parent directories.
+    var directory = _projectRoot.absolute;
+    while (true) {
+      final packageConfig = directory
+          .childDirectory('.dart_tool')
+          .childFile('package_config.json');
+      if (packageConfig.existsSync()) {
+        return _readPatrolVersionFromPackageConfig(packageConfig);
+      }
+      final parent = directory.parent;
+      if (parent.path == directory.path) {
+        return null;
+      }
+      directory = parent;
+    }
+  }
+
+  String? _readPatrolVersionFromPackageConfig(File packageConfig) {
+    try {
+      final json = jsonDecode(packageConfig.readAsStringSync()) as Map?;
+      final packages = json?['packages'] as List?;
+      final patrol = packages
+          ?.whereType<Map<dynamic, dynamic>>()
+          .where((package) => package['name'] == 'patrol')
+          .firstOrNull;
+      final rootUri = patrol?['rootUri'] as String?;
+      if (rootUri == null) {
+        return null;
+      }
+
+      // `rootUri` is relative to the package configuration file.
+      final packageRoot = _fs.path.fromUri(
+        _fs.path
+            .toUri(packageConfig.path)
+            .resolve(rootUri.endsWith('/') ? rootUri : '$rootUri/'),
+      );
+      final pubspec = _fs.directory(packageRoot).childFile('pubspec.yaml');
+      if (!pubspec.existsSync()) {
+        return null;
+      }
+
+      final yaml = loadYaml(pubspec.readAsStringSync()) as Map?;
+      return yaml?['version']?.toString();
+    } catch (err) {
+      // Handle JSON and YAML parsing errors
       return null;
     }
   }

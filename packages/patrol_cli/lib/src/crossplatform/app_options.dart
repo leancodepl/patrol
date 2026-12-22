@@ -2,6 +2,7 @@ import 'dart:convert' show base64Encode, utf8;
 
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' show basename;
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
@@ -102,6 +103,30 @@ class FlutterAppOptions {
   }
 }
 
+/// Encodes dart-defines the way Flutter's Gradle plugin and Xcode script pass
+/// them to `flutter assemble`.
+String encodeDartDefines(Map<String, String> dartDefines) => dartDefines.entries
+    .map((e) => base64Encode(utf8.encode('${e.key}=${e.value}')))
+    .join(',');
+
+/// The `flutter assemble` invocation of the target that compiles the Dart
+/// kernel (`app.dill`, which a debug build copies as-is to `kernel_blob.bin`).
+List<String> _kernelAssembleInvocationStart(
+  FlutterAppOptions flutter, {
+  required String outputDir,
+}) {
+  return [
+    ...[flutter.command.executable, ...flutter.command.arguments],
+    'assemble',
+    '--no-version-check',
+    '--suppress-analytics',
+    '--output=$outputDir',
+    '-dTargetFile=${flutter.target}',
+    '-dBuildMode=${flutter.buildMode.name}',
+    'kernel_snapshot_program',
+  ];
+}
+
 class AndroidAppOptions {
   const AndroidAppOptions({
     required this.flutter,
@@ -109,6 +134,7 @@ class AndroidAppOptions {
     required this.appServerPort,
     required this.testServerPort,
     required this.uninstall,
+    required this.testLayout,
     this.emitTestManifest = false,
   });
 
@@ -117,6 +143,7 @@ class AndroidAppOptions {
   final int appServerPort;
   final int testServerPort;
   final bool uninstall;
+  final AndroidTestLayout testLayout;
 
   /// Whether to discover Dart tests at build time (host `flutter test`) and
   /// generate static JUnit test methods, so each Dart test becomes a real,
@@ -129,36 +156,83 @@ class AndroidAppOptions {
     // for example: assembleDevDebug, assembleRelease
     return _toGradleInvocation(
       isWindows: isWindows,
+      projectPath: ':app',
       task: 'assemble$_effectiveFlavor$_buildMode',
     );
   }
 
-  List<String> toGradleAssembleTestInvocation({required bool isWindows}) {
-    // for example: assembleDevDebugAndroidTest, assembleReleaseAndroidTest
-    return _toGradleInvocation(
+  /// When [testUtilExport] is set, the same Gradle run also copies the
+  /// `androidTestUtil` APKs (orchestrator, test-services) into its `outputDir`
+  /// using the init script at its `initScript` path.
+  List<String> toGradleAssembleTestInvocation({
+    required bool isWindows,
+    ({String initScript, String outputDir})? testUtilExport,
+  }) {
+    final selfInstrumenting = testLayout == AndroidTestLayout.selfInstrumenting;
+    final cmd = _toGradleInvocation(
       isWindows: isWindows,
-      task: 'assemble$_effectiveFlavor${_buildMode}AndroidTest',
+      projectPath: selfInstrumenting ? ':patrolTest' : ':app',
+      task: selfInstrumenting
+          ? 'assemble$_effectiveFlavor$_buildMode'
+          : 'assemble$_effectiveFlavor${_buildMode}AndroidTest',
       noUninstallAfterTests: !uninstall,
     );
+    if (testUtilExport != null) {
+      cmd.addAll([
+        ':app:$exportAndroidTestUtilTask',
+        '--init-script',
+        testUtilExport.initScript,
+        '-P$androidTestUtilDirProperty=${testUtilExport.outputDir}',
+      ]);
+    }
+    return cmd;
   }
+
+  /// Gradle task registered by the test-util export init script.
+  static const exportAndroidTestUtilTask = 'patrolExportAndroidTestUtil';
+
+  /// Gradle property holding the directory the test-util APKs are copied to.
+  static const androidTestUtilDirProperty = 'patrol-test-util-dir';
 
   List<String> toGradleConnectedTestInvocation({
     required bool isWindows,
     String? onlyTestClass,
+    String? targetAppId,
+    bool develop = false,
   }) {
-    // for example: connectedDevDebugAndroidTest, connectedReleaseAndroidTest
+    final projectPath = testLayout == AndroidTestLayout.selfInstrumenting
+        ? ':patrolTest'
+        : ':app';
     return _toGradleInvocation(
       isWindows: isWindows,
+      projectPath: projectPath,
       task: 'connected$_effectiveFlavor${_buildMode}AndroidTest',
       noUninstallAfterTests: !uninstall,
       // Restrict the run to the generated static class (the Android analog of
       // iOS `-only-testing`). This also stops the parameterized host class from
       // performing its runtime discovery launch.
       onlyTestClass: onlyTestClass,
+      targetAppId: targetAppId,
+      develop: develop,
     );
   }
 
-  List<String> toGradleAppDependencies({required bool isWindows}) {
+  /// Translates these options into the `flutter assemble` invocation that
+  /// compiles only the Dart kernel, with the same inputs the Flutter Gradle
+  /// plugin passes for this build.
+  List<String> toKernelAssembleInvocation({required String outputDir}) {
+    return [
+      ..._kernelAssembleInvocationStart(flutter, outputDir: outputDir),
+      '-dTargetPlatform=android',
+      '-dTrackWidgetCreation=true',
+      // Gradle passes the variant's flavor name, which is empty without
+      // flavors, and an empty flavor still defines FLUTTER_APP_FLAVOR.
+      '-dFlavor=${flutter.flavor ?? ''}',
+      '--DartDefines=${encodeDartDefines(flutter.dartDefines)}',
+    ];
+  }
+
+  List<String> toGradleTestDependencies({required bool isWindows}) {
     final List<String> cmd;
     if (isWindows) {
       cmd = <String>[r'.\gradlew.bat'];
@@ -167,7 +241,10 @@ class AndroidAppOptions {
     }
 
     // Add Gradle task
-    cmd.add(':app:dependencies');
+    final projectPath = testLayout == AndroidTestLayout.selfInstrumenting
+        ? ':patrolTest'
+        : ':app';
+    cmd.add('$projectPath:dependencies');
 
     return cmd;
   }
@@ -185,9 +262,12 @@ class AndroidAppOptions {
   /// Translates these options into a proper Gradle invocation.
   List<String> _toGradleInvocation({
     required bool isWindows,
+    required String projectPath,
     required String task,
     bool noUninstallAfterTests = false,
     String? onlyTestClass,
+    String? targetAppId,
+    bool develop = false,
   }) {
     final List<String> cmd;
     if (isWindows) {
@@ -197,28 +277,14 @@ class AndroidAppOptions {
     }
 
     // Add Gradle task
-    cmd.add(':app:$task');
+    cmd.add('$projectPath:$task');
 
     // Add Dart test target
     final target = '-Ptarget=${flutter.target}';
     cmd.add(target);
 
-    // Create modifiable Map
-    final effectiveDartDefines = Map<String, String>.of(flutter.dartDefines);
-
-    // Add Dart defines encoded in base64
-    if (effectiveDartDefines.isNotEmpty) {
-      final dartDefinesString = StringBuffer();
-      for (var i = 0; i < effectiveDartDefines.length; i++) {
-        final entry = effectiveDartDefines.entries.elementAt(i);
-        final pair = utf8.encode('${entry.key}=${entry.value}');
-        dartDefinesString.write(base64Encode(pair));
-        if (i != effectiveDartDefines.length - 1) {
-          dartDefinesString.write(',');
-        }
-      }
-
-      cmd.add('-Pdart-defines=$dartDefinesString');
+    if (flutter.dartDefines.isNotEmpty) {
+      cmd.add('-Pdart-defines=${encodeDartDefines(flutter.dartDefines)}');
     }
 
     /// In Android Gradle Plugin 8.1.0 default behaviour has been changed
@@ -251,7 +317,18 @@ class AndroidAppOptions {
         '-Pandroid.testInstrumentationRunnerArguments.class=$onlyTestClass',
       );
     }
-
+    if (targetAppId != null) {
+      cmd.add(
+        '-Pandroid.testInstrumentationRunnerArguments.patrolAppId=$targetAppId',
+      );
+    }
+    // Develop never marks PatrolAppService ready; the runner must not apply the
+    // normal app-ready deadline (see PatrolJUnitRunner.awaitPatrolAppService).
+    if (develop) {
+      cmd.add(
+        '-Pandroid.testInstrumentationRunnerArguments.patrolDevelop=true',
+      );
+    }
     return cmd;
   }
 }
@@ -335,6 +412,32 @@ class IOSAppOptions {
     return cmd;
   }
 
+  /// Translates these options into the `flutter assemble` invocation that
+  /// compiles only the Dart kernel, with the same inputs Xcode passes for this
+  /// build.
+  ///
+  /// [dartDefines] must be the full list that `flutter build ios
+  /// --config-only` writes to `Generated.xcconfig`: the merged
+  /// `--dart-define`s plus Flutter's own `FLUTTER_*` defines. [defaultFlavor]
+  /// is pubspec's `flutter: default-flavor`, which `flutter build ios` takes
+  /// without a flavor.
+  List<String> toKernelAssembleInvocation({
+    required String outputDir,
+    required Map<String, String> dartDefines,
+    required String? defaultFlavor,
+  }) {
+    return [
+      ..._kernelAssembleInvocationStart(flutter, outputDir: outputDir),
+      '-dTargetPlatform=ios',
+      // `flutter build ios` has no --track-widget-creation flag, so it writes
+      // TRACK_WIDGET_CREATION=false for Xcode.
+      '-dTrackWidgetCreation=false',
+      if (flutter.flavor ?? defaultFlavor case final flavor?)
+        '-dFlavor=$flavor',
+      '--DartDefines=${encodeDartDefines(dartDefines)}',
+    ];
+  }
+
   /// Translates these options into a proper `xcodebuild build-for-testing`
   /// invocation.
   List<String> buildForTestingInvocation() {
@@ -350,7 +453,6 @@ class IOSAppOptions {
       ],
       '-quiet',
       ...['-derivedDataPath', '../build/ios_integ'],
-      r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
       r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
       'OTHER_CFLAGS=\$(inherited) -D FULL_ISOLATION=${fullIsolation ? 1 : 0} -D CLEAR_PERMISSIONS=${clearIOSPermissions ? 1 : 0} -D PATROL_SCREENSHOT_ON_FAILURE=${screenshotOnFailure ? 1 : 0}',
     ];
@@ -410,6 +512,7 @@ class MacOSAppOptions {
     required this.configuration,
     required this.appServerPort,
     required this.testServerPort,
+    this.emitTestManifest = false,
   });
 
   final FlutterAppOptions flutter;
@@ -418,6 +521,11 @@ class MacOSAppOptions {
   final String configuration;
   final int appServerPort;
   final int testServerPort;
+
+  /// Whether to discover Dart tests at build time (host `flutter test`) and
+  /// generate static XCTest methods, so each Dart test becomes a real,
+  /// individually-selectable native test.
+  final bool emitTestManifest;
 
   String get description {
     return 'app with entrypoint ${basename(flutter.target)} for macos';
@@ -468,7 +576,6 @@ class MacOSAppOptions {
       ...['-configuration', configuration],
       '-quiet',
       ...['-derivedDataPath', '../build/macos_integ'],
-      r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
       r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
     ];
 
@@ -477,15 +584,28 @@ class MacOSAppOptions {
 
   /// Translates these options into a proper `xcodebuild test-without-building`
   /// invocation.
+  ///
+  /// [onlyTesting] and [staticRunner] restrict the run the same way as in
+  /// [IOSAppOptions.testWithoutBuildingInvocation].
   List<String> testWithoutBuildingInvocation(
     Device device, {
     required String xcTestRunPath,
     required String resultBundlePath,
+    List<String> onlyTesting = const [],
+    bool staticRunner = false,
   }) {
     final cmd = [
       ...['xcodebuild', 'test-without-building'],
       ...['-xctestrun', xcTestRunPath],
-      ...['-only-testing', 'RunnerUITests/RunnerUITests'],
+      if (onlyTesting.isNotEmpty)
+        for (final selector in onlyTesting) ...[
+          '-only-testing',
+          'RunnerUITests/$selector',
+        ]
+      else if (!staticRunner) ...[
+        '-only-testing',
+        'RunnerUITests/RunnerUITests',
+      ],
       ...['-destination', 'platform=macOS'],
       ...['-resultBundlePath', resultBundlePath],
       '-verbose',
@@ -493,6 +613,72 @@ class MacOSAppOptions {
 
     return cmd;
   }
+}
+
+class LinuxAppOptions {
+  const LinuxAppOptions({required this.flutter, required this.appServerPort});
+
+  final FlutterAppOptions flutter;
+  final int appServerPort;
+
+  String get description {
+    return 'app with entrypoint ${basename(flutter.target)} for linux';
+  }
+
+  /// Translates these options into a `flutter build linux` invocation, which
+  /// builds the app bundle that the Linux driver launches once per test.
+  List<String> toFlutterBuildInvocation(BuildMode buildMode) {
+    return [
+      ...[flutter.command.executable, ...flutter.command.arguments],
+      ...['build', 'linux'],
+      '--no-version-check',
+      '--suppress-analytics',
+      '--${buildMode.name}', // for example '--debug',
+      if (flutter.flavor case final flavor?) ...['--flavor', flavor],
+      if (flutter.buildName case final buildName?) ...[
+        '--build-name',
+        buildName,
+      ],
+      if (flutter.buildNumber case final buildNumber?) ...[
+        '--build-number',
+        buildNumber,
+      ],
+      if (flutter.noTreeShakeIcons) '--no-tree-shake-icons',
+      ...['--target', flutter.target],
+      ..._dartDefineArgs,
+    ];
+  }
+
+  /// Translates these options into a `flutter run` invocation for
+  /// `patrol develop`.
+  ///
+  /// `flutter attach` can't find the Dart VM service of a desktop app it
+  /// didn't start, so develop runs the app through `flutter run` and forwards
+  /// the hot restart keys to it.
+  List<String> toFlutterRunInvocation({required String deviceId}) {
+    return [
+      ...[flutter.command.executable, ...flutter.command.arguments],
+      'run',
+      '--no-version-check',
+      '--suppress-analytics',
+      ...['-d', deviceId],
+      '--${flutter.buildMode.name}',
+      if (flutter.flavor case final flavor?) ...['--flavor', flavor],
+      ...['--target', flutter.target],
+      ..._dartDefineArgs,
+    ];
+  }
+
+  List<String> get _dartDefineArgs => [
+    for (final dartDefine in flutter.dartDefines.entries) ...[
+      '--dart-define',
+      '${dartDefine.key}=${dartDefine.value}',
+    ],
+    for (final dartDefineFromFilePath in flutter.dartDefineFromFilePaths) ...[
+      '--dart-define-from-file',
+      dartDefineFromFilePath,
+    ],
+  ];
 }
 
 class WebAppOptions {

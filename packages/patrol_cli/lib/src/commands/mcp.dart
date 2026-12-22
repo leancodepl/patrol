@@ -1,102 +1,56 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:mcp_dart/mcp_dart.dart' hide Logger;
 import 'package:meta/meta.dart';
+import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/base/command_line.dart';
 import 'package:patrol_cli/src/base/constants.dart' as constants;
-import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/devices.dart';
-import 'package:patrol_cli/src/mcp/device_selection.dart';
-import 'package:patrol_cli/src/mcp/flutter_command_resolver.dart';
-import 'package:patrol_cli/src/mcp/native_tree_service.dart';
+import 'package:patrol_cli/src/mcp/mcp_analytics.dart';
+import 'package:patrol_cli/src/mcp/mcp_tools.dart';
 import 'package:patrol_cli/src/mcp/patrol_session.dart';
 import 'package:patrol_cli/src/mcp/project_resolver.dart';
-import 'package:patrol_cli/src/mcp/screenshot_service.dart';
-import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:process/process.dart';
-
-const _defaultTimeoutMinutes = 5.0;
 
 /// How long the client has to answer `roots/list`.
 const _rootsTimeout = Duration(seconds: 5);
 
-/// Output schema for `run` and `status` -- a serialized [PatrolStatus].
-/// Keys mirror `PatrolStatus.toMap`.
-@visibleForTesting
-const sessionStatusSchema = JsonObject(
-  properties: {
-    'isDevelopRunning': JsonBoolean(),
-    'projectRoot': JsonString(
-      description:
-          'Absolute path of the project this result came from. Check it before '
-          'trusting a result if you work across checkouts.',
-    ),
-    'versionWarning': JsonString(
-      description:
-          "Present when the project's `patrol` version is not one this CLI can "
-          'drive. Runs may fail for that reason alone; report it rather than '
-          'debugging the test.',
-    ),
-    'testState': JsonString(
-      enumValues: ['idle', 'running', 'finishedPassed', 'finishedFailed'],
-    ),
-    'currentTestFile': JsonString(),
-    'warning': JsonString(),
-    'deviceSelectionNote': JsonString(),
-    'error': JsonString(
-      description: 'The failure details the test reported, when it failed.',
-    ),
-    'deviceName': JsonString(),
-    'deviceId': JsonString(),
-    'devicePlatform': JsonString(),
-    'output': JsonString(),
-    'summary': JsonString(),
-  },
-  required: ['isDevelopRunning', 'testState', 'output', 'summary'],
-);
-
 const _instructions =
     'Patrol MCP lets AI agents run and control Patrol develop sessions.\n\n'
     'Usage workflow:\n'
-    '1. Use run with testFile (for example: {"testFile":"patrol_test/your_test.dart"}) '
+    '1. Use run with testFile (for example: {"testFile":"patrol_test/login_test.dart"}) '
     'to start a test run.\n'
     '2. Use screenshot to capture the current app screen.\n'
     '3. Use native-tree to fetch the current native UI tree '
     '(requires an active session/device).\n'
-    '4. Use quit to gracefully stop the active session when done.\n\n'
+    '4. Use quit to gracefully stop the active session when done.\n'
+    '5. Use test to run the whole suite, or a chosen set of test files, with '
+    '`patrol test` once a change is done.\n\n'
     'Behavior notes:\n'
     '- run waits for test completion.\n'
     '- If no session is running, run starts a new session.\n'
-    '- If a session is already running, run triggers a restart for the requested test.\n'
+    '- If a session is already running, run hot-restarts it into the requested '
+    'test, another test file of the same project included, without a rebuild. '
+    'The app keeps the state the previous test left; pass reset: true for a '
+    'fresh install with clean app data.\n'
+    '- A test file that does not compile leaves the session running the '
+    'previous test, and run returns the compiler output.\n'
     '- run auto-selects a device; to target a specific one, call devices and pass its id as run\'s "device".\n'
     '- status is optional and mainly useful for debugging session state and recent output.\n'
     '- native-tree is intended for native interactions and cross-app/native context inspection.\n'
+    '- test refuses while a develop session runs, and run refuses while a '
+    'suite runs: both hold the device. quit stops either.\n'
+    '- test waits up to waitMinutes, then returns the progress so far; call '
+    'status with waitMinutes to keep waiting.\n'
+    '- run and status carry logFile, the whole log of the session; follow it '
+    'with tail -F in a terminal the user can see to show a run live.\n'
     '- every result carries projectRoot, the project the run happened in. testFile is '
     'relative to it or to the workspace the client opened. To work in another checkout, '
     'quit the session and pass projectRoot to run.';
-
-class _RunArgs {
-  _RunArgs.fromJson(Map<String, dynamic> json)
-    : testFile = json['testFile'] as String,
-      timeout = _parseTimeout(json['timeoutMinutes'] as num?),
-      device = (json['device'] as String?)?.trim().nullIfEmpty,
-      projectRoot = (json['projectRoot'] as String?)?.trim().nullIfEmpty;
-
-  final String testFile;
-  final Duration timeout;
-  final String? device;
-  final String? projectRoot;
-
-  static Duration _parseTimeout(num? timeoutMinutes) {
-    final minutes = timeoutMinutes?.toDouble() ?? _defaultTimeoutMinutes;
-    return Duration(milliseconds: (minutes * 60 * 1000).round());
-  }
-}
 
 /// Runs the MCP server that lets AI agents drive `patrol develop` sessions.
 ///
@@ -107,6 +61,7 @@ class McpCommand extends PatrolCommand {
   McpCommand({
     required this._deviceFinder,
     required this._processManager,
+    required this._analytics,
     required this._logger,
   }) : _protocolStdout = io.stdout {
     argParser
@@ -140,6 +95,7 @@ class McpCommand extends PatrolCommand {
 
   final DeviceFinder _deviceFinder;
   final ProcessManager _processManager;
+  final Analytics _analytics;
   final Logger _logger;
 
   /// The real stdout, captured at construction — that is, before [run] installs
@@ -149,6 +105,9 @@ class McpCommand extends PatrolCommand {
 
   @override
   String get name => commandName;
+
+  @override
+  bool get takesArguments => true;
 
   @override
   String get description =>
@@ -188,8 +147,9 @@ class McpCommand extends PatrolCommand {
     final server = _server = _buildServer(session);
     final transport = StdioServerTransport(stdout: _protocolStdout);
 
-    return io.IOOverrides.runZoned(
+    return await io.IOOverrides.runZoned(
       stdout: () => session.capturingStdout,
+      stderr: () => session.capturingStderr,
       () => _serve(server, session, transport),
     );
   }
@@ -241,6 +201,26 @@ class McpCommand extends PatrolCommand {
   }
 
   McpServer _buildServer(PatrolSession session) {
+    final tools = McpTools(
+      session: session,
+      deviceFinder: _deviceFinder,
+      processManager: _processManager,
+      analytics: McpAnalytics(
+        // A failed send logs nothing: the session's output would take the
+        // line as word from the run and reset its quiet clock.
+        send: (version, name, {eventData = const {}}) => _analytics.sendCommand(
+          version,
+          name,
+          eventData: eventData,
+          logger: Logger(level: Level.quiet),
+        ),
+        consented: () => _analytics.willSend,
+        cliSource: session.cliOrigin.source,
+        // The runner's process manager logs each command in verbose mode, and
+        // the session's output would take that line as word from the run.
+        processManager: const LocalProcessManager(),
+      ),
+    );
     return McpServer(
         const Implementation(name: 'patrol_mcp', version: constants.version),
         options: const McpServerOptions(
@@ -251,8 +231,9 @@ class McpCommand extends PatrolCommand {
       ..registerTool(
         'run',
         description:
-            'Run patrol tests (starts new session or restarts if already '
-            'running) and wait for completion',
+            'Run a patrol test file and wait for completion. Starts a new '
+            'session, or hot-restarts a running one into the file without a '
+            'rebuild.',
         inputSchema: const ToolInputSchema(
           properties: {
             'testFile': JsonString(
@@ -266,6 +247,25 @@ class McpCommand extends PatrolCommand {
             'timeoutMinutes': JsonNumber(
               description: 'Optional timeout in minutes (default: 5)',
             ),
+            'reset': JsonBoolean(
+              description:
+                  'Optional. When true, quits a running session and starts a '
+                  'new one, which reinstalls the app with clean data unless '
+                  'the server runs with --no-uninstall. Without it, a running '
+                  'session hot-restarts into testFile and the app keeps its '
+                  'state.',
+            ),
+            'dartDefines': JsonObject(
+              additionalProperties: JsonString(),
+              description:
+                  'Optional --dart-define values for this run, e.g. '
+                  '{"API_URL":"https://staging.example.com"}, on top of the '
+                  "session's own. On a running session other than web, a "
+                  'changed value reattaches to the app in seconds, without a '
+                  'rebuild, and stays for later runs. On web a changed value '
+                  'takes reset, and so do removing one and defines read by '
+                  'native code.',
+            ),
             'projectRoot': JsonString(
               description:
                   'Optional project to run in, for work spanning more than one '
@@ -277,71 +277,100 @@ class McpCommand extends PatrolCommand {
               description:
                   'Optional device id or name to run on (from the '
                   '`devices` tool). Omit to auto-select (Android device '
-                  '> Android emulator > iOS device > iOS simulator). A '
-                  '`--device` in PATROL_FLAGS takes precedence.',
+                  '> Android emulator > iOS device > iOS simulator); web is '
+                  'never auto-selected, pass e.g. `chrome` to run in a '
+                  'browser. A `--device` in PATROL_FLAGS takes precedence.',
             ),
           },
           required: ['testFile'],
         ),
         outputSchema: sessionStatusSchema,
         annotations: const ToolAnnotations(title: 'Run Patrol Tests'),
-        callback: (args, extra) => withProject(
-          session,
-          () => _run(session, args, extra),
-          testFile: (args['testFile'] as String?)?.trim().nullIfEmpty,
-          requestedRoot: (args['projectRoot'] as String?)?.trim().nullIfEmpty,
+        callback: tools.run,
+      )
+      ..registerTool(
+        'test',
+        description:
+            'Run the whole suite, or the given test files, with `patrol test` '
+            '(no hot restart: every file is built into one app and run in '
+            'order, and the app is uninstalled at the end). Waits up to '
+            'waitMinutes and returns the counts and every failure with its '
+            'error; a suite still running then is reported as running.',
+        inputSchema: const ToolInputSchema(
+          properties: {
+            'targets': JsonArray(
+              items: JsonString(),
+              description:
+                  'Test files or directories relative to the project root, '
+                  "e.g. ['patrol_test/login_test.dart']. Omit to run every "
+                  'test.',
+            ),
+            'tags': JsonString(
+              description: "Run only tests with these tags, e.g. 'smoke'.",
+            ),
+            'excludeTags': JsonString(
+              description: "Skip tests with these tags, e.g. 'slow'.",
+            ),
+            waitMinutesArg: JsonNumber(
+              description:
+                  'How long to wait for the suite before returning its '
+                  'progress (default: 5). The suite keeps running.',
+            ),
+            'projectRoot': JsonString(
+              description:
+                  'Optional project to run in, as for run. Omit to use the '
+                  'project the server resolved.',
+            ),
+            'device': JsonString(
+              description:
+                  'Optional device id or name, as for run. Omit to '
+                  'auto-select.',
+            ),
+          },
         ),
+        outputSchema: suiteStatusSchema,
+        annotations: const ToolAnnotations(title: 'Run Patrol Suite'),
+        callback: tools.test,
       )
       ..registerTool(
         'devices',
         description:
-            'List attached devices patrol can run on (Android, iOS). Use '
-            'to resolve a device name/id to pass as `device` to run.',
+            'List attached devices patrol can run on (Android, iOS, web). '
+            'Use to resolve a device name/id to pass as `device` to run. '
+            'Web (e.g. `chrome`) is listed but never auto-selected: pass it '
+            'as `device` to run tests in a browser.',
         annotations: const ToolAnnotations(title: 'List Devices'),
-        callback: (args, extra) => withProject(
-          session,
-          () => _devices(session),
-          projectRequired: false,
-        ),
+        callback: (args, extra) => tools.devices(),
       )
       ..registerTool(
         'quit',
-        description: 'Quit the active patrol session gracefully',
+        description:
+            'Quit the active patrol session gracefully, or stop a running '
+            'suite',
         annotations: const ToolAnnotations(title: 'Quit Patrol'),
-        callback: (args, extra) =>
-            withProject(session, projectRequired: false, () async {
-              if (!session.isRunning) {
-                return const CallToolResult(
-                  content: [
-                    TextContent(
-                      text:
-                          'No active patrol session to quit. '
-                          'Start one with the run tool first.',
-                    ),
-                  ],
-                  isError: true,
-                );
-              }
-              return CallToolResult(
-                content: [TextContent(text: await session.quit())],
-              );
-            }),
+        callback: (args, extra) => tools.quit(),
       )
       ..registerTool(
         'status',
         description:
-            'Get the current status of the patrol session and recent output',
+            'Get the current status of the patrol session and recent output, '
+            'and of the last suite run',
+        inputSchema: const ToolInputSchema(
+          properties: {
+            waitMinutesArg: JsonNumber(
+              description:
+                  'Wait up to this long for a running suite to finish before '
+                  'answering. Omit to answer at once.',
+            ),
+          },
+        ),
         outputSchema: sessionStatusSchema,
         annotations: const ToolAnnotations(
           title: 'Get Status',
           readOnlyHint: true,
           idempotentHint: true,
         ),
-        callback: (args, extra) => withProject(
-          session,
-          () async => _statusResult(session.getStatus()),
-          projectRequired: false,
-        ),
+        callback: (args, extra) => tools.status(args),
       )
       ..registerTool(
         'screenshot',
@@ -352,14 +381,7 @@ class McpCommand extends PatrolCommand {
           title: 'Capture Screenshot',
           readOnlyHint: true,
         ),
-        callback: (args, extra) => withProject(
-          session,
-          () => ScreenshotService.handleScreenshotRequest(
-            session.device,
-            processManager: _processManager,
-          ),
-          projectRequired: false,
-        ),
+        callback: (args, extra) => tools.screenshot(),
       )
       ..registerTool(
         'native-tree',
@@ -370,109 +392,8 @@ class McpCommand extends PatrolCommand {
           title: 'Get Native UI Tree',
           readOnlyHint: true,
         ),
-        callback: (args, extra) =>
-            withProject(session, projectRequired: false, () async {
-              try {
-                await session.ensureNativeAutomatorReachable();
-              } catch (err) {
-                return CallToolResult(
-                  content: [
-                    TextContent(text: 'Failed to fetch native tree: $err'),
-                  ],
-                  isError: true,
-                );
-              }
-              return NativeTreeService.handleGetNativeTreeRequest(
-                session.device,
-                session.testServerPort,
-                processManager: _processManager,
-              );
-            }),
+        callback: (args, extra) => tools.nativeTree(),
       );
-  }
-
-  Future<CallToolResult> _run(
-    PatrolSession session,
-    Map<String, dynamic> args,
-    RequestHandlerExtra extra,
-  ) async {
-    final testFile = args['testFile'];
-    if (testFile is! String || testFile.trim().isEmpty) {
-      return const CallToolResult(
-        content: [
-          TextContent(
-            text:
-                'The "testFile" argument is required, e.g. '
-                '{"testFile":"integration_test/app_test.dart"}.',
-          ),
-        ],
-        isError: true,
-      );
-    }
-
-    final runArgs = _RunArgs.fromJson(args);
-
-    // If the client cancels the run (MCP notifications/cancelled), tear the
-    // develop session down so it isn't left orphaned.
-    final abortSub = extra.signal.onAbort.listen((_) {
-      unawaited(session.dispose());
-    });
-    try {
-      final result = await session.startAndWait(
-        runArgs.testFile,
-        timeout: runArgs.timeout,
-        device: runArgs.device,
-        projectRoot: runArgs.projectRoot,
-      );
-      return _statusResult(result.status, isError: !result.started);
-    } finally {
-      await abortSub.cancel();
-    }
-  }
-
-  Future<CallToolResult> _devices(PatrolSession session) async {
-    // Resolve Flutter the same way `run` does (FVM autodetect,
-    // `PATROL_FLUTTER_COMMAND` escape hatch) so device enumeration works in FVM
-    // projects without a global `flutter` on PATH. A server that has no project
-    // yet lists devices with the default `flutter`.
-    final projectRoot = session.projectRoot;
-    final flutterCommand = projectRoot == null
-        ? null
-        : FlutterCommandResolver().resolve(projectRoot: projectRoot).command;
-    try {
-      final attached = await _deviceFinder.getAttachedDevices(
-        flutterCommand: flutterCommand ?? const FlutterCommand('flutter'),
-      );
-      final payload = {
-        'devices': [
-          for (final d in supportedDevices(attached))
-            {
-              'id': d.id,
-              'name': d.name,
-              'platform': d.targetPlatform.name,
-              'isEmulator': !d.real,
-            },
-        ],
-      };
-      return CallToolResult(
-        content: [TextContent(text: jsonEncode(payload))],
-        structuredContent: payload,
-      );
-    } catch (err) {
-      return CallToolResult(
-        content: [TextContent(text: 'Failed to list attached devices: $err')],
-        isError: true,
-      );
-    }
-  }
-
-  CallToolResult _statusResult(PatrolStatus status, {bool isError = false}) {
-    final map = status.toMap();
-    return CallToolResult(
-      content: [TextContent(text: jsonEncode(map))],
-      structuredContent: map,
-      isError: isError,
-    );
   }
 
   Future<int> _serve(
@@ -548,37 +469,4 @@ class _ExitSignal {
       subscription.cancel();
     }
   }
-}
-
-/// Resolves the project before a tool touches the session, and reports a
-/// resolution failure as the tool's error with the signals that were tried.
-///
-/// [testFile] and [requestedRoot] are what the call itself said about the
-/// project; for a server started outside any Dart package they are the only
-/// signals.
-@visibleForTesting
-Future<CallToolResult> withProject(
-  PatrolSession session,
-  Future<CallToolResult> Function() body, {
-  String? testFile,
-  String? requestedRoot,
-  bool projectRequired = true,
-}) async {
-  try {
-    await session.ensureProjectResolved(
-      testFile: testFile,
-      requestedRoot: requestedRoot,
-    );
-  } on ProjectResolutionException catch (err) {
-    if (projectRequired) {
-      return CallToolResult(
-        content: [TextContent(text: '$err')],
-        isError: true,
-      );
-    }
-    // Only a run needs a project. A tool that reports on the session, or lists
-    // what is attached, answers without one.
-    session.noteProjectUnresolved('$err');
-  }
-  return body();
 }

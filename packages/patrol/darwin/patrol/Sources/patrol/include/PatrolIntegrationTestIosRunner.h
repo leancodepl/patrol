@@ -1,16 +1,267 @@
-// This file is a one giant macro to make the setup as easy as possible for the developer.
-// To edit it:
-//  1. Remove the trailing backslashes: $ sed 's/\\$//' PatrolIntegrationTestIosRunner.h
-//  2. Paste its contents into the RunnerUITests.m in the RunnerUITests target
+// This file defines the iOS runners as macros to make the setup as easy as possible for the developer.
+// A macro starts at its #define and ends at the first line without a trailing backslash. To edit one:
+//  1. Copy the macro's lines and remove their trailing backslashes: $ sed 's/ *\\$//'
+//  2. Paste them into the RunnerUITests.m in the RunnerUITests target
 //  3. Make the changes, make sure it works
-//  4. Re-add trailing backslashes: $ sed 's/$/\\/' PatrolIntegrationTestIosRunner.h
-//  5. Copy the contents from RunnerUITests.m back here
+//  4. Re-add the trailing backslashes to the macro's lines only, aligned like the rest of the macro
+//  5. Copy the macro back here
 //  6. Go back to using a macro in RunnerUITests.m
 
 // Set by patrol_cli from `screenshot_on_failure`; off when built without it.
 #ifndef PATROL_SCREENSHOT_ON_FAILURE
 #define PATROL_SCREENSHOT_ON_FAILURE 0
 #endif
+
+#import <objc/runtime.h>
+
+// XCTest waits until an app is idle before it reads or acts on its elements.
+// While Springboard deletes an app, its icons animate and Springboard never
+// becomes idle, so every query waits for XCTest's app state timeout (a minute
+// or more). Appium's WebDriverAgent and Maestro turn this wait off by replacing
+// the private -[XCUIApplicationProcess waitForQuiescenceIncludingAnimationsIdle:]
+// (and its newer variant with isPreEvent:). Patrol does the same, but only while
+// it deletes the app.
+
+static inline BOOL *PatrolSkipsQuiescenceWait(void) {
+  static BOOL skips = NO;
+  return &skips;
+}
+
+// Returns whether XCTest has a quiescence wait that Patrol could replace.
+static inline BOOL PatrolReplaceQuiescenceWait(void) {
+  static BOOL replaced = NO;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    Class processClass = NSClassFromString(@"XCUIApplicationProcess");
+    if (processClass == nil) {
+      NSLog(@"Patrol: XCUIApplicationProcess not found, cannot skip waiting for idle apps");
+      return;
+    }
+
+    SEL legacy = NSSelectorFromString(@"waitForQuiescenceIncludingAnimationsIdle:");
+    Method legacyMethod = class_getInstanceMethod(processClass, legacy);
+    if (legacyMethod != NULL) {
+      void (*original)(id, SEL, BOOL) = (void (*)(id, SEL, BOOL))method_getImplementation(legacyMethod);
+      method_setImplementation(legacyMethod, imp_implementationWithBlock(^(id process, BOOL animationsIdle) {
+                                 if (*PatrolSkipsQuiescenceWait()) {
+                                   return;
+                                 }
+                                 original(process, legacy, animationsIdle);
+                               }));
+    }
+
+    SEL preEvent = NSSelectorFromString(@"waitForQuiescenceIncludingAnimationsIdle:isPreEvent:");
+    Method preEventMethod = class_getInstanceMethod(processClass, preEvent);
+    if (preEventMethod != NULL) {
+      void (*original)(id, SEL, BOOL, BOOL) = (void (*)(id, SEL, BOOL, BOOL))method_getImplementation(preEventMethod);
+      method_setImplementation(preEventMethod,
+                               imp_implementationWithBlock(^(id process, BOOL animationsIdle, BOOL isPreEvent) {
+                                 if (*PatrolSkipsQuiescenceWait()) {
+                                   return;
+                                 }
+                                 original(process, preEvent, animationsIdle, isPreEvent);
+                               }));
+    }
+
+    replaced = legacyMethod != NULL || preEventMethod != NULL;
+    if (!replaced) {
+      NSLog(@"Patrol: this XCTest has no quiescence wait to skip");
+    }
+  });
+  return replaced;
+}
+
+// Runs [block] without waiting for apps to become idle.
+static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
+  PatrolReplaceQuiescenceWait();
+  BOOL previous = *PatrolSkipsQuiescenceWait();
+  *PatrolSkipsQuiescenceWait() = YES;
+  @try {
+    block();
+  } @finally {
+    *PatrolSkipsQuiescenceWait() = previous;
+  }
+}
+
+// Class methods shared by the iOS runners. They delete the app under test through Springboard.
+// On the iOS Simulator, the next launch of the app installs it again.
+#define PATROL_SPRINGBOARD_UNINSTALL_METHODS                                                                         \
+  /* Attaches a screenshot of the current screen to [testCase] when Patrol takes screenshots on failure. */          \
+  +(void)attachFailureScreenshotTo : (XCTestCase *)testCase {                                                        \
+    if (PATROL_SCREENSHOT_ON_FAILURE) {                                                                              \
+      [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:testCase];                               \
+    }                                                                                                                \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* When the deletion fails, attaches a screenshot to [testCase] that shows what blocked it. */                     \
+  +(BOOL)uninstallAppReportingFailureTo : (XCTestCase *)testCase {                                                   \
+    /* XCTest reads the label from the running app. A skipped test or a failed deletion leaves the app               \
+       closed, so remember the label, and launch the app to read it if it is not known yet. Remember                 \
+       only a real name, so that a bad read is retried by the next test. */                                          \
+    static NSString *appName = nil;                                                                                  \
+    XCUIApplication *app = [[XCUIApplication alloc] init];                                                           \
+    if (appName.length == 0) {                                                                                       \
+      if (app.state == XCUIApplicationStateNotRunning || app.state == XCUIApplicationStateUnknown) {                 \
+        [app launch];                                                                                                \
+      }                                                                                                              \
+      NSString *label = app.label;                                                                                   \
+      if (label.length == 0) {                                                                                       \
+        NSLog(@"Could not read the app's name, so its icon cannot be found");                                        \
+        [self attachFailureScreenshotTo:testCase];                                                                   \
+        return NO;                                                                                                   \
+      }                                                                                                              \
+      appName = label;                                                                                               \
+    }                                                                                                                \
+    NSLog(@"Uninstalling app: %@", appName);                                                                         \
+                                                                                                                     \
+    [app terminate];                                                                                                 \
+                                                                                                                     \
+    XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];      \
+                                                                                                                     \
+    /* Go to home screen (springboard) by pressing home button */                                                    \
+    [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                    \
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                               \
+                                                                                                                     \
+    /* Search for app icon on current screen and subsequent screens */                                               \
+    int maxScreens = 10; /* Maximum number of screens to check */                                                    \
+    for (int currentScreen = 0; currentScreen < maxScreens; currentScreen++) {                                       \
+      NSLog(@"Checking screen %d for app: %@", currentScreen + 1, appName);                                          \
+                                                                                                                     \
+      XCUIElement *icon = springboard.icons[appName];                                                                \
+      if (icon.exists && icon.isHittable) {                                                                          \
+        NSLog(@"App icon found on screen %d: %@", currentScreen + 1, appName);                                       \
+                                                                                                                     \
+        /* From the long press on, Springboard animates and does not become idle, so XCTest would wait               \
+           a minute for it after every step. Wait for each element instead. If this XCTest has no wait to            \
+           replace, every step still takes that minute, so the timeouts below get longer. */                         \
+        NSTimeInterval patience = PatrolReplaceQuiescenceWait() ? 1.0 : 40.0;                                        \
+        __block BOOL deleted = NO;                                                                                   \
+        PatrolWithoutQuiescenceWait(^{                                                                               \
+          [icon pressForDuration:1.3];                                                                               \
+          deleted = [self deleteAppIcon:icon named:appName inSpringboard:springboard patience:patience];             \
+          if (!deleted) {                                                                                            \
+            /* Take the screenshot while the menu or alert that blocked the deletion is still open. */               \
+            [self attachFailureScreenshotTo:testCase];                                                               \
+            /* Close the context menu or alert that is left open, so the next launch is not covered. */              \
+            [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                            \
+          }                                                                                                          \
+        });                                                                                                          \
+        return deleted;                                                                                              \
+      }                                                                                                              \
+                                                                                                                     \
+      /* If app not found on current screen, swipe right to next screen */                                           \
+      if (currentScreen + 1 < maxScreens) {                                                                          \
+        NSLog(@"App not found on screen %d, swiping right to next screen", currentScreen + 1);                       \
+        XCUICoordinate *startCoordinate = [springboard coordinateWithNormalizedOffset:CGVectorMake(0.8, 0.5)];       \
+        XCUICoordinate *endCoordinate = [springboard coordinateWithNormalizedOffset:CGVectorMake(0.2, 0.5)];         \
+        [startCoordinate pressForDuration:0.0                                                                        \
+                     thenDragToCoordinate:endCoordinate                                                              \
+                             withVelocity:XCUIGestureVelocityFast                                                    \
+                      thenHoldForDuration:0.0];                                                                      \
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                           \
+      }                                                                                                              \
+    }                                                                                                                \
+                                                                                                                     \
+    NSLog(@"App icon not found on any home screen: %@", appName);                                                    \
+    XCUIElement *alert = springboard.alerts.firstMatch;                                                              \
+    if (alert.exists) {                                                                                              \
+      NSLog(@"An alert hides the home screen: %@, buttons: %@", alert.label,                                         \
+            [alert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                           \
+    }                                                                                                                \
+    [self attachFailureScreenshotTo:testCase];                                                                       \
+    return NO;                                                                                                       \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* Confirms the deletion from the icon's context menu and waits until the icon is gone. [patience]                 \
+     multiplies the timeouts. */                                                                                     \
+  +(BOOL)deleteAppIcon : (XCUIElement *)icon named : (NSString *)appName inSpringboard                               \
+      : (XCUIApplication *)springboard patience : (NSTimeInterval)patience {                                         \
+    NSString *removeAppText = [ObjCLocalization getLocalizedStringWithKey:@"remove_app"];                            \
+    XCUIElement *removeAppButton = springboard.buttons[removeAppText];                                               \
+    if (![removeAppButton waitForExistenceWithTimeout:5.0 * patience]) {                                             \
+      NSLog(@"'%@' button not found", removeAppText);                                                                \
+      return NO;                                                                                                     \
+    }                                                                                                                \
+    [self tapWhenSettled:removeAppButton];                                                                           \
+    NSDate *removeAppTappedAt = [NSDate date];                                                                       \
+                                                                                                                     \
+    /* Depending on the iOS version, one or two alerts ask to confirm. Tap whichever shows up until the              \
+       icon is gone. */                                                                                              \
+    NSString *deleteText = [ObjCLocalization getLocalizedStringWithKey:@"delete"];                                   \
+    NSArray<NSString *> *confirmTexts = @[ [ObjCLocalization getLocalizedStringWithKey:@"delete_app"], deleteText ]; \
+    NSPredicate *isConfirmButton = [NSPredicate predicateWithFormat:@"label IN %@", confirmTexts];                   \
+    XCUIElement *confirmButton = [springboard.alerts.buttons matchingPredicate:isConfirmButton].firstMatch;          \
+    /* An alert or the context menu hides the icons below it from XCTest, and between two alerts neither             \
+       may be visible. So the app counts as deleted once neither the icon, the menu nor any alert has                \
+       shown up for a while: 1 s after the final "Delete", 3 s otherwise, in case another alert comes. */            \
+    XCUIElement *anyAlert = springboard.alerts.firstMatch;                                                           \
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:15.0 * patience];                                        \
+    NSDate *goneSince = nil;                                                                                         \
+    BOOL confirmedDelete = NO;                                                                                       \
+    while (goneSince == nil || -goneSince.timeIntervalSinceNow < (confirmedDelete ? 1.0 : 3.0)) {                    \
+      if (deadline.timeIntervalSinceNow <= 0) {                                                                      \
+        if (anyAlert.exists && !confirmButton.exists) {                                                              \
+          NSLog(@"An alert Patrol does not recognize is open: %@, buttons: %@", anyAlert.label,                      \
+                [anyAlert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                    \
+        }                                                                                                            \
+        NSLog(@"Could not confirm deleting the app: %@", appName);                                                   \
+        return NO;                                                                                                   \
+      }                                                                                                              \
+      if (confirmButton.exists) {                                                                                    \
+        NSString *text = confirmButton.label;                                                                        \
+        goneSince = nil;                                                                                             \
+        if (![self tapWhenSettled:confirmButton]) {                                                                  \
+          continue;                                                                                                  \
+        }                                                                                                            \
+        if (![self waitUntilGone:springboard.alerts.buttons[text] timeout:3.0 * patience]) {                         \
+          NSLog(@"'%@' alert did not close, trying again", text);                                                    \
+          continue;                                                                                                  \
+        }                                                                                                            \
+        confirmedDelete = [text isEqualToString:deleteText];                                                         \
+        continue;                                                                                                    \
+      }                                                                                                              \
+      if (removeAppButton.exists && -removeAppTappedAt.timeIntervalSinceNow > 2.0 * patience) {                      \
+        removeAppTappedAt = [NSDate date];                                                                           \
+        goneSince = nil;                                                                                             \
+        if ([self tapWhenSettled:removeAppButton]) {                                                                 \
+          NSLog(@"'%@' menu was still open, tapped it again", removeAppText);                                        \
+        }                                                                                                            \
+        continue;                                                                                                    \
+      }                                                                                                              \
+      if (icon.exists || removeAppButton.exists || anyAlert.exists) {                                                \
+        goneSince = nil;                                                                                             \
+      } else if (goneSince == nil) {                                                                                 \
+        goneSince = [NSDate date];                                                                                   \
+      }                                                                                                              \
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];                             \
+    }                                                                                                                \
+                                                                                                                     \
+    NSLog(@"App uninstallation completed");                                                                          \
+    return YES;                                                                                                      \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* XCTest does not wait for Springboard here, so give a menu or alert a moment to finish appearing.                \
+     Returns NO, without tapping, when the element went away meanwhile: tapping a missing element fails              \
+     the test. */                                                                                                    \
+  +(BOOL)tapWhenSettled : (XCUIElement *)element {                                                                   \
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];                               \
+    if (!element.exists) {                                                                                           \
+      return NO;                                                                                                     \
+    }                                                                                                                \
+    [element tap];                                                                                                   \
+    return YES;                                                                                                      \
+  }                                                                                                                  \
+                                                                                                                     \
+  +(BOOL)waitUntilGone : (XCUIElement *)element timeout : (NSTimeInterval)timeout {                                  \
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];                                                \
+    while (element.exists) {                                                                                         \
+      if (deadline.timeIntervalSinceNow <= 0) {                                                                      \
+        return NO;                                                                                                   \
+      }                                                                                                              \
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];                             \
+    }                                                                                                                \
+    return YES;                                                                                                      \
+  }
 
 // One runner for both test discovery modes. With build-time discovery, the
 // generated PatrolGeneratedTests.inc (#included right after this macro) declares
@@ -98,6 +349,10 @@
   }                                                                                                                 \
                                                                                                                     \
   +(void)launchPatrolAppWithServer : (PatrolServer *)server {                                                       \
+    [self launchPatrolAppWithServer:server url:nil];                                                                \
+  }                                                                                                                 \
+  /* Opens the app through url when it's set. Callers check it with patrolCanOpenDeepLinks first. */                \
+  +(void)launchPatrolAppWithServer : (PatrolServer *)server url : (NSURL *)url {                                    \
     server.appReady = NO;                                                                                           \
     XCUIApplication *app = [[XCUIApplication alloc] init];                                                          \
     NSMutableDictionary<NSString *, NSString *> *environment =                                                      \
@@ -106,7 +361,20 @@
     environment[@"PATROL_APP_SERVER_PORT"] = [NSString stringWithFormat:@"%ld", (long)server.boundAppPort];         \
     environment[@"PATROL_HOST_SERVER_PORT"] = NSProcessInfo.processInfo.environment[@"PATROL_HOST_PORT"];           \
     app.launchEnvironment = environment;                                                                            \
-    [app launch];                                                                                                   \
+    if (url == nil) {                                                                                               \
+      [app launch];                                                                                                 \
+    } else if (@available(iOS 16.4, *)) {                                                                           \
+      [app openURL:url];                                                                                            \
+    }                                                                                                               \
+  }                                                                                                                 \
+  /* XCUIApplication can open a URL in the app from iOS 16.4. On older iOS the system-wide                          \
+     XCUISystem openURL: fails with "Device does not have the capability to open the default                        \
+     app from a url". */                                                                                            \
+  +(BOOL)patrolCanOpenDeepLinks {                                                                                   \
+    if (@available(iOS 16.4, *)) {                                                                                  \
+      return YES;                                                                                                   \
+    }                                                                                                               \
+    return NO;                                                                                                      \
   }                                                                                                                 \
   +(BOOL)waitForPatrolAppReadyWithServer : (PatrolServer *)server timeout : (NSTimeInterval)timeout {               \
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];                                               \
@@ -114,6 +382,77 @@
       [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                            \
     }                                                                                                               \
     return server.appReady;                                                                                         \
+  }                                                                                                                 \
+                                                                                                                    \
+  /* Returns a failed result with the given details, reported like a Dart test failure. */                          \
+  +(ObjCRunDartTestResponse *)patrolFailureResponse : (NSString *)details {                                         \
+    return [[ObjCRunDartTestResponse alloc] initWithResult:@"failure"                                               \
+                                                   details:details                                                  \
+                                            nextPhaseIndex:nil                                                      \
+                                        nextPhaseLaunchUrl:nil];                                                    \
+  }                                                                                                                 \
+                                                                                                                    \
+  /* Runs a Dart test and, for a phased test, kills and relaunches the app for each next phase.                     \
+     Returns nil only when a request fails, for example because the app crashed. */                                 \
+  +(ObjCRunDartTestResponse *)patrolRunDartTest : (NSString *)dartTestName testCase : (XCTestCase *)testCase {      \
+    __block ObjCRunDartTestResponse *response = NULL;                                                               \
+    __block NSError *error = nil;                                                                                   \
+    /* Asking for phase 0 tells the app that this runner can relaunch it for the next phases. */                    \
+    NSNumber *phaseIndex = @0;                                                                                      \
+    while (true) {                                                                                                  \
+      response = NULL;                                                                                              \
+      error = nil;                                                                                                  \
+      [_patrolAppServiceClient                                                                                      \
+          runDartTestWithName:dartTestName                                                                          \
+                   phaseIndex:phaseIndex                                                                            \
+                   completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable err) {                     \
+                     if (err != NULL) {                                                                             \
+                       error = err;                                                                                 \
+                     } else {                                                                                       \
+                       response = r;                                                                                \
+                     }                                                                                              \
+                     NSString *status = err != NULL ? @"CRASHED" : response.result.uppercaseString;                 \
+                     NSLog(@"runDartTest(\"%@\"): call finished, test result: %@", dartTestName, status);           \
+                   }];                                                                                              \
+                                                                                                                    \
+      while (!response && !error) {                                                                                 \
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                          \
+      }                                                                                                             \
+      if (error != nil || response == nil || ![response.result isEqualToString:@"continuation"]) {                  \
+        break;                                                                                                      \
+      }                                                                                                             \
+                                                                                                                    \
+      phaseIndex = response.nextPhaseIndex;                                                                         \
+      if (phaseIndex == nil) {                                                                                      \
+        return [self patrolFailureResponse:@"A phased Patrol test returned continuation without a next phase"];     \
+      }                                                                                                             \
+      /* Check the link before the app is killed, so a bad one fails the test at once. */                           \
+      NSString *launchURL = response.nextPhaseLaunchUrl;                                                            \
+      NSURL *url = nil;                                                                                             \
+      if (launchURL != nil) {                                                                                       \
+        url = [NSURL URLWithString:launchURL];                                                                      \
+        if (url == nil) {                                                                                           \
+          NSString *details = [NSString stringWithFormat:@"Invalid deep link for the next phase: %@", launchURL];   \
+          return [self patrolFailureResponse:details];                                                              \
+        }                                                                                                           \
+        if (![self patrolCanOpenDeepLinks]) {                                                                       \
+          return [self patrolFailureResponse:@"A phase launched through a deep link needs iOS 16.4 or newer"];      \
+        }                                                                                                           \
+      }                                                                                                             \
+      XCUIApplication *app = [[XCUIApplication alloc] init];                                                        \
+      [app terminate];                                                                                              \
+      [self launchPatrolAppWithServer:_patrolServer url:url];                                                       \
+      if (![self waitForPatrolAppReadyWithServer:_patrolServer timeout:180.0]) {                                    \
+        if (PATROL_SCREENSHOT_ON_FAILURE) {                                                                         \
+          [PatrolScreenshotBuffer attachCurrentScreenNamed:@"patrol_failure" to:testCase];                          \
+        }                                                                                                           \
+        NSString *details =                                                                                         \
+            [NSString stringWithFormat:@"Patrol app did not become ready for test \"%@\" phase %@ on port %ld",     \
+                                       dartTestName, phaseIndex, (long)_patrolServer.boundAppPort];                 \
+        return [self patrolFailureResponse:details];                                                                \
+      }                                                                                                             \
+    }                                                                                                               \
+    return response;                                                                                                \
   }                                                                                                                 \
                                                                                                                     \
   +(BOOL)instancesRespondToSelector : (SEL)aSelector {                                                              \
@@ -131,90 +470,8 @@
     return true;                                                                                                    \
   }                                                                                                                 \
                                                                                                                     \
-  +(void)uninstallApp {                                                                                             \
-    XCUIApplication *app = [[XCUIApplication alloc] init];                                                          \
-    NSString *appName = app.label;                                                                                  \
-    NSLog(@"Uninstalling app: %@", appName);                                                                        \
+  PATROL_SPRINGBOARD_UNINSTALL_METHODS                                                                              \
                                                                                                                     \
-    [app terminate];                                                                                                \
-                                                                                                                    \
-    XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];     \
-                                                                                                                    \
-    /* Go to home screen (springboard) by pressing home button */                                                   \
-    [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                   \
-    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                              \
-                                                                                                                    \
-    /* Search for app icon on current screen and subsequent screens */                                              \
-    BOOL appFound = NO;                                                                                             \
-    int maxScreens = 10; /* Maximum number of screens to check */                                                   \
-    int currentScreen = 0;                                                                                          \
-                                                                                                                    \
-    while (!appFound && currentScreen < maxScreens) {                                                               \
-      NSLog(@"Checking screen %d for app: %@", currentScreen + 1, appName);                                         \
-                                                                                                                    \
-      /* Look for app icon on current screen */                                                                     \
-      XCUIElement *icon = springboard.icons[appName];                                                               \
-                                                                                                                    \
-      if (icon.exists && icon.isHittable) {                                                                         \
-        NSLog(@"App icon found on screen %d: %@", currentScreen + 1, appName);                                      \
-        appFound = YES;                                                                                             \
-                                                                                                                    \
-        /* Long press on the app icon to bring up context menu */                                                   \
-        NSLog(@"Long pressing on app icon: %@", appName);                                                           \
-        [icon pressForDuration:1.3];                                                                                \
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2.0]];                          \
-                                                                                                                    \
-        /* Perform uninstall based on localized strings */                                                          \
-        NSString *removeAppText = [ObjCLocalization getLocalizedStringWithKey:@"remove_app"];                       \
-        XCUIElement *removeAppButton = springboard.buttons[removeAppText];                                          \
-        if (!removeAppButton.exists) {                                                                              \
-          NSLog(@"'%@' button not found", removeAppText);                                                           \
-          return;                                                                                                   \
-        }                                                                                                           \
-                                                                                                                    \
-        [removeAppButton tap];                                                                                      \
-                                                                                                                    \
-        NSString *deleteAppText = [ObjCLocalization getLocalizedStringWithKey:@"delete_app"];                       \
-        XCUIElement *deleteAppButton = springboard.alerts.buttons[deleteAppText];                                   \
-        if (deleteAppButton.exists) {                                                                               \
-          [deleteAppButton tap];                                                                                    \
-          while (deleteAppButton.exists) {                                                                          \
-            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];                      \
-          }                                                                                                         \
-        }                                                                                                           \
-                                                                                                                    \
-        NSString *deleteText = [ObjCLocalization getLocalizedStringWithKey:@"delete"];                              \
-        XCUIElement *deleteButton = springboard.alerts.buttons[deleteText];                                         \
-        if (deleteButton.exists) {                                                                                  \
-          [deleteButton tap];                                                                                       \
-          while (deleteButton.exists) {                                                                             \
-            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];                      \
-          }                                                                                                         \
-        }                                                                                                           \
-                                                                                                                    \
-        NSLog(@"App uninstallation completed");                                                                     \
-        return;                                                                                                     \
-      }                                                                                                             \
-                                                                                                                    \
-      currentScreen++;                                                                                              \
-                                                                                                                    \
-      /* If app not found on current screen, swipe right to next screen */                                          \
-      if (currentScreen < maxScreens) {                                                                             \
-        NSLog(@"App not found on screen %d, swiping right to next screen", currentScreen);                          \
-        XCUICoordinate *startCoordinate = [springboard coordinateWithNormalizedOffset:CGVectorMake(0.8, 0.5)];      \
-        XCUICoordinate *endCoordinate = [springboard coordinateWithNormalizedOffset:CGVectorMake(0.2, 0.5)];        \
-        [startCoordinate pressForDuration:0.0                                                                       \
-                     thenDragToCoordinate:endCoordinate                                                             \
-                             withVelocity:XCUIGestureVelocityFast                                                   \
-                      thenHoldForDuration:0.0];                                                                     \
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                          \
-      }                                                                                                             \
-    }                                                                                                               \
-                                                                                                                    \
-    if (!appFound) {                                                                                                \
-      NSLog(@"App icon not found on any home screen: %@", appName);                                                 \
-    }                                                                                                               \
-  }                                                                                                                 \
   +(void)resetPermissions {                                                                                         \
     NSLog(@"Clearing permissions");                                                                                 \
     XCUIApplication *app = [[XCUIApplication alloc] init];                                                          \
@@ -361,6 +618,9 @@
                                                                                                                     \
       IMP implementation = imp_implementationWithBlock(^(id _self) {                                                \
         NSLog(@"RunnerUITests running Dart test: %@", dartTestName);                                                \
+        if (skip) {                                                                                                 \
+          XCTSkip(@"Skip that test \"%@\"", dartTestName);                                                          \
+        }                                                                                                           \
         /* A capture that landed after the previous test's drain isn't ours. */                                     \
         [[PatrolScreenshotBuffer sharedBuffer] discardPending];                                                     \
                                                                                                                     \
@@ -371,12 +631,12 @@
                                                                                                                     \
         if (FULL_ISOLATION && i > 0) {                                                                              \
           NSLog(@"Uninstalling app");                                                                               \
-          [self uninstallApp];                                                                                      \
-          NSLog(@"App uninstallation completed, launching fresh app instance");                                     \
-        }                                                                                                           \
-                                                                                                                    \
-        if (skip) {                                                                                                 \
-          XCTSkip(@"Skip that test \"%@\"", dartTestName);                                                          \
+          if (![self uninstallAppReportingFailureTo:_self]) {                                                       \
+            XCTFail(@"Could not delete the app for --full-isolation. The runner log says which step failed. "       \
+                    @"Patrol finds Springboard's buttons in English, German, French, Polish, Japanese or Korean."); \
+            return;                                                                                                 \
+          }                                                                                                         \
+          NSLog(@"Launching the app");                                                                              \
         }                                                                                                           \
                                                                                                                     \
         [__test_class launchPatrolAppWithServer:server];                                                            \
@@ -389,28 +649,10 @@
           return;                                                                                                   \
         }                                                                                                           \
                                                                                                                     \
-        __block ObjCRunDartTestResponse *response = NULL;                                                           \
-        __block NSError *error;                                                                                     \
-        [appServiceClient                                                                                           \
-            runDartTestWithName:dartTestName                                                                        \
-                     completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable err) {                   \
-                       NSString *status;                                                                            \
-                       if (err != NULL) {                                                                           \
-                         error = err;                                                                               \
-                         status = @"CRASHED";                                                                       \
-                       } else {                                                                                     \
-                         response = r;                                                                              \
-                         status = response.passed ? @"PASSED" : @"FAILED";                                          \
-                       }                                                                                            \
-                       NSLog(@"runDartTest(\"%@\"): call finished, test result: %@", dartTestName, status);         \
-                     }];                                                                                            \
-                                                                                                                    \
-        while (!response && !error) {                                                                               \
-          [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                        \
-        }                                                                                                           \
-        BOOL passed = response ? response.passed : NO;                                                              \
+        ObjCRunDartTestResponse *response = [__test_class patrolRunDartTest:dartTestName testCase:_self];           \
+        BOOL passed = response != nil && [response.result isEqualToString:@"success"];                              \
         NSString *details = response ? response.details : @"(no details - app likely crashed)";                     \
-        if (response && response.skipped) {                                                                         \
+        if (response && [response.result isEqualToString:@"skipped"]) {                                             \
           XCTSkip(@"%@", details);                                                                                  \
         }                                                                                                           \
         [[PatrolScreenshotBuffer sharedBuffer] drainAttachingTo:_self];                                             \
@@ -454,8 +696,12 @@
     }                                                                                                               \
     if (FULL_ISOLATION && _patrolGeneratedTestIndex > 0) {                                                          \
       NSLog(@"Uninstalling app");                                                                                   \
-      [__test_class uninstallApp];                                                                                  \
-      NSLog(@"App uninstallation completed, launching fresh app instance");                                         \
+      if (![__test_class uninstallAppReportingFailureTo:self]) {                                                    \
+        XCTFail(@"Could not delete the app for --full-isolation. The runner log says which step failed. "           \
+                @"Patrol finds Springboard's buttons in English, German, French, Polish, Japanese or Korean.");     \
+        return;                                                                                                     \
+      }                                                                                                             \
+      NSLog(@"Launching the app");                                                                                  \
     }                                                                                                               \
     _patrolGeneratedTestIndex++;                                                                                    \
                                                                                                                     \
@@ -472,23 +718,10 @@
       return;                                                                                                       \
     }                                                                                                               \
                                                                                                                     \
-    __block ObjCRunDartTestResponse *response = NULL;                                                               \
-    __block NSError *error;                                                                                         \
-    [_patrolAppServiceClient runDartTestWithName:dartTestName                                                       \
-                                      completion:^(ObjCRunDartTestResponse *_Nullable r, NSError *_Nullable e) {    \
-                                        if (e != NULL) {                                                            \
-                                          error = e;                                                                \
-                                        } else {                                                                    \
-                                          response = r;                                                             \
-                                        }                                                                           \
-                                      }];                                                                           \
-                                                                                                                    \
-    while (!response && !error) {                                                                                   \
-      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                            \
-    }                                                                                                               \
-    BOOL passed = response ? response.passed : NO;                                                                  \
+    ObjCRunDartTestResponse *response = [__test_class patrolRunDartTest:dartTestName testCase:self];                \
+    BOOL passed = response != nil && [response.result isEqualToString:@"success"];                                  \
     NSString *details = response ? response.details : @"(no details - app likely crashed)";                         \
-    if (response && response.skipped) {                                                                             \
+    if (response && [response.result isEqualToString:@"skipped"]) {                                                 \
       XCTSkip(@"%@", details);                                                                                      \
     }                                                                                                               \
     [[PatrolScreenshotBuffer sharedBuffer] drainAttachingTo:self];                                                  \

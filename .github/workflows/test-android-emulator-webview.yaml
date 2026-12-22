@@ -40,7 +40,7 @@ jobs:
 
     strategy:
       matrix:
-        flutter-version: ["3.44.x"]
+        flutter-version: ["3.50.x"]
         flutter-channel: ["stable"]
 
     defaults:
@@ -73,11 +73,8 @@ jobs:
       - name: Preload Flutter artifacts
         run: flutter precache --android
 
-      - name: Set up Melos and activate workspace
-        working-directory: .
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
 
       - name: Set up Patrol CLI
         working-directory: packages/patrol_cli
@@ -93,7 +90,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/apks"
           cp build/app/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apks/"
-          cp build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/apks/"
+          cp build/patrolTest/outputs/apk/debug/patrolTest-debug.apk "$RUNNER_TEMP/apks/"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4

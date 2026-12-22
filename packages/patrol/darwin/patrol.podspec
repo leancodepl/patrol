@@ -11,7 +11,7 @@ Runs tests that use flutter_test and patrol APIs as native macOS / iOS integrati
                        DESC
   s.homepage         = 'https://leancode.pl'
   s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Bartek Pacia' => 'bartek.pacia@leancode.pl' }
+  s.author           = { 'Patrol Team' => 'patrol@leancode.pl' }
   s.source           = { :http => 'https://github.com/leancodepl/patrol/tree/master/packages/patrol' }
   # Swift sources live in PatrolImpl; ObjC PatrolPlugin + runner macros in patrol/.
   # CocoaPods compiles them all into a single `patrol` module (DEFINES_MODULE),
@@ -29,21 +29,37 @@ Runs tests that use flutter_test and patrol APIs as native macOS / iOS integrati
   s.osx.dependency 'FlutterMacOS'
   s.ios.deployment_target = '13.0'
   s.osx.deployment_target = '10.15'
-  s.weak_framework = 'XCTest'
   s.ios.framework  = 'UIKit'
   s.osx.framework  = 'AppKit'
+
+  # Flutter puts dev dependencies such as patrol into iOS and macOS release
+  # builds (https://github.com/flutter/flutter/issues/163874). So that they
+  # contain only an empty PatrolPlugin (which the plugin registrant needs):
+  #  - Sources and resources are built only when the patrol CLI builds the
+  #    app for tests (it sets PATROL_ENABLED=1, which Xcode also sees as a
+  #    build setting). The CLI also links XCTest (-weak_framework XCTest).
+  #  - The pod has no dependencies, as CocoaPods would embed them in every
+  #    build.
+  #  - A static framework, so no patrol.framework is embedded.
+  s.static_framework = true
+
+  # CocoaPods copies resources into every build, so they are in a resource
+  # bundle, which is empty without PATROL_ENABLED (see below).
   s.resource_bundles = {
-    'patrol_privacy' => ['patrol/Sources/PatrolImpl/Resources/PrivacyInfo.xcprivacy']
+    'patrol_resources' => [
+      'patrol/Sources/PatrolImpl/Resources/PrivacyInfo.xcprivacy',
+      'patrol/Sources/PatrolImpl/Resources/*.lproj',
+    ]
   }
 
-  # Include localization resources
-  s.resources = [
-    'patrol/Sources/PatrolImpl/Resources/*.lproj'
-  ]
-
   # Flutter.framework does not contain a i386 slice.
-  s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
+  s.pod_target_xcconfig = {
+    'DEFINES_MODULE' => 'YES',
+    'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
+    'EXCLUDED_SOURCE_FILE_NAMES' => '$(PATROL_EXCLUDED_SOURCES_$(PATROL_ENABLED))',
+    'PATROL_EXCLUDED_SOURCES_' => '*.swift *.c *.lproj *.strings *.xcprivacy *-dummy.m',
+    'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) $(PATROL_DEFINES_$(PATROL_ENABLED))',
+    'PATROL_DEFINES_1' => 'PATROL_ENABLED=1',
+  }
   s.swift_version = '5.0'
-
-  s.dependency 'CocoaAsyncSocket', '~> 7.6'
 end

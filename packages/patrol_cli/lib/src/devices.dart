@@ -34,11 +34,10 @@ class DeviceFinder {
     for (final deviceJson in jsonOutput) {
       deviceJson as Map<String, dynamic>;
 
-      final targetPlatform = deviceJson['targetPlatform'] as String;
-      if (!targetPlatform.startsWith('android-') &&
-          targetPlatform != 'ios' &&
-          targetPlatform != 'darwin' &&
-          targetPlatform != 'web-javascript') {
+      final targetPlatform = TargetPlatformX.tryFromString(
+        deviceJson['targetPlatform'] as String,
+      );
+      if (targetPlatform == null) {
         continue;
       }
 
@@ -46,8 +45,9 @@ class DeviceFinder {
         Device(
           name: deviceJson['name'] as String,
           id: deviceJson['id'] as String,
-          targetPlatform: TargetPlatformX.fromString(targetPlatform),
+          targetPlatform: targetPlatform,
           real: !(deviceJson['emulator'] as bool),
+          sdk: deviceJson['sdk'] as String?,
         ),
       );
     }
@@ -79,7 +79,8 @@ class DeviceFinder {
   ///   [wantDevices] is empty, and running in an interactive terminal.
   ///
   /// * Returns the first attached device if [wantDevices] is empty and not
-  ///   in an interactive environment.
+  ///   in an interactive environment. Linux desktop devices come last, so a
+  ///   Linux host keeps defaulting to Chrome (Flutter lists Linux first).
   ///
   /// * Returns all attached devices if [wantDevices] contains a single element
   ///   `'all'`.
@@ -100,9 +101,20 @@ class DeviceFinder {
     }
 
     if (wantDevices.isEmpty) {
+      // Flutter lists the Linux desktop before Chrome. Put it last, so that
+      // adding Linux support doesn't change the default device of web users.
+      final candidates = [
+        ...attachedDevices.where(
+          (d) => d.targetPlatform != TargetPlatform.linux,
+        ),
+        ...attachedDevices.where(
+          (d) => d.targetPlatform == TargetPlatform.linux,
+        ),
+      ];
+
       // Check if we should show interactive device selection
-      if (attachedDevices.length > 1 && _shouldShowInteractiveSelection()) {
-        final selectedDevice = _promptForDeviceSelection(attachedDevices);
+      if (candidates.length > 1 && _shouldShowInteractiveSelection()) {
+        final selectedDevice = _promptForDeviceSelection(candidates);
         if (selectedDevice == null) {
           throwToolExit('Device selection was cancelled');
         }
@@ -110,7 +122,7 @@ class DeviceFinder {
       }
 
       // Default behavior: use first device
-      final firstDevice = attachedDevices.first;
+      final firstDevice = candidates.first;
       _logger.info(
         'No device specified, using the first one (${firstDevice.name})',
       );
@@ -225,6 +237,7 @@ class Device {
     required this.id,
     required this.targetPlatform,
     required this.real,
+    this.sdk,
   });
 
   /// The [Device] that `patrol test` bundles for [name], letting the caller
@@ -238,6 +251,10 @@ class Device {
   final TargetPlatform targetPlatform;
   final bool real;
 
+  /// OS name and version as reported by `flutter devices`, e.g. `iOS 26.3
+  /// 23D127` or `com.apple.CoreSimulator.SimRuntime.iOS-16-2`.
+  final String? sdk;
+
   String get description {
     switch (targetPlatform) {
       case TargetPlatform.android:
@@ -248,9 +265,11 @@ class Device {
         }
       case TargetPlatform.iOS:
         return '$platformDescription $name';
-      case TargetPlatform.macOS:
+      case TargetPlatform.macOS || TargetPlatform.linux:
         return '$platformDescription $name';
       case TargetPlatform.web:
+        return '$platformDescription $name';
+      case TargetPlatform.windows:
         return '$platformDescription $name';
     }
   }
@@ -261,10 +280,12 @@ class Device {
         return real ? 'device' : '';
       case TargetPlatform.iOS:
         return real ? 'device' : 'simulator';
-      case TargetPlatform.macOS:
+      case TargetPlatform.macOS || TargetPlatform.linux:
         return 'desktop';
       case TargetPlatform.web:
         return 'browser';
+      case TargetPlatform.windows:
+        return 'desktop';
     }
   }
 }
@@ -281,10 +302,12 @@ const _testBundledDevices = {
 /// The port the native automator listens on unless a run says otherwise.
 const defaultTestServerPort = 8081;
 
-enum TargetPlatform { iOS, android, macOS, web }
+enum TargetPlatform { iOS, android, macOS, web, windows, linux }
 
 extension TargetPlatformX on TargetPlatform {
-  static TargetPlatform fromString(String platform) {
+  /// Maps a `targetPlatform` of `flutter devices --machine` to the platform
+  /// Patrol runs on, or `null` if Patrol doesn't support it.
+  static TargetPlatform? tryFromString(String platform) {
     if (platform == 'ios') {
       return TargetPlatform.iOS;
     } else if (platform.startsWith('android-')) {
@@ -293,8 +316,12 @@ extension TargetPlatformX on TargetPlatform {
       return TargetPlatform.macOS;
     } else if (platform == 'web-javascript') {
       return TargetPlatform.web;
-    } else {
-      throw Exception('Unsupported platform $platform');
+    } else if (platform == 'windows' || platform.startsWith('windows-')) {
+      return TargetPlatform.windows;
+    } else if (platform.startsWith('linux-')) {
+      // `linux-x64` or `linux-arm64`
+      return TargetPlatform.linux;
     }
+    return null;
   }
 }

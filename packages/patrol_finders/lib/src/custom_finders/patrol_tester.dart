@@ -179,6 +179,9 @@ class PatrolTester {
   /// Whether the test is running on macOS.
   bool get isMacOS => _is(TargetPlatform.macOS);
 
+  /// Whether the test is running on Linux.
+  bool get isLinux => _is(TargetPlatform.linux);
+
   bool _is(TargetPlatform platform) =>
       !kIsWeb && defaultTargetPlatform == platform;
 
@@ -198,7 +201,7 @@ class PatrolTester {
   }) async {
     final shouldLog = config.printLogs && enablePatrolLog;
     if (!shouldLog && description == null) {
-      return function();
+      return await function();
     }
 
     final text =
@@ -263,11 +266,17 @@ class PatrolTester {
 
   /// See [WidgetTester.pumpWidget].
   Future<void> pumpWidget(
-    Widget widget, [
+    Widget widget, {
     Duration? duration,
     EnginePhase phase = EnginePhase.sendSemanticsUpdate,
-  ]) async {
-    await tester.pumpWidget(widget, duration: duration, phase: phase);
+    bool wrapWithView = true,
+  }) async {
+    await tester.pumpWidget(
+      widget,
+      duration: duration,
+      phase: phase,
+      wrapWithView: wrapWithView,
+    );
   }
 
   /// See [WidgetTester.pump].
@@ -324,19 +333,26 @@ class PatrolTester {
 
   /// Pumps [widget] and then calls [WidgetTester.pumpAndSettle].
   ///
+  /// Returns the number of frames that [pumpAndSettle] pumped after
+  /// [pumpWidget].
+  ///
   /// This is a convenience method combining [WidgetTester.pumpWidget] and
   /// [WidgetTester.pumpAndSettle].
-  Future<void> pumpWidgetAndSettle(
+  Future<int> pumpWidgetAndSettle(
     Widget widget, {
     Duration? duration,
     EnginePhase phase = EnginePhase.sendSemanticsUpdate,
+    bool wrapWithView = true,
     Duration? timeout,
   }) async {
-    await tester.pumpWidget(widget, duration: duration, phase: phase);
-    await _performPump(
-      settlePolicy: SettlePolicy.settle,
-      settleTimeout: timeout,
+    await pumpWidget(
+      widget,
+      duration: duration,
+      phase: phase,
+      wrapWithView: wrapWithView,
     );
+    final frames = await pumpAndSettle(timeout: timeout);
+    return frames;
   }
 
   /// Waits until this finder finds at least 1 visible widget and then taps on
@@ -562,6 +578,12 @@ class PatrolTester {
                   effectiveAutofillClient?.textInputConfiguration ??
                       const TextInputConfiguration(),
                 );
+              }
+
+              // Web skips the reconnect above: a field that lost focus would
+              // take the next entry into a closed connection.
+              if (kIsWeb && !wasFocused) {
+                tester.binding.focusedEditable = null;
               }
 
               await tester.enterText(resolvedFinder.first, text);
@@ -996,7 +1018,7 @@ class PatrolTester {
           direction = scrollDirection;
         }
 
-        return TestAsyncUtils.guard<PatrolFinder>(() async {
+        return await TestAsyncUtils.guard<PatrolFinder>(() async {
           final moveStep = switch (direction) {
             AxisDirection.up => Offset(0, delta),
             AxisDirection.down => Offset(0, -delta),
@@ -1072,7 +1094,7 @@ class PatrolTester {
           direction = scrollDirection;
         }
 
-        return TestAsyncUtils.guard<PatrolFinder>(() async {
+        return await TestAsyncUtils.guard<PatrolFinder>(() async {
           Offset moveStep;
           switch (direction) {
             case AxisDirection.up:

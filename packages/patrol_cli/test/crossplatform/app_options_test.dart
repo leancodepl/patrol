@@ -1,7 +1,9 @@
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
+import 'package:patrol_cli/src/windows/windows_app_options.dart';
 import 'package:test/test.dart';
 
 import '../src/fixtures.dart';
@@ -94,6 +96,7 @@ void main() {
           appServerPort: 1,
           testServerPort: 2,
           uninstall: false,
+          testLayout: AndroidTestLayout.selfInstrumenting,
         );
 
         final invocation = options.toGradleAssembleTestInvocation(
@@ -103,7 +106,7 @@ void main() {
           invocation,
           equals([
             r'.\gradlew.bat',
-            ':app:assembleDebugAndroidTest',
+            ':patrolTest:assembleDebug',
             r'-Ptarget=C:\Users\john\app\patrol_test\app_test.dart',
             '-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true',
             '-Papp-server-port=1',
@@ -129,6 +132,7 @@ void main() {
           appServerPort: 1,
           testServerPort: 2,
           uninstall: false,
+          testLayout: AndroidTestLayout.selfInstrumenting,
         );
 
         final invocation = options.toGradleAssembleTestInvocation(
@@ -138,7 +142,7 @@ void main() {
           invocation,
           equals([
             './gradlew',
-            ':app:assembleReleaseAndroidTest',
+            ':patrolTest:assembleRelease',
             '-Ptarget=/Users/john/app/patrol_test/app_test.dart',
             '-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true',
             '-Papp-server-port=1',
@@ -147,6 +151,49 @@ void main() {
           ]),
         );
       });
+    });
+
+    test('appends the androidTestUtil export when requested', () {
+      const flutterOpts = FlutterAppOptions(
+        command: flutterCommand,
+        target: '/app/patrol_test/app_test.dart',
+        buildMode: BuildMode.debug,
+        flavor: null,
+        buildName: null,
+        buildNumber: null,
+        dartDefines: {},
+        dartDefineFromFilePaths: [],
+      );
+      options = const AndroidAppOptions(
+        flutter: flutterOpts,
+        appServerPort: 1,
+        testServerPort: 2,
+        uninstall: true,
+        testLayout: AndroidTestLayout.inApp,
+      );
+
+      final invocation = options.toGradleAssembleTestInvocation(
+        isWindows: false,
+        testUtilExport: (
+          initScript: '/app/build/patrol/export.gradle',
+          outputDir: '/app/build/patrol/android_test_util',
+        ),
+      );
+      expect(
+        invocation,
+        equals([
+          './gradlew',
+          ':app:assembleDebugAndroidTest',
+          '-Ptarget=/app/patrol_test/app_test.dart',
+          '-Papp-server-port=1',
+          '-Ptest-server-port=2',
+          '-Ppatrol-enabled=true',
+          ':app:patrolExportAndroidTestUtil',
+          '--init-script',
+          '/app/build/patrol/export.gradle',
+          '-Ppatrol-test-util-dir=/app/build/patrol/android_test_util',
+        ]),
+      );
     });
 
     group('correctly encodes customized invocation', () {
@@ -172,6 +219,7 @@ void main() {
           appServerPort: 1,
           testServerPort: 2,
           uninstall: true,
+          testLayout: AndroidTestLayout.selfInstrumenting,
         );
 
         final invocation = options.toGradleAssembleTestInvocation(
@@ -181,7 +229,7 @@ void main() {
           invocation,
           equals([
             r'.\gradlew.bat',
-            ':app:assembleDevReleaseAndroidTest',
+            ':patrolTest:assembleDevRelease',
             r'-Ptarget=C:\Users\john\app\patrol_test\app_test.dart',
             '-Pdart-defines=RU1BSUw9dXNlckBleGFtcGxlLmNvbQ==,UEFTU1dPUkQ9bnk0bmNhdA==,Zm9vPWJhcg==',
             '-Papp-server-port=1',
@@ -207,6 +255,7 @@ void main() {
           appServerPort: 1,
           testServerPort: 2,
           uninstall: true,
+          testLayout: AndroidTestLayout.selfInstrumenting,
         );
 
         final invocation = options.toGradleAssembleTestInvocation(
@@ -216,7 +265,7 @@ void main() {
           invocation,
           equals([
             './gradlew',
-            ':app:assembleDevDebugAndroidTest',
+            ':patrolTest:assembleDevDebug',
             '-Ptarget=/Users/john/app/patrol_test/app_test.dart',
             '-Pdart-defines=RU1BSUw9dXNlckBleGFtcGxlLmNvbQ==,UEFTU1dPUkQ9bnk0bmNhdA==,Zm9vPWJhcg==',
             '-Papp-server-port=1',
@@ -242,6 +291,7 @@ void main() {
           appServerPort: 1,
           testServerPort: 2,
           uninstall: false,
+          testLayout: AndroidTestLayout.selfInstrumenting,
         );
 
         final invocation = options.toGradleConnectedTestInvocation(
@@ -251,7 +301,7 @@ void main() {
           invocation,
           equals([
             './gradlew',
-            ':app:connectedDevDebugAndroidTest',
+            ':patrolTest:connectedDevDebugAndroidTest',
             '-Ptarget=/Users/john/app/patrol_test/app_test.dart',
             '-Pdart-defines=RU1BSUw9dXNlckBleGFtcGxlLmNvbQ==,UEFTU1dPUkQ9bnk0bmNhdA==,Zm9vPWJhcg==',
             '-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true',
@@ -261,6 +311,83 @@ void main() {
           ]),
         );
       });
+
+      test('with a runtime app id override', () {
+        const flutterOpts = FlutterAppOptions(
+          command: flutterCommand,
+          target: '/Users/john/app/patrol_test/app_test.dart',
+          buildMode: BuildMode.debug,
+          flavor: null,
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+        );
+        options = const AndroidAppOptions(
+          flutter: flutterOpts,
+          appServerPort: 1,
+          testServerPort: 2,
+          uninstall: true,
+          testLayout: AndroidTestLayout.selfInstrumenting,
+        );
+
+        final invocation = options.toGradleConnectedTestInvocation(
+          isWindows: false,
+          targetAppId: 'com.example.app',
+        );
+        expect(
+          invocation,
+          equals([
+            './gradlew',
+            ':patrolTest:connectedDebugAndroidTest',
+            '-Ptarget=/Users/john/app/patrol_test/app_test.dart',
+            '-Papp-server-port=1',
+            '-Ptest-server-port=2',
+            '-Ppatrol-enabled=true',
+            '-Pandroid.testInstrumentationRunnerArguments.patrolAppId=com.example.app',
+          ]),
+        );
+      });
+    });
+  });
+
+  group('AndroidAppOptions in-app layout', () {
+    const flutterOpts = FlutterAppOptions(
+      command: flutterCommand,
+      target: 'patrol_test/test_bundle.dart',
+      buildMode: BuildMode.debug,
+      flavor: 'dev',
+      buildName: null,
+      buildNumber: null,
+      dartDefines: {},
+      dartDefineFromFilePaths: [],
+    );
+    const options = AndroidAppOptions(
+      flutter: flutterOpts,
+      appServerPort: 1,
+      testServerPort: 2,
+      uninstall: true,
+      testLayout: AndroidTestLayout.inApp,
+    );
+
+    test('assembles the app androidTest APK', () {
+      expect(
+        options
+            .toGradleAssembleTestInvocation(isWindows: false)
+            .take(2)
+            .toList(),
+        ['./gradlew', ':app:assembleDevDebugAndroidTest'],
+      );
+    });
+
+    test('runs connected tests from app', () {
+      expect(
+        options
+            .toGradleConnectedTestInvocation(isWindows: false)
+            .take(2)
+            .toList(),
+        ['./gradlew', ':app:connectedDevDebugAndroidTest'],
+      );
     });
   });
 
@@ -324,7 +451,6 @@ void main() {
               ...['-destination', 'generic/platform=iOS Simulator'],
               '-quiet',
               ...['-derivedDataPath', '../build/ios_integ'],
-              r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
               r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
               r'OTHER_CFLAGS=$(inherited) -D FULL_ISOLATION=0 -D CLEAR_PERMISSIONS=0 -D PATROL_SCREENSHOT_ON_FAILURE=0',
             ]),
@@ -411,7 +537,6 @@ void main() {
               ...['-destination', 'generic/platform=iOS Simulator'],
               '-quiet',
               ...['-derivedDataPath', '../build/ios_integ'],
-              r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
               r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
               r'OTHER_CFLAGS=$(inherited) -D FULL_ISOLATION=0 -D CLEAR_PERMISSIONS=0 -D PATROL_SCREENSHOT_ON_FAILURE=0',
             ]),
@@ -508,7 +633,6 @@ void main() {
             ...['-destination', 'generic/platform=iOS'],
             '-quiet',
             ...['-derivedDataPath', '../build/ios_integ'],
-            r'OTHER_SWIFT_FLAGS=$(inherited) -D PATROL_ENABLED',
             r'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib',
             r'OTHER_CFLAGS=$(inherited) -D FULL_ISOLATION=1 -D CLEAR_PERMISSIONS=0 -D PATROL_SCREENSHOT_ON_FAILURE=1',
           ]),
@@ -692,6 +816,151 @@ void main() {
           ]),
         );
       });
+    });
+  });
+
+  group('MacOSAppOptions.testWithoutBuildingInvocation', () {
+    const macos = Device(
+      name: 'macos',
+      id: 'macos',
+      targetPlatform: TargetPlatform.macOS,
+      real: true,
+    );
+    final options = MacOSAppOptions(
+      flutter: const FlutterAppOptions(
+        command: flutterCommand,
+        target: 'patrol_test/test_bundle.dart',
+        buildMode: BuildMode.debug,
+        flavor: null,
+        buildName: null,
+        buildNumber: null,
+        dartDefines: {},
+        dartDefineFromFilePaths: [],
+      ),
+      scheme: 'Runner',
+      configuration: 'Debug',
+      appServerPort: 8082,
+      testServerPort: 8081,
+    );
+
+    test('runtime runner selects the RunnerUITests class', () {
+      final invocation = options.testWithoutBuildingInvocation(
+        macos,
+        xcTestRunPath: 'run.xctestrun',
+        resultBundlePath: '',
+      );
+
+      expect(
+        invocation,
+        containsAllInOrder(<String>[
+          '-only-testing',
+          'RunnerUITests/RunnerUITests',
+        ]),
+      );
+    });
+
+    test('one -only-testing per selector, target-prefixed', () {
+      final invocation = options.testWithoutBuildingInvocation(
+        macos,
+        xcTestRunPath: 'run.xctestrun',
+        resultBundlePath: '',
+        onlyTesting: [
+          'PatrolGeneratedTests_example_test',
+          'PatrolGeneratedTests_app_test/test_taps',
+        ],
+        staticRunner: true,
+      );
+
+      expect(
+        invocation,
+        containsAllInOrder(<String>[
+          '-only-testing',
+          'RunnerUITests/PatrolGeneratedTests_example_test',
+          '-only-testing',
+          'RunnerUITests/PatrolGeneratedTests_app_test/test_taps',
+        ]),
+      );
+      expect(invocation, isNot(contains('RunnerUITests/RunnerUITests')));
+    });
+
+    test('static runner with nothing selected leaves the run unrestricted', () {
+      final invocation = options.testWithoutBuildingInvocation(
+        macos,
+        xcTestRunPath: 'run.xctestrun',
+        resultBundlePath: '',
+        staticRunner: true,
+      );
+
+      expect(invocation, isNot(contains('-only-testing')));
+    });
+  });
+
+  group('LinuxAppOptions', () {
+    test('encodes a customized flutter build linux invocation', () {
+      const options = LinuxAppOptions(
+        flutter: FlutterAppOptions(
+          command: FlutterCommand('fvm', ['flutter']),
+          target: 'patrol_test/test_bundle.dart',
+          buildMode: BuildMode.profile,
+          flavor: 'staging',
+          buildName: '2.1.0',
+          buildNumber: '210',
+          dartDefines: {'ENV': 'staging', 'PATROL_APP_SERVER_PORT': '8082'},
+          dartDefineFromFilePaths: ['config/staging.json'],
+          noTreeShakeIcons: true,
+        ),
+        appServerPort: 8082,
+      );
+
+      expect(
+        options.toFlutterBuildInvocation(BuildMode.profile),
+        equals([
+          ...['fvm', 'flutter', 'build', 'linux'],
+          '--no-version-check',
+          '--suppress-analytics',
+          '--profile',
+          ...['--flavor', 'staging'],
+          ...['--build-name', '2.1.0'],
+          ...['--build-number', '210'],
+          '--no-tree-shake-icons',
+          ...['--target', 'patrol_test/test_bundle.dart'],
+          ...['--dart-define', 'ENV=staging'],
+          ...['--dart-define', 'PATROL_APP_SERVER_PORT=8082'],
+          ...['--dart-define-from-file', 'config/staging.json'],
+        ]),
+      );
+    });
+
+    test('encodes a flutter run invocation for develop', () {
+      const options = LinuxAppOptions(
+        flutter: FlutterAppOptions(
+          command: flutterCommand,
+          target: 'patrol_test/develop_bundle.dart',
+          buildMode: BuildMode.debug,
+          flavor: 'dev',
+          // flutter run doesn't take these, so they're left out.
+          buildName: '1.0.0',
+          buildNumber: '1',
+          dartDefines: {'PATROL_HOT_RESTART': 'true'},
+          dartDefineFromFilePaths: ['config/dev.json'],
+        ),
+        appServerPort: 8082,
+      );
+
+      expect(
+        options.toFlutterRunInvocation(deviceId: 'linux'),
+        equals([
+          ...['flutter', 'run'],
+          '--no-version-check',
+          '--suppress-analytics',
+          ...['-d', 'linux'],
+          '--debug',
+          ...['--flavor', 'dev'],
+          ...['--target', 'patrol_test/develop_bundle.dart'],
+          ...['--dart-define', 'PATROL_HOT_RESTART=true'],
+          ...['--dart-define-from-file', 'config/dev.json'],
+        ]),
+      );
     });
   });
 
@@ -1038,5 +1307,318 @@ void main() {
         );
       });
     });
+  });
+
+  group('WindowsAppOptions', () {
+    late WindowsAppOptions options;
+
+    group('correctly encodes Flutter build invocation', () {
+      test('with minimal configuration', () {
+        const flutterOpts = FlutterAppOptions(
+          command: flutterCommand,
+          target: 'patrol_test/app_test.dart',
+          buildMode: BuildMode.debug,
+          flavor: null,
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+        );
+
+        options = const WindowsAppOptions(
+          flutter: flutterOpts,
+          appServerPort: 8082,
+          testServerPort: 8081,
+        );
+
+        expect(
+          options.toFlutterBuildInvocation(BuildMode.debug),
+          equals([
+            'flutter',
+            'build',
+            'windows',
+            '--no-version-check',
+            '--suppress-analytics',
+            '--debug',
+            '--target',
+            'patrol_test/app_test.dart',
+          ]),
+        );
+      });
+
+      test('with release build mode', () {
+        const flutterOpts = FlutterAppOptions(
+          command: flutterCommand,
+          target: 'integration_test/app_test.dart',
+          buildMode: BuildMode.release,
+          flavor: null,
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+        );
+
+        options = const WindowsAppOptions(
+          flutter: flutterOpts,
+          appServerPort: 1,
+          testServerPort: 2,
+        );
+
+        expect(
+          options.toFlutterBuildInvocation(BuildMode.release),
+          equals([
+            'flutter',
+            'build',
+            'windows',
+            '--no-version-check',
+            '--suppress-analytics',
+            '--release',
+            '--target',
+            'integration_test/app_test.dart',
+          ]),
+        );
+      });
+
+      test('with dart defines and dart define from file', () {
+        const flutterOpts = FlutterAppOptions(
+          command: flutterCommand,
+          target: 'patrol_test/windows_test.dart',
+          buildMode: BuildMode.profile,
+          flavor: null,
+          buildName: '1.2.3',
+          buildNumber: '42',
+          dartDefines: {'ENV': 'ci', 'DEBUG_MODE': 'false'},
+          dartDefineFromFilePaths: ['config.json'],
+        );
+
+        options = const WindowsAppOptions(
+          flutter: flutterOpts,
+          appServerPort: 8082,
+          testServerPort: 8081,
+        );
+
+        expect(
+          options.toFlutterBuildInvocation(BuildMode.profile),
+          equals([
+            'flutter',
+            'build',
+            'windows',
+            '--no-version-check',
+            '--suppress-analytics',
+            '--profile',
+            '--build-name',
+            '1.2.3',
+            '--build-number',
+            '42',
+            '--target',
+            'patrol_test/windows_test.dart',
+            '--dart-define',
+            'ENV=ci',
+            '--dart-define',
+            'DEBUG_MODE=false',
+            '--dart-define-from-file',
+            'config.json',
+          ]),
+        );
+      });
+
+      test('with flavor and no-tree-shake-icons', () {
+        const flutterOpts = FlutterAppOptions(
+          command: flutterCommand,
+          target: 'patrol_test/app_test.dart',
+          buildMode: BuildMode.debug,
+          flavor: 'dev',
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+          noTreeShakeIcons: true,
+        );
+
+        options = const WindowsAppOptions(
+          flutter: flutterOpts,
+          appServerPort: 8082,
+          testServerPort: 8081,
+        );
+
+        expect(
+          options.toFlutterBuildInvocation(BuildMode.debug),
+          equals([
+            'flutter',
+            'build',
+            'windows',
+            '--no-version-check',
+            '--suppress-analytics',
+            '--debug',
+            '--no-tree-shake-icons',
+            '--flavor',
+            'dev',
+            '--target',
+            'patrol_test/app_test.dart',
+          ]),
+        );
+      });
+
+      test('with custom flutter command arguments', () {
+        const customFlutterCommand = FlutterCommand('flutter', [
+          '--verbose',
+          '--no-pub',
+        ]);
+
+        const flutterOpts = FlutterAppOptions(
+          command: customFlutterCommand,
+          target: 'test/my_test.dart',
+          buildMode: BuildMode.debug,
+          flavor: null,
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+        );
+
+        options = const WindowsAppOptions(
+          flutter: flutterOpts,
+          appServerPort: 8082,
+          testServerPort: 8081,
+        );
+
+        expect(
+          options.toFlutterBuildInvocation(BuildMode.debug),
+          equals([
+            'flutter',
+            '--verbose',
+            '--no-pub',
+            'build',
+            'windows',
+            '--no-version-check',
+            '--suppress-analytics',
+            '--debug',
+            '--target',
+            'test/my_test.dart',
+          ]),
+        );
+      });
+    });
+  });
+
+  group('toKernelAssembleInvocation', () {
+    const outputDir = '/app/build/patrol/kernel';
+    const dartDefines = {'EMAIL': 'user@example.com', 'foo': 'bar'};
+
+    FlutterAppOptions flutterOpts({String? flavor}) => FlutterAppOptions(
+      command: flutterCommand,
+      target: '/app/patrol_test/test_bundle.dart',
+      buildMode: BuildMode.debug,
+      flavor: flavor,
+      buildName: null,
+      buildNumber: null,
+      dartDefines: dartDefines,
+      dartDefineFromFilePaths: [],
+    );
+
+    const commonArgs = [
+      'flutter',
+      'assemble',
+      '--no-version-check',
+      '--suppress-analytics',
+      '--output=$outputDir',
+      '-dTargetFile=/app/patrol_test/test_bundle.dart',
+      '-dBuildMode=debug',
+      'kernel_snapshot_program',
+    ];
+
+    test('on Android passes the same defines as Gradle', () {
+      final options = AndroidAppOptions(
+        flutter: flutterOpts(flavor: 'dev'),
+        appServerPort: 1,
+        testServerPort: 2,
+        uninstall: false,
+        testLayout: AndroidTestLayout.selfInstrumenting,
+      );
+
+      final gradleDefines = options
+          .toGradleAssembleInvocation(isWindows: false)
+          .singleWhere((arg) => arg.startsWith('-Pdart-defines='))
+          .substring('-Pdart-defines='.length);
+
+      expect(
+        options.toKernelAssembleInvocation(outputDir: outputDir),
+        equals([
+          ...commonArgs,
+          '-dTargetPlatform=android',
+          '-dTrackWidgetCreation=true',
+          '-dFlavor=dev',
+          '--DartDefines=$gradleDefines',
+        ]),
+      );
+    });
+
+    test('on Android passes an empty flavor without one, as Gradle does', () {
+      final options = AndroidAppOptions(
+        flutter: flutterOpts(),
+        appServerPort: 1,
+        testServerPort: 2,
+        uninstall: false,
+        testLayout: AndroidTestLayout.selfInstrumenting,
+      );
+
+      expect(
+        options.toKernelAssembleInvocation(outputDir: outputDir),
+        contains('-dFlavor='),
+      );
+    });
+
+    test('on iOS passes the given defines and the flavor', () {
+      final options = IOSAppOptions(
+        flutter: flutterOpts(flavor: 'dev'),
+        scheme: 'dev',
+        configuration: 'Debug-dev',
+        simulator: true,
+        osVersion: 'latest',
+        appServerPort: 1,
+        testServerPort: 2,
+      );
+
+      expect(
+        options.toKernelAssembleInvocation(
+          outputDir: outputDir,
+          dartDefines: {'FLUTTER_VERSION': '3.47.8'},
+          defaultFlavor: 'prod',
+        ),
+        equals([
+          ...commonArgs,
+          '-dTargetPlatform=ios',
+          '-dTrackWidgetCreation=false',
+          '-dFlavor=dev',
+          '--DartDefines=RkxVVFRFUl9WRVJTSU9OPTMuNDcuOA==',
+        ]),
+      );
+    });
+
+    for (final (defaultFlavor, matcher) in [
+      (null, isNot(contains(startsWith('-dFlavor')))),
+      ('dev', contains('-dFlavor=dev')),
+    ]) {
+      test('on iOS without a flavor passes default flavor $defaultFlavor', () {
+        final options = IOSAppOptions(
+          flutter: flutterOpts(),
+          scheme: 'Runner',
+          configuration: 'Debug',
+          simulator: true,
+          osVersion: 'latest',
+          appServerPort: 1,
+          testServerPort: 2,
+        );
+
+        expect(
+          options.toKernelAssembleInvocation(
+            outputDir: outputDir,
+            dartDefines: dartDefines,
+            defaultFlavor: defaultFlavor,
+          ),
+          matcher,
+        );
+      });
+    }
   });
 }

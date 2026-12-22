@@ -1,3 +1,12 @@
+## Unreleased
+
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+
+## 0.10.3-dev.1
+
+- Omit the report line from the test summary when `PatrolLogReader.reportPath` is empty
+  (used when Android tests run without Gradle, e.g. `patrol test-without-building`). (#3280)
+
 ## 0.10.2
 
 - Allow `equatable` 3.x by widening the constraint to `>=2.1.0 <4.0.0`. Apps still on `equatable` 2.x keep resolving. (#3322)

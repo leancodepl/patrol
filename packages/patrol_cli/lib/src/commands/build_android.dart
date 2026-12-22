@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' show join;
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
@@ -13,9 +14,8 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
+import 'package:patrol_cli/src/ios/ios_test_backend.dart' show BuildMode;
 import 'package:patrol_cli/src/pubspec_reader.dart';
-import 'package:patrol_cli/src/reuse_build/kernel_compiler.dart';
-import 'package:patrol_cli/src/reuse_build/native_fingerprint.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -27,7 +27,6 @@ class BuildAndroidCommand extends PatrolCommand {
     required this._dartDefinesReader,
     required this._pubspecReader,
     required this._androidTestBackend,
-    required this._kernelCompiler,
     required this._analytics,
     required this._logger,
     required this._compatibilityChecker,
@@ -50,7 +49,6 @@ class BuildAndroidCommand extends PatrolCommand {
     usesAndroidOptions();
     usesAppNameOption();
     usesEmitTestManifestOption();
-    usesKernelOnlyOption();
 
     argParser.addFlag(
       'develop',
@@ -62,6 +60,7 @@ class BuildAndroidCommand extends PatrolCommand {
           'bundled test is a placeholder - it is replaced on the first Hot '
           'Restart.',
     );
+    usesKernelOnlyOption();
   }
 
   final TestFinderFactory _testFinderFactory;
@@ -69,7 +68,6 @@ class BuildAndroidCommand extends PatrolCommand {
   final DartDefinesReader _dartDefinesReader;
   final PubspecReader _pubspecReader;
   final AndroidTestBackend _androidTestBackend;
-  final KernelCompiler _kernelCompiler;
   final CompatibilityChecker _compatibilityChecker;
 
   final Analytics _analytics;
@@ -130,12 +128,12 @@ class BuildAndroidCommand extends PatrolCommand {
       _logger.detail('Received exclude tag(s): $excludeTags');
     }
     final develop = boolArg('develop');
-    final kernelOnly = boolArg('kernel-only');
-    if (kernelOnly && buildMode.name != 'debug') {
-      throwToolExit('--kernel-only needs a debug build.');
-    }
     if (develop && targets.length != 1) {
       throwToolExit('--develop requires exactly one --target');
+    }
+    final kernelOnly = boolArg('kernel-only');
+    if (kernelOnly && buildMode != BuildMode.debug) {
+      throwToolExit('--kernel-only works only in debug mode');
     }
     if (boolArg('generate-bundle')) {
       if (develop) {
@@ -248,6 +246,7 @@ class BuildAndroidCommand extends PatrolCommand {
       appServerPort: super.appServerPort,
       testServerPort: super.testServerPort,
       uninstall: uninstall,
+      testLayout: _androidTestBackend.detectTestLayout(),
       // A --develop build bundles one target for a hot-restart session, which
       // runs through runtime discovery.
       emitTestManifest: resolveEmitTestManifest(
@@ -260,19 +259,24 @@ class BuildAndroidCommand extends PatrolCommand {
       ),
     );
 
+    if (kernelOnly && androidOpts.emitTestManifest) {
+      throwToolExit(
+        '--kernel-only works only with runtime discovery '
+        '(--no-emit-test-manifest)',
+      );
+    }
+
     try {
       if (kernelOnly) {
-        final kernel = await _kernelCompiler.compile(
-          flutterOpts,
-          platform: ReusePlatform.android,
-        );
-        _logger.info(
-          '${kernel.path} (kernel_blob.bin, goes to '
-          'assets/flutter_assets/ in the app APK)',
-        );
+        final kernel = await _androidTestBackend.buildKernel(androidOpts);
+        _logger.info('${kernel.path} (app.dill)');
       } else {
         await _androidTestBackend.build(androidOpts);
-        printApkPaths(flavor: flavor, buildMode: buildMode.androidName);
+        printApkPaths(
+          flavor: flavor,
+          buildMode: buildMode.androidName,
+          testLayout: androidOpts.testLayout,
+        );
       }
     } catch (err, st) {
       _logger
@@ -294,7 +298,11 @@ class BuildAndroidCommand extends PatrolCommand {
   ///
   /// [flavor] is the flavor of the app under test.
   /// [buildMode] is the build mode of the app under test.
-  void printApkPaths({String? flavor, required String buildMode}) {
+  void printApkPaths({
+    String? flavor,
+    required String buildMode,
+    required AndroidTestLayout testLayout,
+  }) {
     // Standard Android APK output paths (relative to project root)
     final baseApkPath = join('build', 'app', 'outputs', 'apk');
 
@@ -311,22 +319,28 @@ class BuildAndroidCommand extends PatrolCommand {
 
     final appApkPath = join(flavorPath, '$apkPrefix.apk');
 
-    // Test APK path - include flavor if present
+    final selfInstrumenting = testLayout == AndroidTestLayout.selfInstrumenting;
+    final testBaseApkPath = selfInstrumenting
+        ? join('build', 'patrolTest', 'outputs', 'apk')
+        : join('build', 'app', 'outputs', 'apk', 'androidTest');
+    final prefix = selfInstrumenting ? 'patrolTest' : 'app';
+    final suffix = selfInstrumenting ? '' : '-androidTest';
+    final testApkPrefix = flavor == null
+        ? '$prefix-${buildMode.toLowerCase()}'
+        : '$prefix-$flavor-${buildMode.toLowerCase()}';
     final String testApkPath;
     if (flavor != null) {
       testApkPath = join(
-        baseApkPath,
-        'androidTest',
+        testBaseApkPath,
         flavor,
         buildMode.toLowerCase(),
-        '$apkPrefix-androidTest.apk',
+        '$testApkPrefix$suffix.apk',
       );
     } else {
       testApkPath = join(
-        baseApkPath,
-        'androidTest',
+        testBaseApkPath,
         buildMode.toLowerCase(),
-        '$apkPrefix-androidTest.apk',
+        '$testApkPrefix$suffix.apk',
       );
     }
 

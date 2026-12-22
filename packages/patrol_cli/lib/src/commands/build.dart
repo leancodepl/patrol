@@ -4,14 +4,15 @@ import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/commands/build_android.dart';
 import 'package:patrol_cli/src/commands/build_ios.dart';
+import 'package:patrol_cli/src/commands/build_linux.dart';
 import 'package:patrol_cli/src/commands/build_macos.dart';
 import 'package:patrol_cli/src/commands/build_web.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
-import 'package:patrol_cli/src/reuse_build/kernel_compiler.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -29,7 +30,7 @@ class BuildCommand extends PatrolCommand {
     required WebTestBackend webTestBackend,
     required Directory projectRoot,
     required FileSystem fs,
-    required KernelCompiler kernelCompiler,
+    required LinuxTestBackend linuxTestBackend,
     required Analytics analytics,
     required CompatibilityChecker compatibilityChecker,
     required Logger logger,
@@ -41,7 +42,6 @@ class BuildCommand extends PatrolCommand {
         dartDefinesReader: dartDefinesReader,
         pubspecReader: pubspecReader,
         androidTestBackend: androidTestBackend,
-        kernelCompiler: kernelCompiler,
         compatibilityChecker: compatibilityChecker,
         analytics: analytics,
         logger: logger,
@@ -54,7 +54,6 @@ class BuildCommand extends PatrolCommand {
         dartDefinesReader: dartDefinesReader,
         pubspecReader: pubspecReader,
         iosTestBackend: iosTestBackend,
-        kernelCompiler: kernelCompiler,
         compatibilityChecker: compatibilityChecker,
         analytics: analytics,
         logger: logger,
@@ -81,6 +80,19 @@ class BuildCommand extends PatrolCommand {
         webTestBackend: webTestBackend,
         compatibilityChecker: compatibilityChecker,
         projectRoot: projectRoot,
+        fs: fs,
+        analytics: analytics,
+        logger: logger,
+      ),
+    );
+    addSubcommand(
+      BuildLinuxCommand(
+        testFinderFactory: testFinderFactory,
+        testBundler: testBundler,
+        dartDefinesReader: dartDefinesReader,
+        pubspecReader: pubspecReader,
+        linuxTestBackend: linuxTestBackend,
+        compatibilityChecker: compatibilityChecker,
         fs: fs,
         analytics: analytics,
         logger: logger,

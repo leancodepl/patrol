@@ -1,5 +1,7 @@
 import 'package:e2e_app/keys.dart';
 import 'package:file_picker/file_picker.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Exercises the native file picker, so tests can drive it with Patrol's

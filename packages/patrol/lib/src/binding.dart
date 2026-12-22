@@ -8,13 +8,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patrol/patrol.dart';
-import 'package:patrol/src/bs_coverage.dart';
+import 'package:patrol/src/constants.dart' as constants;
 import 'package:patrol/src/develop_generation.dart';
 import 'package:patrol/src/develop_view_assertion.dart';
+import 'package:patrol/src/device_farm_coverage.dart';
 import 'package:patrol/src/devtools_service_extensions/devtools_service_extensions.dart';
 import 'package:patrol/src/global_state.dart' as global_state;
-
-import 'constants.dart' as constants;
+import 'package:patrol_log/patrol_log.dart';
 
 const _success = 'success';
 
@@ -76,6 +76,35 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       _currentDartTest = global_state.currentTestFullName;
     });
 
+    if (_isDevelopMode) {
+      // The last patrolTest that runs reports the end of a develop run and
+      // keeps the app alive for Hot Restart. This does both when no test did:
+      // every test was skipped, or the last one is not a patrolTest. A failed
+      // setUpAll skips the tests of its group but still runs this.
+      tearDownAll(() async {
+        if (global_state.isDevelopRunOutcomeReported) {
+          return;
+        }
+        if (global_state.anyTestRuns && !global_state.didDevelopTestRun) {
+          PatrolLogWriter().log(
+            TestEntry(
+              name: '(setUpAll)',
+              status: TestEntryStatus.failure,
+              error: 'a setUpAll failed, so its tests did not run',
+            ),
+          );
+          global_state.markDevelopRunOutcomeReported();
+          return;
+        }
+        logDevelopRunEnd(PatrolLogWriter());
+        // A web hot restart leaves this binding alive; stop once it's stale.
+        while (!_isStaleGeneration) {
+          global_state.heartbeat();
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      });
+    }
+
     tearDown(() async {
       // _wrapTestBodyWithExceptionGatherer() intentionally leaves its
       // FlutterError.onError override installed past the end of the test
@@ -91,6 +120,12 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       // we're done reading _testResults, right before returning.
       try {
         if (_isDevelopMode) {
+          if (!global_state.isInternalTestExplorer(
+            global_state.currentTestIndividualName,
+          )) {
+            global_state.markDevelopTestRan();
+          }
+          _reportUnreportedDevelopFailure();
           // Sending results ends the test, which we don't want for Hot Restart
           return;
         }
@@ -104,10 +139,9 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
           );
         }
 
-        final nameOfRequestedTest =
-            await patrolAppService.testExecutionRequested;
+        final requestedTest = await patrolAppService.testExecutionRequested;
 
-        if (nameOfRequestedTest == _currentDartTest) {
+        if (requestedTest.name == _currentDartTest) {
           if (const bool.fromEnvironment('COVERAGE_ENABLED')) {
             postEvent('waitForCoverageCollection', {
               'mainIsolateId': Service.getIsolateId(Isolate.current),
@@ -135,7 +169,7 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
             'tearDown(): test "$testName" in group "$_currentDartTest", passed: $passed',
           );
 
-          await BrowserStackCoverage.recordTestCompleted(
+          await DeviceFarmCoverage.recordTestCompleted(
             testName: testName,
             testFilePath: _currentDartTest!,
             passed: passed,
@@ -220,6 +254,39 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
       _entrypointArgs = List.unmodifiable(value);
   List<String> _entrypointArgs = const [];
 
+  /// The phase the native side asked this process to run: `0` for the first
+  /// process of a test, `1` after the first relaunch, and so on. Tests without
+  /// phases always run in phase `0`.
+  ///
+  /// It's `null` until the native side asks for a test. `patrolSetUp`,
+  /// `patrolTearDown` and the test body run after that; a plain `setUp` can
+  /// run before it.
+  int? get currentPhaseIndex {
+    if (_isDevelopMode) {
+      // patrol develop runs every test in one process and never relaunches.
+      return 0;
+    }
+    final request = patrolAppService.currentRequest;
+    return request == null ? null : request.phaseIndex ?? 0;
+  }
+
+  /// Whether Patrol will kill the app and relaunch it for the next phase of a
+  /// phased test.
+  ///
+  /// Becomes `true` once a phase that isn't the last one passes, and stays
+  /// `true` until the app is killed. It's `false` while the current test is
+  /// failing, for example after a framework error during the phase or a
+  /// `tearDown` that threw: the test then ends without a relaunch. Check it in
+  /// `patrolTearDown` before clearing state, so the next phase still finds
+  /// that state. (A plain `tearDown` also runs for the other tests of the run
+  /// in every phase's process, so it can't protect that state.)
+  bool get willRelaunchApp =>
+      !_isDevelopMode &&
+      patrolAppService.willRelaunchApp &&
+      // Last, so it's read only inside a test: a continuation exists only
+      // there.
+      global_state.isCurrentTestPassing;
+
   /// The singleton instance of this object.
   ///
   /// Provides access to the features exposed by this class. The binding must be
@@ -242,6 +309,25 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
   void Function() _stopGatheringExceptions = () {};
 
   final DevtoolsServiceExtensions _serviceExtensions;
+
+  /// Logs the failure of a test whose body did not log it, such as one whose
+  /// `setUp` threw: `patrol mcp` ends a develop run on a failure entry.
+  void _reportUnreportedDevelopFailure() {
+    if (global_state.isInternalTestExplorer(
+          global_state.currentTestIndividualName,
+        ) ||
+        !global_state.isCurrentTestFailureUnreported) {
+      return;
+    }
+    PatrolLogWriter().log(
+      TestEntry(
+        name: global_state.currentTestFullName,
+        status: TestEntryStatus.failure,
+        error: global_state.currentTestErrors.join('\n'),
+      ),
+    );
+    global_state.markCurrentTestFailureReported();
+  }
 
   /// Temporary workaround for DevTools extension changing this value and not
   /// resetting it.
@@ -268,6 +354,19 @@ class PatrolBinding extends LiveTestWidgetsFlutterBinding {
     super.initInstances();
     _instance = this;
   }
+
+  /// Shows the app under test the default route name the native side started
+  /// the engine with, instead of the `/` flutter_test reports in its place.
+  ///
+  /// `patrolTest` calls it in a phase launched through a deep link: on
+  /// Android the engine then starts on the link's path, and `WidgetsApp` reads
+  /// it to pick its first screen. Everywhere else the stand-in stays, since on
+  /// web the native value is the page's current URL, which a hot restart in
+  /// `patrol develop` would carry over. flutter_test puts `/` back before the
+  /// next test.
+  @internal
+  void showNativeDefaultRouteName() =>
+      platformDispatcher.clearDefaultRouteNameTestValue();
 
   @override
   void initServiceExtensions() {

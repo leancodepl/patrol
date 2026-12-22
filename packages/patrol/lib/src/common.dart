@@ -2,12 +2,16 @@ import 'dart:developer';
 
 import 'package:boolean_selector/boolean_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show EditableText;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta/meta.dart';
 import 'package:patrol/src/binding.dart';
+import 'package:patrol/src/constants.dart' as constants;
+import 'package:patrol/src/custom_finders/patrol_integration_tester.dart';
 import 'package:patrol/src/develop_generation.dart';
 import 'package:patrol/src/develop_view_assertion.dart';
 import 'package:patrol/src/global_state.dart' as global_state;
+import 'package:patrol/src/phases.dart';
 import 'package:patrol/src/platform/contracts/contracts.dart';
 import 'package:patrol/src/platform/platform_automator.dart';
 import 'package:patrol_finders/patrol_finders.dart' as finders;
@@ -20,9 +24,6 @@ import 'package:test_api/src/backend/group.dart';
 /// We need [Test] to recreate test hierarchy.
 // ignore: implementation_imports
 import 'package:test_api/src/backend/test.dart';
-
-import 'constants.dart' as constants;
-import 'custom_finders/patrol_integration_tester.dart';
 
 /// Signature for callback to [patrolTest].
 typedef PatrolTesterCallback = Future<void> Function(PatrolIntegrationTester $);
@@ -90,6 +91,15 @@ void patrolTearDown(dynamic Function() body) {
 ///    },
 /// );
 /// ```
+///
+/// ### Text cursor
+///
+/// By default the text cursor doesn't blink during the test
+/// ([EditableText.debugDeterministicCursor]). On iOS, and with
+/// `CupertinoTextField` on any platform, the blink animation keeps scheduling
+/// frames, so every action that settles while a text field is focused waits
+/// several seconds and [finders.SettlePolicy.settle] can time out. Set
+/// [deterministicCursor] to false to keep the blinking cursor.
 @isTest
 void patrolTest(
   String description,
@@ -105,7 +115,10 @@ void patrolTest(
   PlatformAutomatorConfig? platformAutomatorConfig,
   LiveTestWidgetsFlutterBindingFramePolicy framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive,
+  bool deterministicCursor = true,
 }) {
+  final phasedTest = patrolPhasesOf(callback);
+
   if (constants.testDiscoveryEnabled) {
     // Build-time discovery (host `flutter test`): only register the test so it
     // shows up in the group tree. Do NOT initialize PatrolBinding (Live binding,
@@ -171,20 +184,66 @@ void patrolTest(
       // The binding claimed this generation when the program started.
       final generation = patrolBinding.developGeneration;
 
-      patrolLog.log(
-        TestEntry(
-          name: global_state.currentTestFullName,
-          status: TestEntryStatus.start,
-        ),
-      );
       final patrolTester = PatrolIntegrationTester(
         tester: widgetTester,
         config: config,
         platformAutomator: platformAutomator,
         entrypointArgs: patrolBinding.entrypointArgs,
       );
+      // The phase the native side asked for. It stays null in develop mode,
+      // where nothing asks, and on runners that can't relaunch the app.
+      int? requestedPhaseIndex;
+      if (phasedTest != null && !constants.hotRestartEnabled) {
+        final request =
+            await patrolBinding.patrolAppService.testExecutionRequested;
+        requestedPhaseIndex = request.phaseIndex;
+      }
+
+      // Later phases continue the test the first process started, so only the
+      // first one logs the start. It's logged before anything below can reject
+      // the test, so that a rejection is reported like any other failure.
+      if ((requestedPhaseIndex ?? 0) == 0) {
+        patrolLog.log(
+          TestEntry(
+            name: global_state.currentTestFullName,
+            status: TestEntryStatus.start,
+          ),
+        );
+      }
+
       try {
-        await callback(patrolTester);
+        var callbackToRun = callback;
+        var phaseIndex = 0;
+        if (phasedTest != null) {
+          if (constants.hotRestartEnabled) {
+            throw UnsupportedError(
+              'Phased Patrol tests are not supported in develop mode',
+            );
+          }
+          if (const bool.fromEnvironment('COVERAGE_ENABLED') &&
+              phasedTest.phases.length > 1) {
+            throw UnsupportedError(
+              'Phased Patrol tests with more than one phase are not supported '
+              'with --coverage',
+            );
+          }
+          phaseIndex = phasedTest.phaseIndexFor(requestedPhaseIndex);
+          final phase = phasedTest.phaseAt(phaseIndex);
+          callbackToRun = phase.callback;
+          if (phase.launch.url != null) {
+            // The native side opened this process through the phase's link.
+            patrolBinding.showNativeDefaultRouteName();
+          }
+        }
+
+        await runWithDeterministicCursor(
+          enabled: deterministicCursor,
+          body: () => callbackToRun(patrolTester),
+        );
+        final continuation = phasedTest?.continuationAfter(phaseIndex);
+        if (continuation != null) {
+          patrolBinding.patrolAppService.setContinuation(continuation);
+        }
       } catch (err, st) {
         // Capture the failing screen before teardown pumps the next frame.
         if (constants.screenshotOnFailureEnabled) {
@@ -205,6 +264,7 @@ void patrolTest(
               status: TestEntryStatus.failure,
             ),
           );
+          global_state.markCurrentTestFailureReported();
         }
         rethrow;
       }
@@ -227,6 +287,7 @@ void patrolTest(
             error: caughtException.toString(),
           ),
         );
+        global_state.markCurrentTestFailureReported();
       }
 
       if (constants.hotRestartEnabled) {
@@ -244,18 +305,8 @@ void patrolTest(
 
       if (constants.hotRestartEnabled &&
           global_state.isCurrentTestLastInGroup) {
-        // Patrol log that test is finished
-        // If test fails this code will not be executed
-        patrolLog
-          ..log(
-            LogEntry(
-              message:
-                  'All tests were executed. Press "r" to start again or "q" to quit',
-            ),
-          )
-          ..log(
-            ConfigEntry(config: const {ConfigEntry.developCompletedKey: true}),
-          );
+        // A failing test does not get here.
+        logDevelopRunEnd(patrolLog);
         // Wait indefinitely in develop mode after the last test, reporting
         // exceptions from manual interactions as they happen. On web, bail out
         // once a newer hot-restart generation claims the app or the engine
@@ -278,6 +329,37 @@ void patrolTest(
       }
     },
   );
+}
+
+/// Runs [body] with [EditableText.debugDeterministicCursor] set to [enabled],
+/// then restores the previous value.
+@internal
+Future<void> runWithDeterministicCursor({
+  required bool enabled,
+  required Future<void> Function() body,
+}) async {
+  final previous = EditableText.debugDeterministicCursor;
+  EditableText.debugDeterministicCursor = enabled;
+  try {
+    await body();
+  } finally {
+    EditableText.debugDeterministicCursor = previous;
+  }
+}
+
+/// Logs that every test of a develop run has run, which `patrol develop` and
+/// `patrol mcp` wait for.
+@internal
+void logDevelopRunEnd(PatrolLogWriter patrolLog) {
+  patrolLog
+    ..log(
+      LogEntry(
+        message:
+            'All tests were executed. Press "r" to start again or "q" to quit',
+      ),
+    )
+    ..log(ConfigEntry(config: const {ConfigEntry.developCompletedKey: true}));
+  global_state.markDevelopRunOutcomeReported();
 }
 
 /// Creates a DartGroupEntry by visiting the subgroups of [parentGroup].

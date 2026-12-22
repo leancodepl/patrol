@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
-import 'exceptions.dart';
-import 'extensions.dart';
-import 'internals.dart';
+import 'package:adb/src/exceptions.dart';
+import 'package:adb/src/extensions.dart';
+import 'package:adb/src/internals.dart';
 
 /// Provides Dart interface for common Android Debug Bridge features.
 ///
@@ -12,8 +12,14 @@ import 'internals.dart';
 ///  * https://developer.android.com/studio/command-line/adb
 class Adb {
   /// Creates a new [Adb] instance.
-  Adb({AdbInternals adbInternals = const AdbInternals()})
-    : _adbInternals = adbInternals;
+  ///
+  /// [readyTimeout] bounds each wait for the ADB server or a device service,
+  /// which then throws [AdbTimeout]. It applies when [adbInternals] is not
+  /// given.
+  Adb({
+    AdbInternals? adbInternals,
+    Duration readyTimeout = const Duration(minutes: 2),
+  }) : _adbInternals = adbInternals ?? AdbInternals(readyTimeout: readyTimeout);
 
   /// Initializes this [Adb] instance.
   ///
@@ -98,7 +104,7 @@ class Adb {
   }) async {
     await _adbInternals.ensureServerRunning();
 
-    return io.Process.run('adb', [
+    return await io.Process.run('adb', [
       if (device != null && device.isNotEmpty) ...['-s', device],
       'pull',
       source,
@@ -121,7 +127,7 @@ class Adb {
   }) async {
     await _adbInternals.ensureServerRunning();
 
-    return io.Process.run('adb', [
+    return await io.Process.run('adb', [
       if (device != null && device.isNotEmpty) ...['-s', device],
       'shell',
       'rm',

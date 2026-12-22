@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Add `isLinux` getter to `PatrolTester`. (#3308)
+- Fix `enterText()` on web dropping the text when the field lost focus after an earlier entry. (#3540)
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+
+## 4.0.0-dev.1
+
 - Add `PatrolTesterConfig.dragWithoutFling`. When true, scrolling methods such as `scrollTo()`
   end each drag without a fling and cover 3 steps per drag, so they no longer wait for the scroll
   to coast to a stop between drags. Off by default; `scrollTo()`, `scrollUntilVisible()`,
@@ -8,6 +14,15 @@
 - **Breaking:** `PatrolTester.pumpAndSettle()` returns `Future<int>`, the number of pumped frames,
   like `WidgetTester.pumpAndSettle()`. Overrides, implementations and mocks of it must return
   `Future<int>`. (#3414)
+- Fix `PatrolFinder.matches()` throwing a `TypeError` on chained finders (`$(#a).$(#b)`) and on
+  `first`, `last` and `at()`. They now skip offstage widgets, like the finder itself; simple
+  finders behave as before and also match offstage widgets. (#3433)
+- **Breaking:** `PatrolTester.pumpWidget()` takes `duration` and `phase` as named parameters, like
+  `pumpWidgetAndSettle()`, and gets `wrapWithView` from `WidgetTester.pumpWidget()`. Callers,
+  overrides and mocks must pass them by name; overrides must also take `wrapWithView`. (#3433)
+- **Breaking:** `PatrolTester.pumpWidgetAndSettle()` returns `Future<int>`, the number of frames
+  pumped while settling, and gets `wrapWithView`. Overrides, implementations and mocks of it must
+  return `Future<int>`, and overrides must take `wrapWithView`. (#3433)
 
 ## 3.7.1
 

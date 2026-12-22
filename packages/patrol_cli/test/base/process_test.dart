@@ -1,12 +1,13 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dispose_scope/dispose_scope.dart' hide ProcessDisposed;
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/process.dart';
+import 'package:platform/testing.dart' show TestNativePlatform;
 import 'package:test/test.dart';
 
 import '../src/mocks.dart';
+import '../src/processes.dart';
 
 /// Starts a process that stays alive until killed and keeps a child of its own -
 /// the shape of every wrapped process patrol starts (`cmd.exe /c`, `fvm`).
@@ -17,41 +18,16 @@ Future<Process> _startSleeper() {
   return Process.start('sh', ['-c', 'sleep 120 & wait']);
 }
 
-Future<List<int>> _pidsFrom(String executable, List<String> arguments) async {
-  final result = await Process.run(executable, arguments);
-
-  return LineSplitter.split(
-    result.stdout as String,
-  ).map((line) => int.tryParse(line.trim())).nonNulls.toList();
-}
-
 /// PIDs of the processes [pid] spawned, as reported by the OS.
 Future<List<int>> _childrenOf(int pid) {
   if (!Platform.isWindows) {
-    return _pidsFrom('pgrep', ['-P', '$pid']);
+    return pidsFrom('pgrep', ['-P', '$pid']);
   }
   final command =
       'Get-CimInstance Win32_Process -Filter "ParentProcessId = $pid"'
       ' | Select-Object -ExpandProperty ProcessId';
 
-  return _pidsFrom('powershell.exe', ['-NoProfile', '-Command', command]);
-}
-
-Future<bool> _isAlive(int pid) async {
-  if (!Platform.isWindows) {
-    final result = await Process.run('kill', ['-0', '$pid']);
-    return result.exitCode == 0;
-  }
-  final command =
-      'Get-Process -Id $pid -ErrorAction SilentlyContinue'
-      ' | Select-Object -ExpandProperty Id';
-  final alive = await _pidsFrom('powershell.exe', [
-    '-NoProfile',
-    '-Command',
-    command,
-  ]);
-
-  return alive.contains(pid);
+  return pidsFrom('powershell.exe', ['-NoProfile', '-Command', command]);
 }
 
 void main() {
@@ -90,7 +66,7 @@ void main() {
 
       await scope.dispose();
 
-      await _expectGone(children);
+      await expectGone(children);
     });
 
     test('tells the caller when it kills a running process', () async {
@@ -180,7 +156,39 @@ void main() {
       await process.killTree();
 
       await expectLater(process.exitCode, completes);
-      await _expectGone(children);
+      await expectGone(children);
+    });
+  });
+
+  group('watchStopSignals', () {
+    // SIGTERM cannot be watched on Windows: it throws an async SignalException
+    // that no try/catch sees, so a server watching it there would crash.
+    test('watches SIGINT and SIGTERM elsewhere', testOn: '!windows', () {
+      final subscriptions = watchStopSignals(
+        (_) {},
+        platform: TestNativePlatform(operatingSystem: 'linux'),
+      );
+      addTearDown(() {
+        for (final subscription in subscriptions) {
+          subscription.cancel();
+        }
+      });
+
+      expect(subscriptions, hasLength(2));
+    });
+
+    test('watches only SIGINT on Windows', () {
+      final subscriptions = watchStopSignals(
+        (_) {},
+        platform: TestNativePlatform(operatingSystem: 'windows'),
+      );
+      addTearDown(() {
+        for (final subscription in subscriptions) {
+          subscription.cancel();
+        }
+      });
+
+      expect(subscriptions, hasLength(1));
     });
   });
 }
@@ -198,19 +206,4 @@ Future<List<int>> _waitForChildren(int pid) async {
     reason: 'no child was spawned, so this proves nothing',
   );
   return children;
-}
-
-/// Waits for every one of [pids] to be gone. A killed child stays visible until
-/// it is reaped, so a single check can still see it.
-Future<void> _expectGone(List<int> pids) async {
-  for (final pid in pids) {
-    var alive = true;
-    for (var i = 0; i < 50 && alive; i++) {
-      alive = await _isAlive(pid);
-      if (alive) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-    }
-    expect(alive, isFalse, reason: 'child $pid is still running');
-  }
 }

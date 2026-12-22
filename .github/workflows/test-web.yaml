@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flutter-version: ['3.44.x']
+        flutter-version: ['3.50.x']
         flutter-channel: ['stable']
 
     defaults:
@@ -79,11 +79,8 @@ jobs:
       - name: Preload Flutter artifacts
         run: flutter precache --web
 
-      - name: Set up Melos and activate workspace
-        working-directory: .
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
 
       - name: Set up Patrol CLI
         working-directory: packages/patrol_cli
@@ -94,7 +91,7 @@ jobs:
         run: |
           TESTS_EXIT_CODE=0
           # Do not use tags here, tags do not work with patrol web tests
-          patrol test --target patrol_test/web/ -d chrome --verbose --web-headless true --web-workers 1 --web-locale en-US || TESTS_EXIT_CODE=$?
+          patrol test --target patrol_test/web/ -d chrome --verbose --web-headless --web-workers 1 --web-locale en-US || TESTS_EXIT_CODE=$?
 
           echo "TESTS_EXIT_CODE=$TESTS_EXIT_CODE" >> "$GITHUB_OUTPUT"
           exit $TESTS_EXIT_CODE

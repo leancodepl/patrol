@@ -712,10 +712,10 @@ class Automator private constructor() {
         delay()
     }
 
-    fun tapOnNotification(selector: UiSelector, bySelector: BySelector, timeout: Long? = null) {
+    fun tapOnNotification(selector: UiSelector, bySelector: BySelector, index: Int, timeout: Long? = null) {
         Logger.d("tapOnNotification()")
 
-        if (waitForView(bySelector, 0, timeout) == null) {
+        if (waitForView(bySelector, index, timeout) == null) {
             throw UiObjectNotFoundException("$bySelector")
         }
         val obj = uiDevice.findObject(selector)
@@ -832,7 +832,7 @@ class Automator private constructor() {
         currentLatitude = latitude
         currentLongitude = longitude
 
-        executeShellCommand("appops set $packageName android:mock_location allow")
+        executeShellCommand("appops set ${targetContext.packageName} android:mock_location allow")
         val locationManager = targetContext.getSystemService(LOCATION_SERVICE) as LocationManager
 
         val mockLocationProvider = LocationManager.GPS_PROVIDER

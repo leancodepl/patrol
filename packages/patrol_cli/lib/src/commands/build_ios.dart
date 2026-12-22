@@ -6,6 +6,7 @@ import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
+import 'package:patrol_cli/src/commands/dart_define_utils.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/test_discovery_mode.dart';
@@ -13,8 +14,6 @@ import 'package:patrol_cli/src/dart_defines_reader.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
-import 'package:patrol_cli/src/reuse_build/kernel_compiler.dart';
-import 'package:patrol_cli/src/reuse_build/native_fingerprint.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -26,7 +25,6 @@ class BuildIOSCommand extends PatrolCommand {
     required this._dartDefinesReader,
     required this._pubspecReader,
     required this._iosTestBackend,
-    required this._kernelCompiler,
     required this._analytics,
     required this._logger,
     required this._compatibilityChecker,
@@ -59,7 +57,6 @@ class BuildIOSCommand extends PatrolCommand {
   final DartDefinesReader _dartDefinesReader;
   final PubspecReader _pubspecReader;
   final IOSTestBackend _iosTestBackend;
-  final KernelCompiler _kernelCompiler;
   final CompatibilityChecker _compatibilityChecker;
 
   final Analytics _analytics;
@@ -118,6 +115,10 @@ class BuildIOSCommand extends PatrolCommand {
     }
     if (excludeTags != null) {
       _logger.detail('Received exclude tag(s): $excludeTags');
+    }
+    final kernelOnly = boolArg('kernel-only');
+    if (kernelOnly && buildMode != BuildMode.debug) {
+      throwToolExit('--kernel-only works only in debug mode');
     }
     if (boolArg('generate-bundle')) {
       _testBundler.createTestBundle(testDirectory, targets, tags, excludeTags);
@@ -215,32 +216,37 @@ class BuildIOSCommand extends PatrolCommand {
       throwToolExit('Full isolation is only supported on iOS Simulator');
     }
 
-    if (boolArg('kernel-only')) {
-      if (buildMode.name != 'debug') {
-        throwToolExit('--kernel-only needs a debug build.');
-      }
-      final kernel = await _kernelCompiler.compile(
-        flutterOpts,
-        platform: ReusePlatform.iosSimulator,
+    if (kernelOnly && iosOpts.emitTestManifest) {
+      throwToolExit(
+        '--kernel-only works only with runtime discovery '
+        '(--no-emit-test-manifest)',
       );
-      _logger.info(
-        '${kernel.path} (kernel_blob.bin, goes to '
-        'Frameworks/App.framework/flutter_assets/ in Runner.app and in the UI '
-        'test runner)',
-      );
-      return 0;
     }
 
     try {
-      await _iosTestBackend.build(iosOpts);
-      printBinaryPaths(
-        simulator: iosOpts.simulator,
-        buildMode: flutterOpts.buildMode.xcodeName,
-      );
-      await _printXcTestRunPath(
-        simulator: iosOpts.simulator,
-        scheme: iosOpts.scheme,
-      );
+      if (kernelOnly) {
+        final kernel = await _iosTestBackend.buildKernel(
+          iosOpts,
+          dartDefines: mergeDartDefines(
+            dartDefineFromFilePaths,
+            dartDefines,
+            _dartDefinesReader,
+          ),
+          appVersion: _pubspecReader.getAppVersion(),
+          defaultFlavor: _pubspecReader.getDefaultFlavor(),
+        );
+        _logger.info('${kernel.path} (app.dill)');
+      } else {
+        await _iosTestBackend.build(iosOpts);
+        printBinaryPaths(
+          simulator: iosOpts.simulator,
+          buildMode: flutterOpts.buildMode.xcodeName,
+        );
+        await _printXcTestRunPath(
+          simulator: iosOpts.simulator,
+          scheme: iosOpts.scheme,
+        );
+      }
     } catch (err, st) {
       _logger
         ..err('$err')

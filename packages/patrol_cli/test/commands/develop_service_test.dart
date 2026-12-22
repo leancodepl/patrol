@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/commands/develop_options.dart';
 import 'package:patrol_cli/src/commands/develop_service.dart';
@@ -30,6 +32,7 @@ void main() {
     late MockIOSTestBackend iosTestBackend;
     late MockMacOSTestBackend macosTestBackend;
     late MockWebTestBackend webTestBackend;
+    late MockLinuxTestBackend linuxTestBackend;
     late MockFlutterTool flutterTool;
     late MockLogger logger;
 
@@ -71,6 +74,7 @@ void main() {
           appServerPort: 8080,
           testServerPort: 8081,
           uninstall: false,
+          testLayout: AndroidTestLayout.selfInstrumenting,
         ),
       );
       registerFallbackValue(
@@ -108,9 +112,13 @@ void main() {
       compatibilityChecker = MockCompatibilityChecker();
       pubspecReader = MockPubspecReader();
       androidTestBackend = MockAndroidTestBackend();
+      when(
+        () => androidTestBackend.detectTestLayout(),
+      ).thenReturn(AndroidTestLayout.selfInstrumenting);
       iosTestBackend = MockIOSTestBackend();
       macosTestBackend = MockMacOSTestBackend();
       webTestBackend = MockWebTestBackend();
+      linuxTestBackend = MockLinuxTestBackend();
       flutterTool = MockFlutterTool();
       logger = MockLogger();
 
@@ -164,6 +172,7 @@ void main() {
           iosTestBackend: iosTestBackend,
           macosTestBackend: macosTestBackend,
           webTestBackend: webTestBackend,
+          linuxTestBackend: linuxTestBackend,
           flutterTool: flutterTool,
           logger: logger,
           stdin: const Stream.empty(),
@@ -275,12 +284,9 @@ void main() {
 
         _lastResult = null;
 
-        unawaited(
-          buildService().run(options).catchError((Object _) {
-            // The failure is rethrown by run(); swallow it here since the
-            // assertion is on the reported result, not on run()'s error.
-          }),
-        );
+        // The failure is rethrown by run(); swallow it here since the
+        // assertion is on the reported result, not on run()'s error.
+        buildService().run(options).ignore();
 
         await Future<void>.delayed(const Duration(milliseconds: 10));
         backendExit.completeError(Exception('boom'));
@@ -303,7 +309,7 @@ void main() {
         );
       });
 
-      unawaited(buildService().run(options).catchError((Object _) {}));
+      buildService().run(options).ignore();
 
       expect((await built.future).emitTestManifest, isFalse);
     });
@@ -330,7 +336,7 @@ void main() {
           );
         });
 
-        unawaited(buildService().run(options).catchError((Object _) {}));
+        buildService().run(options).ignore();
 
         expect((await built.future).emitTestManifest, isTrue);
       },
@@ -360,7 +366,7 @@ void main() {
         built.complete(invocation.positionalArguments.first as IOSAppOptions);
       });
 
-      unawaited(buildService().run(options).catchError((Object _) {}));
+      buildService().run(options).ignore();
 
       expect((await built.future).emitTestManifest, isTrue);
     });
@@ -377,25 +383,181 @@ void main() {
         );
       });
 
-      unawaited(
-        buildService()
-            .run(
-              const DevelopOptions(
-                target: 'onboarding_test.dart',
-                flutterCommand: FlutterCommand('flutter'),
-                buildMode: BuildMode.debug,
-                testServerPort: 8081,
-                appServerPort: 8080,
-                generateBundle: false,
-                uninstall: false,
-                checkCompatibility: false,
-                emitTestManifest: false,
-              ),
-            )
-            .catchError((Object _) {}),
-      );
+      buildService()
+          .run(
+            const DevelopOptions(
+              target: 'onboarding_test.dart',
+              flutterCommand: FlutterCommand('flutter'),
+              buildMode: BuildMode.debug,
+              testServerPort: 8081,
+              appServerPort: 8080,
+              generateBundle: false,
+              uninstall: false,
+              checkCompatibility: false,
+              emitTestManifest: false,
+            ),
+          )
+          .ignore();
 
       expect((await built.future).emitTestManifest, isFalse);
+    });
+
+    test('hotRestartReady fails with why flutter attach exited', () async {
+      when(
+        () => webTestBackend.hotRestartReady,
+      ).thenAnswer((_) => Completer<void>().future);
+      when(
+        () => flutterTool.hotRestartReady,
+      ).thenAnswer((_) => Completer<void>().future);
+      when(() => flutterTool.attachFailed).thenAnswer(
+        (_) async =>
+            'Hot Restart is not available: `flutter attach` exited '
+            'with code 64',
+      );
+
+      await expectLater(
+        buildService().hotRestartReady,
+        throwsA(
+          isA<ToolExit>().having(
+            (e) => e.message,
+            'message',
+            contains('exited with code 64'),
+          ),
+        ),
+      );
+    });
+
+    test('hotRestartReady completes once flutter attach is ready', () async {
+      when(
+        () => webTestBackend.hotRestartReady,
+      ).thenAnswer((_) => Completer<void>().future);
+      when(() => flutterTool.hotRestartReady).thenAnswer((_) async {});
+      when(
+        () => flutterTool.attachFailed,
+      ).thenAnswer((_) => Completer<String>().future);
+
+      await expectLater(buildService().hotRestartReady, completes);
+    });
+
+    test('hotRestartReady fails at once when flutter attach died after '
+        'attaching', () async {
+      when(
+        () => webTestBackend.hotRestartReady,
+      ).thenAnswer((_) => Completer<void>().future);
+      when(
+        () => flutterTool.hotRestartReady,
+      ).thenAnswer((_) => Future<void>.value());
+      when(() => flutterTool.attachFailure).thenReturn(
+        'Hot Restart is not available: `flutter attach` exited with code 1',
+      );
+      when(
+        () => flutterTool.attachFailed,
+      ).thenAnswer((_) => Completer<String>().future);
+
+      await expectLater(
+        buildService().hotRestartReady,
+        throwsA(
+          isA<ToolExit>().having(
+            (e) => e.message,
+            'message',
+            contains('exited with code 1'),
+          ),
+        ),
+      );
+    });
+
+    group('on Linux', () {
+      const linuxDevice = Device(
+        name: 'Linux',
+        id: 'linux',
+        targetPlatform: TargetPlatform.linux,
+        real: true,
+      );
+
+      setUpAll(() {
+        registerFallbackValue(
+          const LinuxAppOptions(
+            flutter: FlutterAppOptions(
+              command: FlutterCommand('flutter'),
+              target: 'patrol_test/test_bundle.dart',
+              flavor: null,
+              buildMode: BuildMode.debug,
+              dartDefines: <String, String>{},
+              dartDefineFromFilePaths: <String>[],
+              buildName: null,
+              buildNumber: null,
+            ),
+            appServerPort: 8080,
+          ),
+        );
+        registerFallbackValue(MockFlutterTool());
+        registerFallbackValue(const Stream<List<int>>.empty());
+      });
+
+      setUp(() {
+        when(
+          () => deviceFinder.find(
+            any(),
+            flutterCommand: any(named: 'flutterCommand'),
+          ),
+        ).thenAnswer((_) async => [linuxDevice]);
+      });
+
+      test('runs the app with the Linux backend and never calls flutter '
+          'attach', () async {
+        LinuxAppOptions? developOptions;
+        when(
+          () => linuxTestBackend.develop(
+            any(),
+            any(),
+            any(),
+            stdin: any(named: 'stdin'),
+            showFlutterLogs: any(named: 'showFlutterLogs'),
+            hideTestSteps: any(named: 'hideTestSteps'),
+            clearTestSteps: any(named: 'clearTestSteps'),
+            onLogEntry: any(named: 'onLogEntry'),
+          ),
+        ).thenAnswer((invocation) async {
+          developOptions = invocation.positionalArguments[1] as LinuxAppOptions;
+        });
+
+        _lastResult = null;
+        // Completes on its own: nothing waits for `flutter attach`.
+        await buildService().run(
+          const DevelopOptions(
+            target: 'onboarding_test.dart',
+            flutterCommand: FlutterCommand('flutter'),
+            buildMode: BuildMode.debug,
+            flavor: 'staging',
+            testServerPort: 8081,
+            appServerPort: 8080,
+            generateBundle: false,
+            uninstall: false,
+            checkCompatibility: false,
+          ),
+        );
+
+        expect(_lastResult?.success, isTrue);
+        expect(developOptions?.flutter.flavor, 'staging');
+        expect(
+          developOptions?.flutter.dartDefines['PATROL_HOT_RESTART'],
+          'true',
+        );
+        verifyNever(
+          () => flutterTool.attachForHotRestart(
+            flutterCommand: any(named: 'flutterCommand'),
+            deviceId: any(named: 'deviceId'),
+            target: any(named: 'target'),
+            appId: any(named: 'appId'),
+            dartDefines: any(named: 'dartDefines'),
+            openDevtools: any(named: 'openDevtools'),
+            attachUsingUrl: any(named: 'attachUsingUrl'),
+            debugUrl: any(named: 'debugUrl'),
+            forwardFlutterLogs: any(named: 'forwardFlutterLogs'),
+            onQuit: any(named: 'onQuit'),
+          ),
+        );
+      });
     });
 
     group('with prebuilt APKs', () {
@@ -575,6 +737,38 @@ void main() {
         },
       );
 
+      test("fails with attach's exit code when attach dies first", () async {
+        const stderrLine = 'Could not find an option named "--flavor".';
+        when(() => flutterTool.attachExitCode).thenReturn(64);
+        when(() => flutterTool.attachFailure).thenReturn(
+          'Hot Restart is not available: `flutter attach` exited with code '
+          '64:\n\t$stderrLine',
+        );
+        attachCompleter.complete();
+
+        await expectLater(
+          buildService().run(prebuiltOptions),
+          throwsA(
+            isA<ToolExit>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('exited with code 64'),
+                contains('requested target'),
+                isNot(contains(stderrLine)),
+              ),
+            ),
+          ),
+        );
+        verifyNever(() => logger.err(any(that: contains('please report it'))));
+        verifyNever(
+          () => flutterTool.hotRestart(
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        );
+      });
+
       test('is rejected on non-Android devices', () async {
         const iosDevice = Device(
           name: 'iPhone',
@@ -595,6 +789,433 @@ void main() {
         );
         verifyNever(() => androidTestBackend.build(any()));
       });
+    });
+
+    group('restartInto', () {
+      const bundlingOptions = DevelopOptions(
+        target: 'onboarding_test.dart',
+        flutterCommand: FlutterCommand('flutter'),
+        buildMode: BuildMode.debug,
+        testServerPort: 8081,
+        appServerPort: 8080,
+        uninstall: false,
+        checkCompatibility: false,
+      );
+
+      late File bundle;
+      void Function(Entry entry)? backendOnLogEntry;
+      void Function()? restartCompleted;
+      void Function(String compilerOutput)? restartFailed;
+
+      setUp(() {
+        bundle = MemoryFileSystem().file('patrol_test/test_bundle.dart')
+          ..createSync(recursive: true);
+        backendOnLogEntry = null;
+        restartCompleted = null;
+        restartFailed = null;
+
+        when(
+          () => testFinder.findTest('b_test.dart', any()),
+        ).thenReturn('patrol_test/b_test.dart');
+        when(() => testBundler.getBundledTestFile(any())).thenReturn(bundle);
+        when(
+          () => testBundler.createDevelopTestBundle(any(), any()),
+        ).thenAnswer((invocation) {
+          bundle.writeAsStringSync(
+            'bundle of ${invocation.positionalArguments[1]}',
+          );
+        });
+        when(
+          () => androidTestBackend.execute(
+            any(),
+            any(),
+            interruptible: any(named: 'interruptible'),
+            showFlutterLogs: any(named: 'showFlutterLogs'),
+            hideTestSteps: any(named: 'hideTestSteps'),
+            flavor: any(named: 'flavor'),
+            clearTestSteps: any(named: 'clearTestSteps'),
+            onLogEntry: any(named: 'onLogEntry'),
+          ),
+        ).thenAnswer((invocation) {
+          backendOnLogEntry =
+              invocation.namedArguments[#onLogEntry]
+                  as void Function(Entry entry)?;
+          return Completer<void>().future;
+        });
+        when(
+          () => flutterTool.attachForHotRestart(
+            flutterCommand: any(named: 'flutterCommand'),
+            deviceId: any(named: 'deviceId'),
+            target: any(named: 'target'),
+            appId: any(named: 'appId'),
+            dartDefines: any(named: 'dartDefines'),
+            openDevtools: any(named: 'openDevtools'),
+            attachUsingUrl: any(named: 'attachUsingUrl'),
+            debugUrl: any(named: 'debugUrl'),
+            forwardFlutterLogs: any(named: 'forwardFlutterLogs'),
+            removeAdbForwards: any(named: 'removeAdbForwards'),
+            onQuit: any(named: 'onQuit'),
+          ),
+        ).thenAnswer((_) => Completer<void>().future);
+        when(
+          () => flutterTool.hotRestart(
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        ).thenAnswer((invocation) {
+          restartCompleted =
+              invocation.namedArguments[#onCompleted] as void Function()?;
+          restartFailed =
+              invocation.namedArguments[#onFailed]
+                  as void Function(String compilerOutput)?;
+        });
+      });
+
+      Future<DevelopService> startSession({
+        DevelopOptions options = bundlingOptions,
+        void Function(Entry entry)? onLogEntry,
+      }) async {
+        final service = buildService(onLogEntry: onLogEntry ?? (_) {});
+        unawaited(service.run(options));
+        await _waitFor(() => backendOnLogEntry != null);
+        return service;
+      }
+
+      test('rewrites the bundle and hot restarts into the new test', () async {
+        final service = await startSession();
+        expect(bundle.readAsStringSync(), contains('onboarding_test.dart'));
+
+        final switched = service.restartInto('b_test.dart');
+        await _waitFor(() => restartCompleted != null);
+        expect(bundle.readAsStringSync(), 'bundle of patrol_test/b_test.dart');
+
+        restartCompleted!();
+        expect(await switched, isNull);
+      });
+
+      test(
+        'drops log entries until the restart into the new test completes',
+        () async {
+          final received = <Entry>[];
+          final service = await startSession(onLogEntry: received.add);
+          final entry = LogEntry(message: 'from the replaced test');
+
+          final switched = service.restartInto('b_test.dart');
+          await _waitFor(() => restartCompleted != null);
+          backendOnLogEntry!(entry);
+          expect(received, isEmpty);
+
+          restartCompleted!();
+          await switched;
+          backendOnLogEntry!(entry);
+          expect(received, [entry]);
+        },
+      );
+
+      test('restores the previous bundle and returns the compiler output when '
+          'the restart is rejected', () async {
+        final service = await startSession();
+        final previous = bundle.readAsStringSync();
+
+        final switched = service.restartInto('b_test.dart');
+        await _waitFor(() => restartFailed != null);
+        restartFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
+
+        final failure = await switched;
+        expect(
+          failure?.message,
+          "b_test.dart:3:1: Error: Expected ';' after this.",
+        );
+        expect(failure?.kind, RestartFailureKind.rejected);
+        expect(bundle.readAsStringSync(), previous);
+      });
+
+      test('keeps a switch that outlives its wait in flight until it '
+          'finishes', () async {
+        final received = <Entry>[];
+        final service = await startSession(onLogEntry: received.add);
+        final entry = LogEntry(message: 'from the replaced test');
+
+        final failure = await service.restartInto(
+          'b_test.dart',
+          timeout: const Duration(milliseconds: 50),
+        );
+        expect(failure?.kind, RestartFailureKind.timedOut);
+        expect(
+          (await service.restartInto('c_test.dart'))?.kind,
+          RestartFailureKind.busy,
+        );
+        backendOnLogEntry!(entry);
+        expect(received, isEmpty);
+
+        restartCompleted!();
+        expect(await failure!.settled, isNull);
+        expect(bundle.readAsStringSync(), 'bundle of patrol_test/b_test.dart');
+        backendOnLogEntry!(entry);
+        expect(received, [entry]);
+      });
+
+      test('restores the previous bundle when a switch that outlived its wait '
+          'is rejected', () async {
+        final service = await startSession();
+        final previous = bundle.readAsStringSync();
+
+        final failure = await service.restartInto(
+          'b_test.dart',
+          timeout: const Duration(milliseconds: 50),
+        );
+        restartFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
+
+        final late = await failure!.settled;
+        expect(late?.kind, RestartFailureKind.rejected);
+        expect(bundle.readAsStringSync(), previous);
+      });
+
+      test('restartCurrent returns the compiler output of a rejected restart '
+          'and keeps the bundle', () async {
+        final service = await startSession();
+        final previous = bundle.readAsStringSync();
+
+        final restarted = service.restartCurrent();
+        await _waitFor(() => restartFailed != null);
+        restartFailed!("a_test.dart:3:1: Error: Expected ';' after this.");
+
+        final failure = await restarted;
+        expect(
+          failure?.message,
+          "a_test.dart:3:1: Error: Expected ';' after this.",
+        );
+        expect(failure?.kind, RestartFailureKind.rejected);
+        expect(bundle.readAsStringSync(), previous);
+      });
+
+      test('restartCurrent reports a restart that outlives its wait as timed '
+          'out', () async {
+        final service = await startSession();
+
+        final failure = await service.restartCurrent(
+          timeout: const Duration(milliseconds: 50),
+        );
+
+        expect(failure?.kind, RestartFailureKind.timedOut);
+      });
+
+      test('restartCurrent returns null once the restart completes', () async {
+        final service = await startSession();
+
+        final restarted = service.restartCurrent();
+        await _waitFor(() => restartCompleted != null);
+        restartCompleted!();
+
+        expect(await restarted, isNull);
+      });
+
+      test('replaces flutter attach when the dart-defines change', () async {
+        Map<String, String>? reattachedWith;
+        void Function()? reattachCompleted;
+        when(
+          () => flutterTool.reattach(
+            dartDefines: any(named: 'dartDefines'),
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        ).thenAnswer((invocation) async {
+          reattachedWith =
+              invocation.namedArguments[#dartDefines] as Map<String, String>;
+          reattachCompleted =
+              invocation.namedArguments[#onCompleted] as void Function()?;
+        });
+        final service = await startSession();
+
+        final switched = service.restartInto(
+          'b_test.dart',
+          dartDefines: {'API_URL': 'https://staging.example.com'},
+        );
+        await _waitFor(() => reattachCompleted != null);
+        reattachCompleted!();
+
+        expect(await switched, isNull);
+        expect(
+          reattachedWith,
+          containsPair('API_URL', 'https://staging.example.com'),
+        );
+        expect(reattachedWith, containsPair('PATROL_HOT_RESTART', 'true'));
+        expect(restartCompleted, isNull, reason: 'no plain hot restart');
+        expect(
+          service.changesDartDefines({
+            'API_URL': 'https://staging.example.com',
+          }),
+          isFalse,
+        );
+      });
+
+      test('keeps the new dart-defines when the restart through the replaced '
+          'flutter attach fails', () async {
+        void Function(String compilerOutput)? reattachFailed;
+        when(
+          () => flutterTool.reattach(
+            dartDefines: any(named: 'dartDefines'),
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        ).thenAnswer((invocation) async {
+          reattachFailed =
+              invocation.namedArguments[#onFailed]
+                  as void Function(String compilerOutput)?;
+        });
+        final service = await startSession();
+
+        final switched = service.restartInto(
+          'b_test.dart',
+          dartDefines: {'API_URL': 'two'},
+        );
+        await _waitFor(() => reattachFailed != null);
+        reattachFailed!("b_test.dart:3:1: Error: Expected ';' after this.");
+
+        expect((await switched)?.message, contains('Error'));
+        expect(service.changesDartDefines({'API_URL': 'two'}), isFalse);
+      });
+
+      test('refuses a switch while another one is still running', () async {
+        final service = await startSession();
+
+        final first = service.restartInto('b_test.dart');
+        await _waitFor(() => restartCompleted != null);
+        final busy = await service.restartInto('b_test.dart');
+        expect(busy?.message, contains('still running'));
+        expect(busy?.kind, RestartFailureKind.busy);
+
+        restartCompleted!();
+        expect(await first, isNull);
+      });
+
+      test('switches a web session through the web backend', () async {
+        registerFallbackValue(
+          const WebAppOptions(
+            flutter: FlutterAppOptions(
+              command: FlutterCommand('flutter'),
+              target: 'patrol_test/test_bundle.dart',
+              flavor: null,
+              buildMode: BuildMode.debug,
+              dartDefines: <String, String>{},
+              dartDefineFromFilePaths: <String>[],
+              buildName: null,
+              buildNumber: null,
+            ),
+          ),
+        );
+        registerFallbackValue(MockFlutterTool());
+        registerFallbackValue(const Stream<List<int>>.empty());
+        void Function()? webRestartCompleted;
+        when(
+          () => deviceFinder.find(
+            any(),
+            flutterCommand: any(named: 'flutterCommand'),
+          ),
+        ).thenAnswer(
+          (_) async => [
+            const Device(
+              name: 'Chrome',
+              id: 'chrome',
+              targetPlatform: TargetPlatform.web,
+              real: false,
+            ),
+          ],
+        );
+        when(
+          () => webTestBackend.buildForDevelop(any()),
+        ).thenAnswer((_) async {});
+        when(
+          () => webTestBackend.develop(
+            any(),
+            any(),
+            any(),
+            showFlutterLogs: any(named: 'showFlutterLogs'),
+            hideTestSteps: any(named: 'hideTestSteps'),
+            clearTestSteps: any(named: 'clearTestSteps'),
+            stdin: any(named: 'stdin'),
+            onLogEntry: any(named: 'onLogEntry'),
+            openDevtools: any(named: 'openDevtools'),
+          ),
+        ).thenAnswer((invocation) {
+          backendOnLogEntry =
+              invocation.namedArguments[#onLogEntry]
+                  as void Function(Entry entry)?;
+          return Completer<void>().future;
+        });
+        when(
+          () => webTestBackend.hotRestart(
+            any(),
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        ).thenAnswer((invocation) async {
+          webRestartCompleted =
+              invocation.namedArguments[#onCompleted] as void Function()?;
+        });
+        // A Flutter that cannot report its version passes the web version check.
+        final service = await startSession(
+          options: const DevelopOptions(
+            target: 'onboarding_test.dart',
+            flutterCommand: FlutterCommand('/nonexistent/flutter'),
+            buildMode: BuildMode.debug,
+            testServerPort: 8081,
+            appServerPort: 8080,
+            uninstall: false,
+            checkCompatibility: false,
+          ),
+        );
+
+        final switched = service.restartInto('b_test.dart');
+        await _waitFor(() => webRestartCompleted != null);
+        webRestartCompleted!();
+
+        expect(await switched, isNull);
+        expect(bundle.readAsStringSync(), 'bundle of patrol_test/b_test.dart');
+        final refused = await service.restartInto(
+          'b_test.dart',
+          dartDefines: {'API_URL': 'two'},
+        );
+        expect(refused?.message, contains('not supported on web'));
+        expect(refused?.kind, RestartFailureKind.refused);
+      });
+
+      test('refuses a dart-define patrol sets itself', () async {
+        final service = await startSession();
+
+        final switched = service.restartInto(
+          'b_test.dart',
+          dartDefines: {'PATROL_TEST_DIRECTORY': 'patrol_test'},
+        );
+
+        final refused = await switched;
+        expect(refused?.message, contains('PATROL_TEST_DIRECTORY'));
+        expect(refused?.kind, RestartFailureKind.refused);
+        verifyNever(
+          () => flutterTool.reattach(
+            dartDefines: any(named: 'dartDefines'),
+            onCompleted: any(named: 'onCompleted'),
+            onFailed: any(named: 'onFailed'),
+          ),
+        );
+      });
+
+      test(
+        'refuses in a session that runs a bundle it did not generate',
+        () async {
+          final service = await startSession(options: options);
+
+          final refused = await service.restartInto('b_test.dart');
+          expect(refused?.message, contains('bundle'));
+          expect(refused?.kind, RestartFailureKind.refused);
+          verifyNever(
+            () => flutterTool.hotRestart(
+              onCompleted: any(named: 'onCompleted'),
+              onFailed: any(named: 'onFailed'),
+            ),
+          );
+        },
+      );
     });
 
     test(
@@ -670,6 +1291,27 @@ void main() {
       },
     );
 
+    test(
+      'is ready for a web session asked before run picks the device',
+      () async {
+        final webReady = Completer<void>();
+        when(
+          () => webTestBackend.hotRestartReady,
+        ).thenAnswer((_) => webReady.future);
+        when(
+          () => flutterTool.hotRestartReady,
+        ).thenAnswer((_) => Completer<void>().future);
+        when(
+          () => flutterTool.attachFailed,
+        ).thenAnswer((_) => Completer<String>().future);
+
+        final ready = buildService().hotRestartReady;
+        webReady.complete();
+
+        await expectLater(ready.timeout(const Duration(seconds: 1)), completes);
+      },
+    );
+
     test('starts the adb server before anything that runs adb', () async {
       var executed = false;
       when(
@@ -735,6 +1377,58 @@ void main() {
           videoConfig: any(named: 'videoConfig'),
         ),
       ]);
+    });
+
+    test('passes an interrupt on without the failure message or a test '
+        'result', () async {
+      when(
+        () => androidTestBackend.execute(
+          any(),
+          any(),
+          interruptible: any(named: 'interruptible'),
+          showFlutterLogs: any(named: 'showFlutterLogs'),
+          hideTestSteps: any(named: 'hideTestSteps'),
+          flavor: any(named: 'flavor'),
+          clearTestSteps: any(named: 'clearTestSteps'),
+          onLogEntry: any(named: 'onLogEntry'),
+          videoConfig: any(named: 'videoConfig'),
+        ),
+      ).thenAnswer((_) async => throwToolInterrupted('the run'));
+      when(
+        () => flutterTool.attachForHotRestart(
+          flutterCommand: any(named: 'flutterCommand'),
+          deviceId: any(named: 'deviceId'),
+          target: any(named: 'target'),
+          appId: any(named: 'appId'),
+          dartDefines: any(named: 'dartDefines'),
+          openDevtools: any(named: 'openDevtools'),
+          attachUsingUrl: any(named: 'attachUsingUrl'),
+          forwardFlutterLogs: any(named: 'forwardFlutterLogs'),
+          removeAdbForwards: any(named: 'removeAdbForwards'),
+          onQuit: any(named: 'onQuit'),
+        ),
+      ).thenAnswer((_) async {});
+      _lastResult = null;
+
+      await expectLater(
+        buildService().run(
+          const DevelopOptions(
+            target: 'onboarding_test.dart',
+            flutterCommand: FlutterCommand('flutter'),
+            buildMode: BuildMode.debug,
+            testServerPort: 8081,
+            appServerPort: 8080,
+            generateBundle: false,
+            uninstall: false,
+            checkCompatibility: false,
+            packageName: 'com.example.app',
+          ),
+        ),
+        throwsA(isA<ToolInterrupted>()),
+      );
+
+      verifyNever(() => logger.err(any(that: contains('please report it'))));
+      expect(_lastResult, isNull);
     });
 
     test('ends normally when the build fails because of a quit', () async {
@@ -874,7 +1568,7 @@ void main() {
         await onQuit!();
 
         verify(
-          () => androidTestBackend.uninstall('com.example.app', androidDevice),
+          () => androidTestBackend.uninstall(any(), androidDevice),
         ).called(1);
 
         await expectLater(run, completes);
@@ -945,6 +1639,34 @@ void main() {
           expect(quitDone, isTrue);
         });
       });
+
+      test(
+        'gives up on the uninstall when the device goes away without a quit',
+        () {
+          fakeAsync((async) {
+            stubSession();
+            var uninstalls = 0;
+            when(() => androidTestBackend.uninstall(any(), any())).thenAnswer(
+              // The first uninstall is the one before the tests start.
+              (_) =>
+                  uninstalls++ == 0 ? Future.value() : Completer<void>().future,
+            );
+            unawaited(runSession().then((_) {}, onError: (_) {}));
+            async.elapse(const Duration(seconds: 1));
+
+            // The backend ends on its own, as it does when the device is gone.
+            backend.complete();
+            async.elapse(const Duration(seconds: 1));
+            expect(uninstalls, 2);
+            verifyNever(() => logger.warn(any()));
+
+            async.elapse(const Duration(seconds: 30));
+            verify(
+              () => logger.warn(any(that: contains('did not finish'))),
+            ).called(1);
+          });
+        },
+      );
     });
 
     group('iOS logs', () {
@@ -1087,13 +1809,24 @@ void main() {
         },
       );
 
-      test('come from flutter logs on a flavorless simulator', () async {
-        final routing = await runOnIos(flavor: null, device: iosSimulator);
+      // `flutter logs` starts after the app can have printed the URL, so
+      // Patrol's own stream, started before the app, feeds attach the URL too.
+      test(
+        'come from flutter logs on a flavorless simulator, while Patrol also '
+        'feeds attach the URL',
+        () async {
+          const url = 'http://127.0.0.1:54296/4crAtS2Ux7w=/';
+          final routing = await runOnIos(flavor: null, device: iosSimulator);
 
-        expect(routing.fromFlutterLogs, isTrue);
-        expect(routing.fromPatrol, isFalse);
-        expect(routing.debugUrl, isNull);
-      });
+          expect(routing.fromFlutterLogs, isTrue);
+          expect(routing.fromPatrol, isFalse);
+
+          final debugUrl = routing.debugUrl;
+          expect(debugUrl, isNotNull);
+          routing.onVmServiceUrl?.call(url);
+          await expectLater(debugUrl, completion(url));
+        },
+      );
 
       // If the app dies before printing the URL, attach must not wait for it
       // forever.
@@ -1200,6 +1933,13 @@ void main() {
     test('is false on web', () {
       expect(
         shouldAttachUsingUrl(device(TargetPlatform.web, real: false)),
+        isFalse,
+      );
+    });
+
+    test('is false on Windows', () {
+      expect(
+        shouldAttachUsingUrl(device(TargetPlatform.windows, real: false)),
         isFalse,
       );
     });
