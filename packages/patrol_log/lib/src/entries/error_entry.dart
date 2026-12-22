@@ -22,5 +22,5 @@ class ErrorEntry extends Entry {
   String toString() => 'ErrorEntry(${toJson()})';
 
   @override
-  List<Object?> get props => [message, timestamp, type];
+  List<Object?> get props => [message, ...super.props];
 }

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question on Discord
+    url: https://discord.gg/ukBK5t4EZg
+    about: Quick questions and setup help. The Patrol team is there.
+  - name: Ask in GitHub Discussions
+    url: https://github.com/leancodepl/patrol/discussions/categories/q-a
+    about: Questions whose answer others may search for later, and ideas that aren't ready to be an issue yet.
+  - name: Read the documentation
+    url: https://patrol.leancode.co
+    about: Guides, API reference, compatibility table and FAQ.

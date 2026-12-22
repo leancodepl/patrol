@@ -284,12 +284,9 @@ void main() {
 
         _lastResult = null;
 
-        unawaited(
-          buildService().run(options).catchError((Object _) {
-            // The failure is rethrown by run(); swallow it here since the
-            // assertion is on the reported result, not on run()'s error.
-          }),
-        );
+        // The failure is rethrown by run(); swallow it here since the
+        // assertion is on the reported result, not on run()'s error.
+        buildService().run(options).ignore();
 
         await Future<void>.delayed(const Duration(milliseconds: 10));
         backendExit.completeError(Exception('boom'));
@@ -312,7 +309,7 @@ void main() {
         );
       });
 
-      unawaited(buildService().run(options).catchError((Object _) {}));
+      buildService().run(options).ignore();
 
       expect((await built.future).emitTestManifest, isFalse);
     });
@@ -339,7 +336,7 @@ void main() {
           );
         });
 
-        unawaited(buildService().run(options).catchError((Object _) {}));
+        buildService().run(options).ignore();
 
         expect((await built.future).emitTestManifest, isTrue);
       },
@@ -369,7 +366,7 @@ void main() {
         built.complete(invocation.positionalArguments.first as IOSAppOptions);
       });
 
-      unawaited(buildService().run(options).catchError((Object _) {}));
+      buildService().run(options).ignore();
 
       expect((await built.future).emitTestManifest, isTrue);
     });
@@ -386,23 +383,21 @@ void main() {
         );
       });
 
-      unawaited(
-        buildService()
-            .run(
-              const DevelopOptions(
-                target: 'onboarding_test.dart',
-                flutterCommand: FlutterCommand('flutter'),
-                buildMode: BuildMode.debug,
-                testServerPort: 8081,
-                appServerPort: 8080,
-                generateBundle: false,
-                uninstall: false,
-                checkCompatibility: false,
-                emitTestManifest: false,
-              ),
-            )
-            .catchError((Object _) {}),
-      );
+      buildService()
+          .run(
+            const DevelopOptions(
+              target: 'onboarding_test.dart',
+              flutterCommand: FlutterCommand('flutter'),
+              buildMode: BuildMode.debug,
+              testServerPort: 8081,
+              appServerPort: 8080,
+              generateBundle: false,
+              uninstall: false,
+              checkCompatibility: false,
+              emitTestManifest: false,
+            ),
+          )
+          .ignore();
 
       expect((await built.future).emitTestManifest, isFalse);
     });

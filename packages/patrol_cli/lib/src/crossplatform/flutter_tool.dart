@@ -356,7 +356,7 @@ class FlutterTool {
       observationUrlCompleter: urlCompleter,
     );
 
-    return urlCompleter.future;
+    return await urlCompleter.future;
   }
 
   /// Runs `adb` with [arguments] and returns its stdout, or null when adb is

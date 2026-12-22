@@ -1,6 +1,8 @@
 import 'package:example/ui/style/colors.dart';
 import 'package:example/ui/style/test_style.dart';
 import 'package:example/ui/widgets/utils.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 class PTElevatedButton extends StatelessWidget {

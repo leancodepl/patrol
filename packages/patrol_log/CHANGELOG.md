@@ -1,3 +1,7 @@
+## Unreleased
+
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+
 ## 0.10.3-dev.1
 
 - Omit the report line from the test summary when `PatrolLogReader.reportPath` is empty

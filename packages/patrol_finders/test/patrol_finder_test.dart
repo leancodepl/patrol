@@ -1,6 +1,7 @@
-// It's just a test. We can ignore this rule here.
-// ignore_for_file: avoid_single_child_in_multi_child_widgets
-// The legacy Finder API (description, apply, precache) is tested on purpose.
+// It's just a test. We can ignore these rules here.
+// ignore_for_file: leancode_lint/avoid_single_child_in_multi_child_widgets, leancode_lint/never_discard_build_context
+// The legacy Finder API (description, apply, precache) is tested on purpose, and
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

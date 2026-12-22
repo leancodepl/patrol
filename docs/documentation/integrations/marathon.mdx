@@ -2,16 +2,120 @@
 title: Marathon
 ---
 
-[Marathon] is a test runner for parallel execution on local device pools. Patrol
-integrates with Marathon the same way as other device farms: build standard
-native test artifacts with `patrol build`, then run Marathon externally.
+[Marathon] runs Patrol tests in parallel:
+
+- [Marathon Cloud] runs them on hosted Android emulators and iOS simulators.
+- The open-source [Marathon runner][Marathon] runs them on your own device pool.
+
+Either way, build the test artifacts with `patrol build` and hand them to
+Marathon.
 
 <Info>
   Before you proceed, complete the [native setup](/documentation) guide for your
   target platform.
 </Info>
 
-## Prerequisites
+## Marathon Cloud
+
+The `marathon-cloud` CLI uploads your app and test bundles, runs them and
+downloads the reports. It needs no Marathonfile.
+
+### Prerequisites
+
+- A Marathon Cloud API token. In the [Marathon Cloud console](https://cloud.marathonlabs.io/),
+  open **Tokens** from the user menu and create one. The CLI reads it from
+  `MARATHON_CLOUD_API_KEY`, or from `--api-key`:
+
+  ```bash
+  export MARATHON_CLOUD_API_KEY=<your token>
+  ```
+
+- [Patrol CLI](/cli-commands/build) matching your project's `patrol` package
+  version
+- The [Marathon Cloud CLI][marathon-cloud-cli]:
+
+  ```bash
+  brew tap malinskiy/tap
+  brew install malinskiy/tap/marathon-cloud
+  ```
+
+  For Linux binaries, `.deb` packages and a Docker image, see
+  [installation][marathon-cloud-install].
+
+With a flavor, adjust the APK paths and use `Debug-<flavor>-iphonesimulator` for
+the iOS products. For other devices and OS versions, see
+[supported devices][marathon-cloud-devices].
+
+The CLI exits with 1 when a test fails and writes JUnit reports, logs and failure
+videos to `--output`. For retries, timeouts and other flags, see the
+[CLI parameters][marathon-cloud-parameters].
+
+### Run on Android
+
+```bash
+patrol build android
+```
+
+```bash
+marathon-cloud run android \
+  --application build/app/outputs/apk/debug/app-debug.apk \
+  --test-application build/patrolTest/outputs/apk/debug/patrolTest-debug.apk \
+  --os-version 14 \
+  --system-image google_apis \
+  --arch arm64 \
+  --isolated true \
+  --output build/reports/marathon-cloud/android
+```
+
+<Warning>
+  Always pass `--isolated true` on Android. Patrol runs one test per app process,
+  and without the flag Marathon Cloud runs a batch of tests in one, so every test
+  after the first in a batch fails with
+  `PatrolAppServiceClientException: Invalid response 500`.
+</Warning>
+
+### Run on iOS
+
+<Steps>
+  <Step>
+    Build for the simulator:
+
+    ```bash
+    patrol build ios --debug --simulator
+    ```
+  </Step>
+  <Step>
+    The build embeds Xcode's testing frameworks in both bundles. They clash with
+    the Xcode that Marathon Cloud runs, so it finds no tests (`log_parsing.txt`
+    shows `Symbol not found`). Remove them and re-sign the bundles:
+
+    ```bash
+    products=build/ios_integ/Build/Products/Debug-iphonesimulator
+    for bundle in "$products/Runner.app" "$products/RunnerUITests-Runner.app"; do
+      find "$bundle/Frameworks" -maxdepth 1 \( -name 'Testing.framework' \
+        -o -name 'XCT*.framework' -o -name 'XCUIAutomation.framework' \
+        -o -name 'XCUnit.framework' -o -name 'libXCTest*.dylib' \) -exec rm -rf {} +
+      codesign --force --sign - "$bundle"
+    done
+    ```
+  </Step>
+  <Step>
+    Run:
+
+    ```bash
+    marathon-cloud run ios \
+      --application build/ios_integ/Build/Products/Debug-iphonesimulator/Runner.app \
+      --test-application build/ios_integ/Build/Products/Debug-iphonesimulator/RunnerUITests-Runner.app \
+      --device iPhone-17 \
+      --os-version 26.1 \
+      --output build/reports/marathon-cloud/ios
+    ```
+  </Step>
+</Steps>
+
+## Open-source Marathon
+
+### Prerequisites
 
 - **Android**: any OS with Android SDK and emulators or physical devices
 - **iOS (local Marathon)**: macOS with Xcode, iOS simulators, and Java
@@ -25,7 +129,7 @@ brew tap malinskiy/tap
 brew install malinskiy/tap/marathon
 ```
 
-## Android
+### Android
 
 Patrol emits standard instrumentation APKs. Set `testParserConfiguration.type` to
 `remote` so Marathon discovers Dart tests at runtime through `PatrolJUnitRunner`
@@ -36,7 +140,7 @@ parser reads the bytecode without a device, and your Dart tests are not in there
 [build-time test discovery](/documentation/ci/build-time-test-discovery) needs to
 fix.
 
-### 1. Add Marathonfile
+#### 1. Add Marathonfile
 
 Create `Marathonfile.android` in your app root:
 
@@ -53,7 +157,7 @@ vendorConfiguration:
 
 Adjust APK paths if you use flavors or release builds.
 
-### 2. Build and run
+#### 2. Build and run
 
 ```bash
 patrol build android
@@ -63,7 +167,7 @@ marathon run -m Marathonfile.android
 Marathon discovers connected emulators automatically. Reports are written to
 `outputDir`.
 
-## iOS (simulator)
+### iOS (simulator)
 
 Patrol registers XCTest methods at runtime, so set
 `testParserConfiguration.type` to `xctest`. Marathon's default `nm` parser reads
@@ -81,7 +185,7 @@ the compiled bundle, where none of your Dart tests exist yet, and finds nothing.
 Set `batchingStrategy` to run multiple Patrol tests per `xcodebuild` invocation
 — Marathon's default is one test per batch, which is significantly slower.
 
-### 1. Add Marathonfile and Marathondevices
+#### 1. Add Marathonfile and Marathondevices
 
 Create `Marathonfile.ios`:
 
@@ -121,7 +225,7 @@ To run tests in parallel on one Mac, add multiple simulators to
 `Marathondevices` and set `batchingStrategy.size` smaller than your test count
 so Marathon splits batches across devices.
 
-### 2. Build and run
+#### 2. Build and run
 
 ```bash
 patrol build ios --debug --simulator
@@ -142,7 +246,7 @@ marathon parse -m Marathonfile.ios
 
 This should list all Patrol tests.
 
-## Reference example
+### Reference example
 
 The Patrol repository's [e2e app](https://github.com/leancodepl/patrol/tree/master/dev/e2e_app)
 includes working configs:
@@ -156,3 +260,8 @@ includes working configs:
 | `run_marathon_ios` | Build + run iOS |
 
 [Marathon]: https://github.com/MarathonLabs/marathon
+[Marathon Cloud]: https://marathonlabs.io/
+[marathon-cloud-cli]: https://github.com/MarathonLabs/marathon-cloud-cli
+[marathon-cloud-install]: https://docs.marathonlabs.io/cloud/cli/installation/
+[marathon-cloud-devices]: https://docs.marathonlabs.io/cloud/reference/supported-devices/
+[marathon-cloud-parameters]: https://docs.marathonlabs.io/cloud/cli/parameters/

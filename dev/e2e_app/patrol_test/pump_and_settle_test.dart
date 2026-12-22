@@ -1,4 +1,6 @@
 import 'package:e2e_app/keys.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
@@ -36,39 +38,33 @@ class _FadeIn extends StatelessWidget {
 void main() {
   // A settle always pumps at least once, so each test pairs an idle settle
   // (exactly 1) with an animated one (more than 1).
-  patrol(
-    'pumpAndSettle() returns the number of pumped frames',
-    ($) async {
-      _keepAnimationsOn();
-      await createApp($);
-      // noSettle leaves the route transition for pumpAndSettle to count.
-      await $(
-        K.atFinderScreenButton,
-      ).scrollTo().tap(settlePolicy: SettlePolicy.noSettle);
-      final transitionFrames = await $.pumpAndSettle();
-      expect($('at() finder'), findsOneWidget);
+  patrol('pumpAndSettle() returns the number of pumped frames', ($) async {
+    _keepAnimationsOn();
+    await createApp($);
+    // noSettle leaves the route transition for pumpAndSettle to count.
+    await $(
+      K.atFinderScreenButton,
+    ).scrollTo().tap(settlePolicy: SettlePolicy.noSettle);
+    final transitionFrames = await $.pumpAndSettle();
+    expect($('at() finder'), findsOneWidget);
 
-      final idleFrames = await $.pumpAndSettle();
+    final idleFrames = await $.pumpAndSettle();
 
-      expect(idleFrames, 1);
-      expect(transitionFrames, greaterThan(1));
-    },
-    tags: ['android', 'emulator', 'ios', 'simulator'],
-  );
+    expect(idleFrames, 1);
+    expect(transitionFrames, greaterThan(1));
+  }, tags: ['android', 'emulator', 'ios', 'simulator']);
 
-  patrol(
-    'pumpWidgetAndSettle() returns the number of pumped frames',
-    ($) async {
-      _keepAnimationsOn();
-      final idleFrames = await $.pumpWidgetAndSettle(
-        const MaterialApp(home: Text('static')),
-      );
-      final fadeInFrames = await $.pumpWidgetAndSettle(const _FadeIn());
+  patrol('pumpWidgetAndSettle() returns the number of pumped frames', (
+    $,
+  ) async {
+    _keepAnimationsOn();
+    final idleFrames = await $.pumpWidgetAndSettle(
+      const MaterialApp(home: Text('static')),
+    );
+    final fadeInFrames = await $.pumpWidgetAndSettle(const _FadeIn());
 
-      expect(idleFrames, 1);
-      expect(fadeInFrames, greaterThan(1));
-      expect($('faded in'), findsOneWidget);
-    },
-    tags: ['android', 'emulator', 'ios', 'simulator'],
-  );
+    expect(idleFrames, 1);
+    expect(fadeInFrames, greaterThan(1));
+    expect($('faded in'), findsOneWidget);
+  }, tags: ['android', 'emulator', 'ios', 'simulator']);
 }

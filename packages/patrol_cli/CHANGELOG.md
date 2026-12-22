@@ -1,3 +1,9 @@
+## Unreleased
+
+- Read the `patrol` version of a project that is a member of a pub workspace. Such a project has no `pubspec.lock` of its own, so `--check-compatibility` and the update check skipped the `patrol` version. (#3529)
+- Fix the generated test bundle not compiling when a test file is named after a Dart keyword or a name the bundle uses, e.g. `main.dart` or `Future.dart` with `test_file_suffix: .dart`. (#3328)
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+
 ## 5.0.0-dev.3
 
 - Device-farm coverage with the `:patrolTest` layout: Android test builds now register

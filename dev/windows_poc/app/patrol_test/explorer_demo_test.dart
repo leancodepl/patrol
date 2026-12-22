@@ -27,9 +27,7 @@ void main() {
     // (the Windows default), Explorer exposes `foo.txt` to UIA as `foo`.
     // An extensionless name is the same either way.
     const fileName = 'patrol_explorer_target';
-    final file = File(
-      '${folder.path}${Platform.pathSeparator}$fileName',
-    );
+    final file = File('${folder.path}${Platform.pathSeparator}$fileName');
     file.writeAsStringSync('hello from patrol windows explorer demo');
 
     // launchApp: start Explorer at our folder (no fixture EXE needed).
@@ -44,16 +42,10 @@ void main() {
     await $.platform.windows.activateApp(windowName: 'PatrolExplorerDemo');
 
     // Scope finds to the Explorer window so unrelated desktop UI cannot match.
-    final fileSelector = WindowsSelector(
-      name: fileName,
-      within: explorerScope,
-    );
+    final fileSelector = WindowsSelector(name: fileName, within: explorerScope);
 
     await $.platform.windows.waitUntilVisible(fileSelector);
-    expect(
-      await $.platform.windows.isElementVisible(fileSelector),
-      isTrue,
-    );
+    expect(await $.platform.windows.isElementVisible(fileSelector), isTrue);
 
     final item = await $.platform.windows.findElement(fileSelector);
     expect(item, isNotNull);
@@ -65,9 +57,6 @@ void main() {
 
     // Bring Explorer forward again to prove activateApp after interaction.
     await $.platform.windows.activateApp(windowName: 'PatrolExplorerDemo');
-    expect(
-      await $.platform.windows.isElementVisible(fileSelector),
-      isTrue,
-    );
+    expect(await $.platform.windows.isElementVisible(fileSelector), isTrue);
   });
 }

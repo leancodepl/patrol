@@ -305,20 +305,20 @@ class DevelopService {
       timeout: timeout,
       start: (onCompleted, onFailed) {
         if (reattach) {
-          unawaited(
-            _flutterTool
-                .reattach(
-                  dartDefines: newDartDefines,
-                  onCompleted: onCompleted,
-                  onFailed: onFailed,
-                )
-                .catchError((Object err) {
-                  if (err is StateError) {
-                    attachHasNewDefines = false;
-                  }
-                  onFailed('Could not attach with the new defines: $err');
-                }),
-          );
+          unawaited(() async {
+            try {
+              await _flutterTool.reattach(
+                dartDefines: newDartDefines,
+                onCompleted: onCompleted,
+                onFailed: onFailed,
+              );
+            } on Object catch (err) {
+              if (err is StateError) {
+                attachHasNewDefines = false;
+              }
+              onFailed('Could not attach with the new defines: $err');
+            }
+          }());
         } else {
           _hotRestart(onCompleted: onCompleted, onFailed: onFailed);
         }
