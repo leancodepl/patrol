@@ -772,7 +772,7 @@
         let labels = [ok, allow, allowOnce, allowWhileUsingApp, dontAllow]
 
         let button = self.waitForAnyElement(
-          elements: labels.map { systemAlerts.buttons[$0] },
+          elements: labels.map { systemAlerts.buttons[$0].firstMatch },
           timeout: timeout
         )
 
@@ -793,7 +793,7 @@
 
         guard
           let button = self.waitForAnyElement(
-            elements: labels.map { systemAlerts.buttons[$0] },
+            elements: labels.map { systemAlerts.buttons[$0].firstMatch },
             timeout: self.timeout
           )
         else {
@@ -819,7 +819,7 @@
 
         guard
           let button = self.waitForAnyElement(
-            elements: labels.map { systemAlerts.buttons[$0] },
+            elements: labels.map { systemAlerts.buttons[$0].firstMatch },
             timeout: self.timeout
           )
         else {
@@ -834,7 +834,7 @@
       try runAction("denying permission") {
         let dontAllow = try Localization.getLocalizedString(key: "dont_allow")
         let systemAlerts = self.springboard.alerts
-        let button = systemAlerts.buttons[dontAllow]
+        let button = systemAlerts.buttons[dontAllow].firstMatch
 
         let exists = button.waitForExistence(timeout: self.timeout)
         guard exists else {
@@ -860,7 +860,7 @@
         let alerts = self.springboard.alerts
 
         let preciseOff = try Localization.getLocalizedString(key: "precise_off")
-        let button = alerts.buttons[preciseOff]
+        let button = alerts.buttons[preciseOff].firstMatch
 
         let exists = button.waitForExistence(timeout: self.timeout)
         guard exists else {
@@ -879,7 +879,7 @@
 
       let alerts = self.springboard.alerts
       let preciseOn = try Localization.getLocalizedString(key: "precise_on")
-      let button = alerts.buttons[preciseOn]
+      let button = alerts.buttons[preciseOn].firstMatch
       let exists = button.waitForExistence(timeout: self.timeout)
       return exists
     }
@@ -899,7 +899,7 @@
         let alerts = self.springboard.alerts
 
         let preciseOn = try Localization.getLocalizedString(key: "precise_on")
-        let button = alerts.buttons[preciseOn]
+        let button = alerts.buttons[preciseOn].firstMatch
 
         let exists = button.waitForExistence(timeout: self.timeout)
         guard exists else {
@@ -1116,7 +1116,7 @@
       let labels = [ok]
 
       if let button = self.waitForAnyElement(
-        elements: labels.map { systemAlerts.buttons[$0] },
+        elements: labels.map { systemAlerts.buttons[$0].firstMatch },
         timeout: self.timeout
       ) {
         button.tap()
