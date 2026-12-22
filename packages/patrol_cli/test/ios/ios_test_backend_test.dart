@@ -538,6 +538,38 @@ void main() {
           isFalse,
         );
       });
+
+      test('preparing discovery keeps the mode for a reused build', () async {
+        modeFile().writeAsStringSync('runtime');
+
+        await iosTestBackend.prepareTestDiscovery(
+          IOSAppOptions(
+            flutter: const FlutterAppOptions(
+              command: FlutterCommand('flutter'),
+              target: 'patrol_test/test_bundle.dart',
+              flavor: null,
+              buildMode: BuildMode.debug,
+              dartDefines: {},
+              dartDefineFromFilePaths: [],
+              buildName: null,
+              buildNumber: null,
+            ),
+            scheme: 'Runner',
+            configuration: 'Debug',
+            simulator: true,
+            osVersion: 'latest',
+            appServerPort: 8080,
+            testServerPort: 8081,
+          ),
+        );
+
+        expect(
+          fs
+              .file('build/ios_integ/patrol_test_discovery_mode')
+              .readAsStringSync(),
+          'runtime',
+        );
+      });
     });
 
     group('includesGeneratedTests', () {

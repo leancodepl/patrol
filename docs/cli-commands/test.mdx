@@ -414,7 +414,7 @@ and the ports.
 To use a build from elsewhere, pass `--reuse-build-from` with its directory. Nothing checks that it
 matches your project:
 
-- Android: a directory with one app APK and one `*-androidTest.apk`, for example from
+- Android: a directory with one app APK and one test APK, for example from
   [`patrol build android --develop`](/cli-commands/build).
 - iOS: the `Build/Products` directory with the `.xctestrun` file, as `patrol build ios` writes it.
 
@@ -428,7 +428,7 @@ Limitations:
 - On physical iOS devices, the signing identity of the last build must be in your keychain.
 - On Android the APKs are signed again with the debug key (`~/.android/debug.keystore`), and the
   tests run through the Android Test Orchestrator without Gradle, so the Gradle HTML report isn't
-  written. `clearPackageData` is passed when your `build.gradle` sets it.
+  written.
 - macOS and Linux hosts only.
 - Changes that native build scripts read from dart-defines, and assets of path dependencies, aren't
   detected. Run without `--reuse-build` after changing them.

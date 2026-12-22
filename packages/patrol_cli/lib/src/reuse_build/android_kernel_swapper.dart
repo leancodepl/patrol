@@ -1,8 +1,12 @@
 import 'package:file/file.dart';
 import 'package:path/path.dart' as p;
+import 'package:patrol_cli/src/android/android_artifacts.dart';
+import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/base/process.dart';
+import 'package:patrol_cli/src/ios/ios_test_backend.dart' show BuildMode;
 import 'package:platform/platform.dart';
 import 'package:process/process.dart';
 import 'package:version/version.dart';
@@ -14,54 +18,27 @@ class AndroidApks {
   final File app;
   final File test;
 
-  /// Finds the APKs `patrol build android` (or `patrol test`) wrote for
-  /// [buildMode] (lowercase, e.g. `debug`) and [flavor], or returns `null`.
+  /// Finds the APKs of the last debug build with [layout] and [flavor], or
+  /// returns `null`.
   static AndroidApks? locateBuilt(
     Directory rootDirectory, {
-    required String buildMode,
+    required AndroidTestLayout layout,
     String? flavor,
   }) {
-    final apkDir = rootDirectory
-        .childDirectory('build')
-        .childDirectory('app')
-        .childDirectory('outputs')
-        .childDirectory('apk');
-    if (!apkDir.existsSync()) {
+    final artifacts = AndroidArtifactResolver(rootDirectory);
+    try {
+      return AndroidApks(
+        app: artifacts.app(buildMode: BuildMode.debug, flavor: flavor).apk,
+        test: artifacts
+            .test(layout: layout, buildMode: BuildMode.debug, flavor: flavor)
+            .apk,
+      );
+    } on ToolExit {
       return null;
     }
-
-    File? app;
-    File? test;
-    for (final entity in apkDir.listSync(recursive: true)) {
-      if (entity is! File || !entity.path.endsWith('.apk')) {
-        continue;
-      }
-      final segments = p.split(p.relative(entity.path, from: apkDir.path));
-      if (!segments.contains(buildMode)) {
-        continue;
-      }
-      // A flavor's (case-sensitive) directory is in both APK paths. Without a
-      // flavor, APKs of flavored builds sit one level deeper.
-      if (flavor != null && !segments.contains(flavor)) {
-        continue;
-      }
-      final inAndroidTestDir = segments.contains('androidTest');
-      if (flavor == null && segments.length != (inAndroidTestDir ? 3 : 2)) {
-        continue;
-      }
-      if (entity.path.endsWith('-androidTest.apk')) {
-        test ??= entity;
-      } else if (!inAndroidTestDir) {
-        app ??= entity;
-      }
-    }
-    if (app == null || test == null) {
-      return null;
-    }
-    return AndroidApks(app: app, test: test);
   }
 
-  /// Finds exactly one app APK and one `*-androidTest.apk` in [dir], as
+  /// Finds exactly one app APK and one test APK in [dir], as
   /// written by `patrol build android` and `patrol build android --develop`.
   // ignore: prefer_constructors_over_static_methods
   static AndroidApks fromDirectory(Directory dir) {
@@ -74,7 +51,7 @@ class AndroidApks {
       if (entity is! File || !entity.path.endsWith('.apk')) {
         continue;
       }
-      if (entity.path.endsWith('-androidTest.apk')) {
+      if (AndroidTestBackend.isPrebuiltAndroidTestApk(entity.path)) {
         testApks.add(entity);
       } else {
         appApks.add(entity);
@@ -83,8 +60,9 @@ class AndroidApks {
     if (appApks.length != 1 || testApks.length != 1) {
       final found = [...appApks, ...testApks].map((f) => f.path).join(', ');
       throwToolExit(
-        'Expected exactly one app APK and one *-androidTest.apk in '
-        '${dir.path} (found: ${found.isEmpty ? 'none' : found}).',
+        'Expected exactly one app APK and one test APK '
+        '(*-androidTest.apk or patrolTest-*.apk) in ${dir.path} '
+        '(found: ${found.isEmpty ? 'none' : found}).',
       );
     }
     return AndroidApks(app: appApks.single, test: testApks.single);

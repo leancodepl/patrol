@@ -541,7 +541,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     // itself can rewrite some (Podfile.lock, Package.resolved), and Gradle's
     // connected test task packages the APKs again.
     if (reusePlan case _ReusePlan(:final inputs, recordBuild: true)) {
-      final built = _locateBuilt(inputs, iosOpts);
+      final built = _locateBuilt(inputs, androidOpts, iosOpts);
       if (built != null) {
         _reuse.cache.record(
           inputs,
@@ -792,7 +792,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         help:
             'Like --reuse-build, but use the build in this directory without '
             'checking that it matches the project. Android: a directory with '
-            'one app APK and one *-androidTest.apk, e.g. from '
+            'one app APK and one test APK, e.g. from '
             '`patrol build android --develop`. iOS: a Build/Products '
             'directory with the .xctestrun file.',
         valueHelp: 'path',
@@ -871,7 +871,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         inputs,
         flutterCommand,
       );
-      final built = _locateBuilt(inputs, iosOpts);
+      final built = _locateBuilt(inputs, androidOpts, iosOpts);
       final reason = built == null
           ? 'no build found'
           : _reuse.cache.whyNotReusable(
@@ -937,6 +937,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
   /// The native build Gradle or Xcode last wrote for [inputs], or `null`.
   _BuiltArtifacts? _locateBuilt(
     NativeBuildInputs inputs,
+    AndroidAppOptions androidOpts,
     IOSAppOptions iosOpts,
   ) {
     final root = _reuse.cache.directory.parent.parent;
@@ -944,7 +945,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       case ReusePlatform.android:
         final apks = AndroidApks.locateBuilt(
           root,
-          buildMode: 'debug',
+          layout: androidOpts.testLayout,
           flavor: inputs.flavor,
         );
         return apks == null ? null : _BuiltArtifacts(apks: apks);

@@ -145,7 +145,7 @@ class NativeFingerprinter {
     }
 
     addFile('pubspec.yaml', _root.childFile('pubspec.yaml'));
-    addFile('pubspec.lock', _root.childFile('pubspec.lock'));
+    addFile('pubspec.lock', _lockFile());
     addString('.flutter-plugins-dependencies', _pluginList());
 
     for (final pluginDir in _pathPluginDirectories(inputs.platform)) {
@@ -159,6 +159,20 @@ class NativeFingerprinter {
     }
 
     return NativeFingerprint(entries);
+  }
+
+  /// The app's `pubspec.lock`, which a pub workspace has only in its root.
+  File _lockFile() {
+    final own = _root.absolute.childFile('pubspec.lock');
+    for (var dir = own.parent; ; dir = dir.parent) {
+      final file = dir.childFile('pubspec.lock');
+      if (file.existsSync()) {
+        return file;
+      }
+      if (dir.path == dir.parent.path) {
+        return own;
+      }
+    }
   }
 
   List<Directory> _nativeDirectories(ReusePlatform platform, Directory root) {

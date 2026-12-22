@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
+import 'package:patrol_cli/src/android/android_test_layout.dart';
 import 'package:patrol_cli/src/reuse_build/android_kernel_swapper.dart';
 import 'package:patrol_cli/src/reuse_build/build_reuse.dart';
 import 'package:patrol_cli/src/reuse_build/native_fingerprint.dart';
@@ -20,42 +23,72 @@ void main() {
 
   File touch(String path) => fs.file('/app/$path')..createSync(recursive: true);
 
-  group('AndroidApks.locateBuilt', () {
-    test('finds the APKs of a build without a flavor', () {
-      touch('build/app/outputs/apk/debug/app-debug.apk');
-      touch(
-        'build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk',
-      );
-      touch('build/app/outputs/apk/dev/debug/app-dev-debug.apk');
+  group('AndroidApks', () {
+    void writeApk(String path, {required String variant}) {
+      final apk = touch(path);
+      apk.parent
+          .childFile('output-metadata.json')
+          .writeAsStringSync(
+            jsonEncode({
+              'applicationId': 'com.example',
+              'variantName': variant,
+              'elements': [
+                {'outputFile': apk.basename},
+              ],
+            }),
+          );
+    }
 
-      final apks = AndroidApks.locateBuilt(root, buildMode: 'debug');
-
-      expect(apks!.app.path, endsWith('apk/debug/app-debug.apk'));
-      expect(apks.test.path, endsWith('app-debug-androidTest.apk'));
-    });
-
-    test('finds the APKs of a flavor', () {
-      touch('build/app/outputs/apk/debug/app-debug.apk');
-      touch('build/app/outputs/apk/dev/debug/app-dev-debug.apk');
-      touch(
+    for (final (layout, testApk, testVariant) in [
+      (
+        AndroidTestLayout.selfInstrumenting,
+        'build/patrolTest/outputs/apk/dev/debug/patrolTest-dev-debug.apk',
+        'devDebug',
+      ),
+      (
+        AndroidTestLayout.inApp,
         'build/app/outputs/apk/androidTest/dev/debug/'
-        'app-dev-debug-androidTest.apk',
-      );
+            'app-dev-debug-androidTest.apk',
+        'devDebugAndroidTest',
+      ),
+    ]) {
+      test('locateBuilt finds the APKs of a ${layout.name} build', () {
+        writeApk('build/app/outputs/apk/debug/app-debug.apk', variant: 'debug');
+        writeApk(
+          'build/app/outputs/apk/dev/debug/app-dev-debug.apk',
+          variant: 'devDebug',
+        );
+        expect(
+          AndroidApks.locateBuilt(root, layout: layout, flavor: 'dev'),
+          isNull,
+        );
 
-      final apks = AndroidApks.locateBuilt(
-        root,
-        buildMode: 'debug',
-        flavor: 'dev',
-      );
+        writeApk(testApk, variant: testVariant);
+        final apks = AndroidApks.locateBuilt(
+          root,
+          layout: layout,
+          flavor: 'dev',
+        );
 
-      expect(apks!.app.path, endsWith('app-dev-debug.apk'));
-      expect(apks.test.path, endsWith('app-dev-debug-androidTest.apk'));
-    });
+        expect(apks!.app.path, endsWith('app-dev-debug.apk'));
+        expect(apks.test.path, endsWith(testApk));
+      });
+    }
 
-    test('returns null without a test APK', () {
-      touch('build/app/outputs/apk/debug/app-debug.apk');
-      expect(AndroidApks.locateBuilt(root, buildMode: 'debug'), isNull);
-    });
+    for (final testApk in [
+      'patrolTest-debug.apk',
+      'app-debug-androidTest.apk',
+    ]) {
+      test('fromDirectory tells $testApk from the app', () {
+        touch('apks/app-debug.apk');
+        touch('apks/$testApk');
+
+        final apks = AndroidApks.fromDirectory(root.childDirectory('apks'));
+
+        expect(apks.app.basename, 'app-debug.apk');
+        expect(apks.test.basename, testApk);
+      });
+    }
   });
 
   group('BuildReuseCache', () {
@@ -166,15 +199,17 @@ void main() {
       );
     });
 
-    test('runs only the given classes', () {
+    test('runs only the given classes against the given app', () {
       expect(
         AndroidTestBackend.orchestratorInvocation(
           instrumentation: 'a/b',
           clearPackageData: false,
           classArg: 'com.example.PatrolGeneratedTests_a,com.example.B',
+          targetAppId: 'com.example',
         ),
         contains(
           '-e class com.example.PatrolGeneratedTests_a,com.example.B '
+          '-e patrolAppId com.example '
           '-e targetInstrumentation a/b',
         ),
       );

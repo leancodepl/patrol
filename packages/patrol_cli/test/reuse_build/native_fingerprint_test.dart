@@ -133,6 +133,14 @@ flutter:
     );
   });
 
+  test("changes when a pub workspace's lock file changes", () {
+    fs.file('/app/pubspec.lock').deleteSync();
+    final lock = fs.file('/pubspec.lock')..writeAsStringSync('packages: {}');
+    final before = compute();
+    lock.writeAsStringSync('packages: {a: 1}');
+    expect(compute(), isNot(before));
+  });
+
   test('ignores the plugin list timestamp but not the plugins', () {
     write(
       '.flutter-plugins-dependencies',

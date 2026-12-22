@@ -337,8 +337,13 @@ class IOSTestBackend {
   /// or resets them when [IOSAppOptions.emitTestManifest] is off, as the
   /// start of [build] does. `patrol test --reuse-build` runs it first, so the
   /// generated tests count in its check of the native inputs.
-  Future<void> prepareTestDiscovery(IOSAppOptions options) =>
-      _disposeScope.run((scope) => _prepareTestDiscovery(options, scope));
+  ///
+  /// Preparing drops the discovery mode of the last build, so this records it
+  /// again for when that build is reused. A full build starts over.
+  Future<void> prepareTestDiscovery(IOSAppOptions options) async {
+    await _disposeScope.run((scope) => _prepareTestDiscovery(options, scope));
+    _runnerSetup.recordBuild(emitTestManifest: options.emitTestManifest);
+  }
 
   Future<void> _prepareTestDiscovery(
     IOSAppOptions options,

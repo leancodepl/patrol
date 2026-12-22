@@ -774,7 +774,6 @@ allprojects { project ->
     await _adbInstall(testApk.path, device);
   }
 
-  @visibleForTesting
   static bool isPrebuiltAndroidTestApk(String path) {
     final name = path.split(RegExp(r'[/\\]')).last;
     return name.endsWith('-androidTest.apk') ||
@@ -969,7 +968,6 @@ allprojects { project ->
       instrumentRunner: instrumentRunner,
       classArg: classArg,
       executedTestsCheck: executedTestsCheck,
-      flavor: flavor,
       showFlutterLogs: showFlutterLogs,
       hideTestSteps: hideTestSteps,
       clearTestSteps: clearTestSteps,
@@ -996,20 +994,15 @@ allprojects { project ->
     VideoRecordingConfig? videoConfig,
     String? screenshotsOutputDir,
   }) async {
-    final packageName = options.packageName;
-    if (packageName == null) {
-      throwToolExit(
-        'Android applicationId is unknown. Set patrol.android.package_name in '
-        'pubspec.yaml or pass --package-name.',
-      );
-    }
+    final appId = _resolveBuiltApplicationId(options);
+    final testAppId = _resolveBuiltTestApplicationId(options);
 
-    await _installReusedApk(apks.app, packageName, device);
-    await _installReusedApk(apks.test, '$packageName.test', device);
-    await _ensureOrchestrator(device);
+    await _installReusedApk(apks.app, appId, device);
+    await _installReusedApk(apks.test, testAppId, device);
+    await _installOrchestrator(device);
 
     final (instrumentPackage, instrumentRunner) =
-        await _resolveInstrumentationComponent(packageName, device);
+        await _resolveInstrumentationComponent(testAppId, device);
 
     // As in [execute]: with build-time discovery, run only the generated
     // classes, or the runtime host class would run every test again.
@@ -1026,7 +1019,11 @@ allprojects { project ->
       instrumentPackage: instrumentPackage,
       instrumentRunner: instrumentRunner,
       orchestrator: true,
-      clearPackageData: _setsClearPackageData(),
+      // The :patrolTest APK holds this setting itself, for the app's data. The
+      // orchestrator would clear the test APK's instead.
+      clearPackageData:
+          options.testLayout == AndroidTestLayout.inApp &&
+          _setsClearPackageData(),
       classArg: generatedClasses.isEmpty ? null : generatedClasses.join(','),
       executedTestsCheck: ExecutedTestsCheck.forRun(
         _rootDirectory,
@@ -1034,7 +1031,6 @@ allprojects { project ->
         platform: TargetPlatform.android,
         emitTestManifest: options.emitTestManifest,
       ),
-      flavor: options.flutter.flavor,
       showFlutterLogs: showFlutterLogs,
       hideTestSteps: hideTestSteps,
       clearTestSteps: clearTestSteps,
@@ -1078,30 +1074,26 @@ allprojects { project ->
   }
 
   static const _orchestratorPackage = 'androidx.test.orchestrator';
-  static const _testServicesPackage = 'androidx.test.services';
 
-  /// Installs the Android Test Orchestrator and test services from the Gradle
-  /// cache, unless they're on [device] already. Gradle downloads them on the
-  /// first full build and uninstalls them after each test run.
-  Future<void> _ensureOrchestrator(Device device) async {
-    final result = await _processManager.run([
-      'adb',
-      ...['-s', device.id],
-      'shell',
-      ...['pm', 'list', 'packages', 'androidx.test'],
-    ], runInShell: true);
-    final installed = const LineSplitter()
-        .convert(result.stdOut)
-        .map((l) => l.trim().replaceFirst('package:', ''))
-        .toSet();
+  /// Installs the Android Test Orchestrator and test services, which Gradle
+  /// uninstalls after each test run. They come from the last build's export,
+  /// or from the Gradle cache when it exported none (runtime discovery, a
+  /// `:patrolTest` module, or a build from `--reuse-build-from`).
+  Future<void> _installOrchestrator(Device device) async {
+    final exported = androidTestUtilDirectory;
+    if (exported.existsSync() &&
+        exported.listSync().any(
+          (f) => basename(f.path).startsWith('orchestrator'),
+        )) {
+      await installTestUtilApks(device);
+      return;
+    }
 
-    for (final (package, group, artifact) in [
-      (_orchestratorPackage, 'androidx.test', 'orchestrator'),
-      (_testServicesPackage, 'androidx.test.services', 'test-services'),
+    final apks = <File>[];
+    for (final (group, artifact) in [
+      ('androidx.test', 'orchestrator'),
+      ('androidx.test.services', 'test-services'),
     ]) {
-      if (installed.contains(package)) {
-        continue;
-      }
       final apk = _findInGradleCache(group, artifact);
       if (apk == null) {
         throwToolExit(
@@ -1110,21 +1102,9 @@ allprojects { project ->
           'it.',
         );
       }
-      _logger.detail('Installing ${apk.path}');
-      final install = await _processManager.run([
-        'adb',
-        ...['-s', device.id],
-        'install',
-        ...['-r', '-t', '-g'],
-        apk.path,
-      ], runInShell: true);
-      if (install.exitCode != 0) {
-        throwToolExit(
-          'Failed to install ${apk.path} (adb install exited '
-          '${install.exitCode}):\n${install.stdErr}',
-        );
-      }
+      apks.add(apk);
     }
+    await _installTestUtils(apks, device);
   }
 
   /// The APK of the newest version of [group]:[artifact] in the Gradle cache.
@@ -1187,7 +1167,6 @@ allprojects { project ->
     bool clearPackageData = false,
     String? classArg,
     ExecutedTestsCheck? executedTestsCheck,
-    String? flavor,
     required bool showFlutterLogs,
     required bool hideTestSteps,
     required bool clearTestSteps,
@@ -1268,6 +1247,7 @@ allprojects { project ->
                       instrumentation: '$instrumentPackage/$instrumentRunner',
                       clearPackageData: clearPackageData,
                       classArg: classArg,
+                      targetAppId: targetAppId,
                     ),
                   ])
                 : await _adb.instrument(
@@ -1432,7 +1412,10 @@ allprojects { project ->
     if (apks.isEmpty) {
       return;
     }
+    await _installTestUtils(apks, device);
+  }
 
+  Future<void> _installTestUtils(List<File> apks, Device device) async {
     final sdkLevel = await _deviceSdkLevel(device);
     for (final apk in apks) {
       _logger.detail('Installing androidTestUtil APK: ${apk.path}');
@@ -1807,14 +1790,17 @@ allprojects { project ->
     required String instrumentation,
     required bool clearPackageData,
     String? classArg,
+    String? targetAppId,
   }) {
     return [
       r'CLASSPATH=$(pm path androidx.test.services)',
       'app_process / androidx.test.services.shellexecutor.ShellMain',
       'am instrument -w',
       if (clearPackageData) '-e clearPackageData true',
-      // Class names hold no characters the device shell would interpret.
+      // Class names and application IDs hold no characters the device shell
+      // would interpret.
       if (classArg != null) '-e class $classArg',
+      if (targetAppId != null) '-e patrolAppId $targetAppId',
       '-e targetInstrumentation $instrumentation',
       '$_orchestratorPackage/androidx.test.orchestrator.AndroidTestOrchestrator',
     ].join(' ');
