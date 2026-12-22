@@ -353,7 +353,9 @@ void main() {
             ]),
           );
 
-          final xcodebuildInvocation = options.buildForTestingInvocation();
+          final xcodebuildInvocation = options.buildForTestingInvocation(
+            workspace: 'Runner.xcworkspace',
+          );
 
           expect(
             xcodebuildInvocation,
@@ -440,7 +442,9 @@ void main() {
             ]),
           );
 
-          final xcodebuildInvocation = options.buildForTestingInvocation();
+          final xcodebuildInvocation = options.buildForTestingInvocation(
+            workspace: 'Runner.xcworkspace',
+          );
 
           expect(
             xcodebuildInvocation,
@@ -537,7 +541,9 @@ void main() {
           ]),
         );
 
-        final xcodebuildInvocation = options.buildForTestingInvocation();
+        final xcodebuildInvocation = options.buildForTestingInvocation(
+          workspace: 'Runner.xcworkspace',
+        );
 
         expect(
           xcodebuildInvocation,
