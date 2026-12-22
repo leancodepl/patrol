@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Add `PatrolFinder.waitUntilGone()` (and `PatrolTester.waitUntilGone()`), which waits until a
+  finder finds no widgets and throws `WaitUntilGoneTimeoutException` if it still does, and
+  `PatrolTester.waitUntil()`, which pumps until a condition returns true and throws
+  `TimeoutException` otherwise. Both default to `existsTimeout`. (#3391)
 - Add `isLinux` getter to `PatrolTester`. (#3308)
 - Fix `enterText()` on web dropping the text when the field lost focus after an earlier entry. (#3540)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)

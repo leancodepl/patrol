@@ -115,6 +115,20 @@ And to wait for at least 1 widget with the "Log in" text to become visible:
 await $('Log in').waitUntilVisible();
 ```
 
+To wait for a widget to go away, for example a loading indicator or a dialog
+that is closing:
+
+```dart
+await $(CircularProgressIndicator).waitUntilGone();
+```
+
+To wait for something outside the widget tree, pass a condition to
+`waitUntil()`. Patrol pumps frames until it returns true:
+
+```dart
+await $.waitUntil(() => uploadService.isDone, description: 'upload finished');
+```
+
 ### Performing actions
 
 Finding widgets alone is cool, but what's even cooler is being able to tap on
