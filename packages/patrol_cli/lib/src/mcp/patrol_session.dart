@@ -17,17 +17,16 @@ import 'package:patrol_cli/src/commands/develop_session_factory.dart';
 import 'package:patrol_cli/src/compatibility_checker/compatibility_checker.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/mcp/cli_origin.dart';
+import 'package:patrol_cli/src/mcp/device_selection.dart';
+import 'package:patrol_cli/src/mcp/flutter_command_resolver.dart';
+import 'package:patrol_cli/src/mcp/log_streaming.dart';
 import 'package:patrol_cli/src/mcp/project_resolver.dart';
+import 'package:patrol_cli/src/mcp/suite_run.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:platform/platform.dart';
 import 'package:process/process.dart';
-
-import 'device_selection.dart';
-import 'flutter_command_resolver.dart';
-import 'log_streaming.dart';
-import 'suite_run.dart';
 
 /// An [io.Stdout] wrapper that forwards writes to [_inner] (e.g. stderr) and
 /// also captures complete lines, invoking [_onLine] for each one.
@@ -769,7 +768,7 @@ final class PatrolSession {
           'it with status, or quit to stop it, before running a single test.';
     }
     if (_isRunning && !reset) {
-      return _restart(
+      return await _restart(
         testFile,
         device: device,
         projectRoot: projectRoot,
@@ -829,7 +828,7 @@ final class PatrolSession {
       return blocked;
     }
     if (!_isRunning) {
-      return _start(
+      return await _start(
         testFile,
         device: device,
         projectRoot: projectRoot,
@@ -1257,7 +1256,7 @@ final class PatrolSession {
     _LiveSession live,
     DevelopOptions options,
     Completer<void> exitCompleter,
-  ) {
+  ) async {
     // developService.run() blocks for the entire develop session
     // (gradle/xcodebuild + flutter attach stay alive for hot restart). Test
     // completion is detected by callbacks, not by run() returning; the returned
@@ -1268,37 +1267,36 @@ final class PatrolSession {
       (_) => _runInFlight = false,
       onError: (_) => _runInFlight = false,
     );
-    return Future.any([run, exitCompleter.future])
-        .then((_) async {
-          // Session ended (e.g. user sent quit). If tests haven't already
-          // been marked as done by callbacks, mark idle.
-          if (identical(_liveSession, live)) {
-            if (_testState == TestState.running) {
-              _testState = TestState.idle;
-            }
-            _completeFinish();
-          }
-          await _cleanupOf(live);
-        })
-        .catchError((Object err, StackTrace st) async {
-          // A ToolExit carries a message written for the user, such as a
-          // `patrol` version the CLI can't drive, so it is the warning.
-          if (identical(_liveSession, live)) {
-            if (err is ToolExit) {
-              _finishWarning = err.message;
-              _pushOutput(err.message);
-            } else {
-              _logger
-                ..err('ERROR: $err')
-                ..detail('$st');
-            }
-            if (_testState == TestState.running) {
-              _testState = TestState.finishedFailed;
-            }
-            _completeFinish();
-          }
-          await _cleanupOf(live);
-        });
+    try {
+      await Future.any([run, exitCompleter.future]);
+      // Session ended (e.g. user sent quit). If tests haven't already
+      // been marked as done by callbacks, mark idle.
+      if (identical(_liveSession, live)) {
+        if (_testState == TestState.running) {
+          _testState = TestState.idle;
+        }
+        _completeFinish();
+      }
+      await _cleanupOf(live);
+    } on Object catch (err, st) {
+      // A ToolExit carries a message written for the user, such as a
+      // `patrol` version the CLI can't drive, so it is the warning.
+      if (identical(_liveSession, live)) {
+        if (err is ToolExit) {
+          _finishWarning = err.message;
+          _pushOutput(err.message);
+        } else {
+          _logger
+            ..err('ERROR: $err')
+            ..detail('$st');
+        }
+        if (_testState == TestState.running) {
+          _testState = TestState.finishedFailed;
+        }
+        _completeFinish();
+      }
+      await _cleanupOf(live);
+    }
   }
 
   /// Completes when the running session has ended and released its resources.

@@ -388,13 +388,13 @@ To install a specific version of Patrol CLI, run:
   @override
   Future<int?> run(Iterable<String> args) async {
     if (!_isMcpServer(args)) {
-      return _run(args);
+      return await _run(args);
     }
     // stdout belongs to JSON-RPC for the whole command, so every diagnostic
     // this runner writes — including the ToolExit handlers below — goes to
     // stderr instead. McpCommand captured the real stdout beforehand.
     final diagnostics = stderr;
-    return IOOverrides.runZoned(
+    return await IOOverrides.runZoned(
       stdout: () => diagnostics,
       () => _run(args, greetOnFirstRun: false),
     );

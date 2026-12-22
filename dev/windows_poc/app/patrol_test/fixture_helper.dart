@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:patrol/patrol.dart';
 
 String get markerPath =>
     '${Directory.systemTemp.path}${Platform.pathSeparator}patrol_windows_poc_clicked.txt';

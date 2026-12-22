@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
-import 'exceptions.dart';
-import 'extensions.dart';
-import 'internals.dart';
+import 'package:adb/src/exceptions.dart';
+import 'package:adb/src/extensions.dart';
+import 'package:adb/src/internals.dart';
 
 /// Provides Dart interface for common Android Debug Bridge features.
 ///
@@ -104,7 +104,7 @@ class Adb {
   }) async {
     await _adbInternals.ensureServerRunning();
 
-    return io.Process.run('adb', [
+    return await io.Process.run('adb', [
       if (device != null && device.isNotEmpty) ...['-s', device],
       'pull',
       source,
@@ -127,7 +127,7 @@ class Adb {
   }) async {
     await _adbInternals.ensureServerRunning();
 
-    return io.Process.run('adb', [
+    return await io.Process.run('adb', [
       if (device != null && device.isNotEmpty) ...['-s', device],
       'shell',
       'rm',

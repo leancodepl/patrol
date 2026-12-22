@@ -258,8 +258,7 @@ void main(List<String> args) async {
         process.stdin.flush();
       }
 
-      if (isFirstTestPassed == false &&
-          stringOutput.contains(allTestsExecuted)) {
+      if (!isFirstTestPassed && stringOutput.contains(allTestsExecuted)) {
         isFirstTestPassed = true;
       }
 

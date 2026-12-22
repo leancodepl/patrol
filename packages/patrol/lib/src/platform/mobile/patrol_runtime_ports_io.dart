@@ -16,9 +16,7 @@ import 'package:flutter/services.dart';
 ///
 /// Injected ports take precedence over the `--dart-define` values, which take
 /// precedence over the defaults (8081/8082).
-class PatrolRuntimePorts {
-  PatrolRuntimePorts._();
-
+abstract final class PatrolRuntimePorts {
   static const _channel = MethodChannel('pl.leancode.patrol/main');
   static const _methodGetRuntimePorts = 'getRuntimePorts';
 

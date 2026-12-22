@@ -180,30 +180,23 @@ void main() {
       timeout: const Timeout(Duration(seconds: 30)),
     );
 
-    test(
-      'kills the dependency install when interrupted',
-      () async {
-        when(startFlutter).thenAnswer(serveChrome);
-        final installExitCode = Completer<int>();
-        final installProcess = _fakeProcess(installExitCode);
-        when(startInstall).thenAnswer((_) async => installProcess);
-        final session = develop();
-        await untilCalled(startInstall);
-        final interrupted = expectLater(
-          session,
-          throwsA(isA<ToolInterrupted>()),
-        );
+    test('kills the dependency install when interrupted', () async {
+      when(startFlutter).thenAnswer(serveChrome);
+      final installExitCode = Completer<int>();
+      final installProcess = _fakeProcess(installExitCode);
+      when(startInstall).thenAnswer((_) async => installProcess);
+      final session = develop();
+      await untilCalled(startInstall);
+      final interrupted = expectLater(session, throwsA(isA<ToolInterrupted>()));
 
-        await parentDisposeScope.dispose();
+      await parentDisposeScope.dispose();
 
-        await interrupted;
-        verify(() => installProcess.kill(any())).called(greaterThan(0));
-        verify(() => flutterProcess.kill(any())).called(greaterThan(0));
-        verifyNever(() => flutterProcess.kill(ProcessSignal.sigkill));
-        verifyNever(startDriver);
-      },
-      timeout: const Timeout(Duration(seconds: 30)),
-    );
+      await interrupted;
+      verify(() => installProcess.kill(any())).called(greaterThan(0));
+      verify(() => flutterProcess.kill(any())).called(greaterThan(0));
+      verifyNever(() => flutterProcess.kill(ProcessSignal.sigkill));
+      verifyNever(startDriver);
+    }, timeout: const Timeout(Duration(seconds: 30)));
 
     test(
       'kills the Playwright driver when interrupted while it starts',

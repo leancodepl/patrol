@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:patrol_devtools_extension/api/native_views.dart';
 import 'package:vm_service/vm_service.dart';
 
-sealed class ApiResult<T> extends Equatable {
+sealed class ApiResult<T> with Equatable {
   const ApiResult();
 
   bool get isSuccess => this is ApiSuccess<T>;

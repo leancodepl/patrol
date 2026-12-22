@@ -53,15 +53,15 @@ patrol_cli need only those; patrol comes after patrol_finders. patrol and patrol
 out together, in either order (#3357 merged before #3356, and both tags were
 pushed at once). Skip the packages not being released. Each package has its
 own release PR and its own tag on that PR's merge commit. A PR that bumps a
-sibling constraint is opened only after that sibling is on pub.dev.
+sibling constraint is opened only after that sibling is on pub.dev, except for
+a sibling's breaking version (see "Breaking versions" below).
 
-## Local dependency overrides
+## Local dependency resolution
 
-`melos bootstrap` writes a gitignored `pubspec_overrides.yaml` next to each
-package, pointing every sibling dependency at its path. Pub resolves through it
-in every command, `pub publish --dry-run` included: the dry-run analyzes against
-the local siblings and only prints the hint "Non-dev dependencies are overridden
-in pubspec_overrides.yaml", which doesn't fail the step. Users get no overrides;
+The repo is a pub workspace: every package is a member (`resolution: workspace`)
+and pub resolves every sibling dependency from its path, in every command,
+`pub publish --dry-run` included: the dry-run analyzes against the local
+siblings, which doesn't fail the step. Users get no workspace;
 they resolve siblings from pub.dev, at the constraint's floor if their lockfile
 is old. So a green dry-run says nothing about a floor that lacks the API the
 package calls. patrol_cli shipped `adb: ^0.6.0` while calling `Adb.pull`, added
@@ -75,8 +75,8 @@ What CI resolves against pub.dev:
 | patrol-prepare `Resolve against published dependencies` | the newest published siblings | no: only API missing from the newest release, or a constraint pub.dev can't satisfy |
 
 Nothing covers patrol_finders or patrol_cli, so run
-`tool/check_dependency_floors.sh <pkg>` before opening a release PR. It removes
-the overrides, downgrades every sibling to its floor and analyzes `lib/` and
+`tool/check_dependency_floors.sh <pkg>` before opening a release PR. It detaches
+the package from the workspace, downgrades every sibling to its floor and analyzes `lib/` and
 `bin/`. Since a dependent's release PR waits until the sibling it needs is
 published, every floor should be on pub.dev. The script still accepts a floor
 equal to the sibling's version in the tree (a branch stacked on the sibling's
@@ -104,6 +104,36 @@ Otherwise leave it: `^0.10.0` already allows 0.10.2, and users get it with
 `pub upgrade`. A raised floor narrows what users can mix, and it changes the
 dependent's pubspec, so `tool/check_changelog.sh` wants a changelog entry and
 the dependent needs a release of its own.
+
+### Breaking versions
+
+The workspace resolves every sibling from its path, so every dependent's
+constraint has to allow the version in the tree. A breaking version (a major,
+or a 0.x minor: `^0.10.0` doesn't allow 0.11.0) makes `flutter pub get` fail
+for the whole repo until the dependents allow it:
+
+```text
+Because patrol_workspace depends on patrol_finders which depends on patrol_log ^0.10.0, patrol_log ^0.10.0 is required.
+So, because patrol_workspace depends on patrol_log, version solving failed.
+```
+
+So the breaking package's release PR also raises the constraint of every
+dependent to the new version (`patrol_log: ^0.11.0`), and adds an entry under
+each dependent's `## Unreleased` ("Require patrol_log ^0.11.0"), which
+`tool/check_changelog.sh` asks for. Then:
+
+- The dependents' published versions keep their old constraint, so each
+  dependent still needs its own release, in the usual order and after the
+  breaking version is on pub.dev. Its release PR doesn't change the constraint
+  again.
+- In the breaking package's PR, a dependent's job that resolves against pub.dev
+  (patrol-prepare `Resolve against published dependencies`) runs because the
+  dependent's `pubspec.yaml` changed, and fails with "doesn't match any
+  versions": the new version isn't published yet. That is expected in this PR
+  only. The same job has to pass in the dependent's own release PR.
+- `tool/check_dependency_floors.sh <dependent>` reports the new floor as the
+  version in the tree. Run it again in the dependent's release PR, where the
+  floor is on pub.dev.
 
 ## Compatibility table
 

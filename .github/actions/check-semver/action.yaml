@@ -32,7 +32,7 @@ runs:
 
     - name: Install dart-apitool
       shell: bash
-      run: dart pub global activate dart_apitool 0.23.0
+      run: dart pub global activate dart_apitool 0.23.2
 
     - name: Check API changes
       id: check

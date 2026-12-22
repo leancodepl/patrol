@@ -256,7 +256,7 @@ class McpTools {
   ) async {
     final analytics = _analytics;
     if (analytics == null) {
-      return body();
+      return await body();
     }
     final watch = Stopwatch()..start();
     void report(String outcome) => unawaited(
@@ -404,7 +404,7 @@ class McpTools {
             isError: true,
           );
         }
-        return NativeTreeService.handleGetNativeTreeRequest(
+        return await NativeTreeService.handleGetNativeTreeRequest(
           _session.device,
           _session.testServerPort,
           processManager: _processManager,
@@ -439,7 +439,7 @@ class McpTools {
       // what is attached, answers without one.
       _session.noteProjectUnresolved('$err');
     }
-    return body();
+    return await body();
   }
 
   Future<CallToolResult> _run(

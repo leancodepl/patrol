@@ -309,42 +309,34 @@ void main() {
       expect(await sent(), [('run', 'session_error')]);
     });
 
-    test(
-      'reports the platform of the device a suite runs on',
-      () async {
-        final tools = toolsWith(
-          FakeDevelop(),
-          suiteCommand: const ['sh', '-c', 'exit 0', 'patrol'],
-          analytics: analytics(),
-        );
+    test('reports the platform of the device a suite runs on', () async {
+      final tools = toolsWith(
+        FakeDevelop(),
+        suiteCommand: const ['sh', '-c', 'exit 0', 'patrol'],
+        analytics: analytics(),
+      );
 
-        await tools.test({'waitMinutes': 1}, extra());
+      await tools.test({'waitMinutes': 1}, extra());
 
-        expect(await sent(), [('test', 'passed')]);
-        expect(events.single['platform'], 'android');
-      },
-      skip: Platform.isWindows ? 'The suite is a POSIX shell script.' : null,
-    );
+      expect(await sent(), [('test', 'passed')]);
+      expect(events.single['platform'], 'android');
+    }, skip: Platform.isWindows ? 'The suite is a POSIX shell script.' : null);
 
-    test(
-      'reports no suite platform for tools other than the suite',
-      () async {
-        expected = 2;
-        final tools = toolsWith(
-          FakeDevelop(),
-          suiteCommand: const ['sh', '-c', 'exit 0', 'patrol'],
-          analytics: analytics(),
-        );
+    test('reports no suite platform for tools other than the suite', () async {
+      expected = 2;
+      final tools = toolsWith(
+        FakeDevelop(),
+        suiteCommand: const ['sh', '-c', 'exit 0', 'patrol'],
+        analytics: analytics(),
+      );
 
-        await tools.test({'waitMinutes': 1}, extra());
-        await tools.devices();
+      await tools.test({'waitMinutes': 1}, extra());
+      await tools.devices();
 
-        expect(await sent(), [('test', 'passed'), ('devices', 'ok')]);
-        expect(events.first['platform'], 'android');
-        expect(events.last['platform'], 'none');
-      },
-      skip: Platform.isWindows ? 'The suite is a POSIX shell script.' : null,
-    );
+      expect(await sent(), [('test', 'passed'), ('devices', 'ok')]);
+      expect(events.first['platform'], 'android');
+      expect(events.last['platform'], 'none');
+    }, skip: Platform.isWindows ? 'The suite is a POSIX shell script.' : null);
 
     test('reports a tool that throws as an error, and still throws', () async {
       final tools = toolsWith(FakeDevelop(), analytics: analytics());

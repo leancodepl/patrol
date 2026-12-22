@@ -730,23 +730,24 @@ class WebTestBackend {
             _logger.info('Web server started at: $url');
 
             // Verify server is actually responding before completing
-            verifyServerReady(url)
-                .then((isReady) {
-                  if (!completer.isCompleted && isReady) {
-                    // Do NOT cancel the stdout/stderr subscriptions here:
-                    // doing so kills Flutter's web server.
-                    completer.complete(url);
-                  }
-                })
-                .catchError((Object error) {
-                  _logger.detail('Server verification failed: $error');
-                  // Still complete with URL, let Playwright handle retries
-                  if (!completer.isCompleted) {
-                    stdoutSubscription.cancel();
-                    stderrSubscription.cancel();
-                    completer.complete(url);
-                  }
-                });
+            unawaited(() async {
+              try {
+                final isReady = await verifyServerReady(url);
+                if (!completer.isCompleted && isReady) {
+                  // Do NOT cancel the stdout/stderr subscriptions here:
+                  // doing so kills Flutter's web server.
+                  completer.complete(url);
+                }
+              } on Object catch (error) {
+                _logger.detail('Server verification failed: $error');
+                // Still complete with URL, let Playwright handle retries
+                if (!completer.isCompleted) {
+                  unawaited(stdoutSubscription.cancel());
+                  unawaited(stderrSubscription.cancel());
+                  completer.complete(url);
+                }
+              }
+            }());
           }
         });
 
@@ -999,7 +1000,7 @@ class WebTestBackend {
       }).ignore();
     });
 
-    return completer.future;
+    return await completer.future;
   }
 
   Future<void> _runPlaywrightDevelop(

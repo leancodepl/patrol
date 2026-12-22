@@ -711,7 +711,7 @@ Future<int> _freeAppServerPort(int preferredPort) async {
   if (await _isFreeOnLoopback(preferredPort)) {
     return preferredPort;
   }
-  return bindUnusedPort<int>(
+  return await bindUnusedPort<int>(
     (port) async => await _isFreeOnLoopback(port) ? port : null,
   );
 }

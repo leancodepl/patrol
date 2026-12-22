@@ -205,7 +205,7 @@ final class SuiteRun {
       stopGrace: stopGrace,
       now: now ?? DateTime.now,
     );
-    unawaited(process.stdin.close().catchError((Object _) {}));
+    process.stdin.close().ignore();
     final drained = <Future<void>>[];
     for (final stream in [process.stdout, process.stderr]) {
       final done = Completer<void>();

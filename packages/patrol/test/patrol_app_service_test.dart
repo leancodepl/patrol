@@ -37,7 +37,7 @@ Future<RunDartTestResponse> _runCycle(
     passed: passed,
     details: passed ? null : 'boom',
   );
-  return response;
+  return await response;
 }
 
 void main() {

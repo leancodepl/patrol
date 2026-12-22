@@ -16,93 +16,81 @@ import 'fixture_helper.dart';
 /// 5. Click Allow on the native dialog (outside Flutter)
 /// 6. Prove both worlds completed successfully
 void main() {
-  patrolTest(
-    'Flutter + native Windows dialog in one test',
-    ($) async {
-      // ── 1. Flutter app under test (same idea as mobile Patrol) ──────────
-      await $.pumpWidgetAndSettle(const WindowsPocApp());
-      expect($(#appTitle), findsOneWidget);
-      expect($(#actionCount).text, '0');
+  patrolTest('Flutter + native Windows dialog in one test', ($) async {
+    // ── 1. Flutter app under test (same idea as mobile Patrol) ──────────
+    await $.pumpWidgetAndSettle(const WindowsPocApp());
+    expect($(#appTitle), findsOneWidget);
+    expect($(#actionCount).text, '0');
 
-      await $(#recordAction).tap();
-      expect($(#actionCount).text, '1');
-      expect($(#statusText).text, 'Flutter button tapped');
+    await $(#recordAction).tap();
+    expect($(#actionCount).text, '1');
+    expect($(#statusText).text, 'Flutter button tapped');
 
-      await $(#recordAction).tap();
-      expect($(#actionCount).text, '2');
+    await $(#recordAction).tap();
+    expect($(#actionCount).text, '2');
 
-      // ── 2. Outside-the-app: launch native desktop dialog ───────────────
-      final fixture = await startFixture();
-      addTearDown(fixture.kill);
+    // ── 2. Outside-the-app: launch native desktop dialog ───────────────
+    final fixture = await startFixture();
+    addTearDown(fixture.kill);
 
-      // ── 3. Discover native UI (UIA — like UiAutomator / XCUITest) ──────
-      // Scope to the fixture dialog so finds ignore unrelated desktop windows.
-      const dialog = WindowsScope(windowName: 'Windows Security Prompt');
-      await $.platform.windows.waitUntilVisible(
-        const WindowsSelector(name: 'Allow access', within: dialog),
-      );
-      expect(
-        await $.platform.windows.isElementVisible(
-          const WindowsSelector(
-            automationId: 'poc_identity_field',
-            within: dialog,
-          ),
-        ),
-        isTrue,
-      );
-
-      final allow = await $.platform.windows.findElement(
-        const WindowsSelector(
-          automationId: 'poc_allow_button',
-          within: dialog,
-        ),
-      );
-      expect(allow, isNotNull);
-      expect(allow!.name, 'Allow access');
-      expect(allow.width, greaterThan(100));
-
-      // ── 4. Type into the native (non-Flutter) text field ───────────────
-      // pressKey into an empty native field, then set the full identity.
-      await $.platform.windows.enterText(
+    // ── 3. Discover native UI (UIA — like UiAutomator / XCUITest) ──────
+    // Scope to the fixture dialog so finds ignore unrelated desktop windows.
+    const dialog = WindowsScope(windowName: 'Windows Security Prompt');
+    await $.platform.windows.waitUntilVisible(
+      const WindowsSelector(name: 'Allow access', within: dialog),
+    );
+    expect(
+      await $.platform.windows.isElementVisible(
         const WindowsSelector(
           automationId: 'poc_identity_field',
           within: dialog,
         ),
-        text: '',
-      );
-      await $.platform.windows.pressKey(WindowsKey.h, shift: true);
-      await $.platform.windows.pressKey(WindowsKey.i, shift: true);
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      expect(File(textMarkerPath).readAsStringSync(), 'HI');
+      ),
+      isTrue,
+    );
 
-      await $.platform.windows.enterText(
-        const WindowsSelector(
-          automationId: 'poc_identity_field',
-          within: dialog,
-        ),
-        text: 'demo@example.com',
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(File(textMarkerPath).readAsStringSync(), 'demo@example.com');
+    final allow = await $.platform.windows.findElement(
+      const WindowsSelector(automationId: 'poc_allow_button', within: dialog),
+    );
+    expect(allow, isNotNull);
+    expect(allow!.name, 'Allow access');
+    expect(allow.width, greaterThan(100));
 
-      // ── 5. Click the native Allow button (outside Flutter) ─────────────
-      await $.platform.windows.tap(
-        const WindowsSelector(name: 'Allow access', within: dialog),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+    // ── 4. Type into the native (non-Flutter) text field ───────────────
+    // pressKey into an empty native field, then set the full identity.
+    await $.platform.windows.enterText(
+      const WindowsSelector(automationId: 'poc_identity_field', within: dialog),
+      text: '',
+    );
+    await $.platform.windows.pressKey(WindowsKey.h, shift: true);
+    await $.platform.windows.pressKey(WindowsKey.i, shift: true);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    expect(File(textMarkerPath).readAsStringSync(), 'HI');
 
-      final marker = File(markerPath).readAsStringSync();
-      expect(marker, contains('allowed:demo@example.com'));
-      expect(
-        await $.platform.windows.isElementVisible(
-          const WindowsSelector(name: 'Access granted', within: dialog),
-        ),
-        isTrue,
-      );
+    await $.platform.windows.enterText(
+      const WindowsSelector(automationId: 'poc_identity_field', within: dialog),
+      text: 'demo@example.com',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(File(textMarkerPath).readAsStringSync(), 'demo@example.com');
 
-      // ── 6. Back to Flutter — one test spanned both worlds ──────────────
-      await $(#recordAction).tap();
-      expect($(#actionCount).text, '3');
-    },
-  );
+    // ── 5. Click the native Allow button (outside Flutter) ─────────────
+    await $.platform.windows.tap(
+      const WindowsSelector(name: 'Allow access', within: dialog),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+
+    final marker = File(markerPath).readAsStringSync();
+    expect(marker, contains('allowed:demo@example.com'));
+    expect(
+      await $.platform.windows.isElementVisible(
+        const WindowsSelector(name: 'Access granted', within: dialog),
+      ),
+      isTrue,
+    );
+
+    // ── 6. Back to Flutter — one test spanned both worlds ──────────────
+    await $(#recordAction).tap();
+    expect($(#actionCount).text, '3');
+  });
 }
