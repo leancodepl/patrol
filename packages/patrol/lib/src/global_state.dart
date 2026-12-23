@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:patrol/src/common.dart';
+import 'package:patrol/src/constants.dart' as constants;
 import 'package:patrol/src/platform/current.dart' as current_platform;
 
 /// We need [Group] to check test hierarchy.
@@ -30,12 +31,18 @@ const maxTestLength = 190;
 ///
 /// ATO puts the test name in a file name, which Android limits in bytes, so on
 /// Android the limit counts UTF-8 bytes. A Korean or Japanese character takes 3.
+///
+/// Build-time test discovery runs on the host and must cut names like the
+/// device will, so there the platform the build targets decides.
 String truncateTestName(
   String name, {
   int maxLength = maxTestLength,
   bool? countBytes,
 }) {
-  if (!(countBytes ?? current_platform.isAndroid)) {
+  final forAndroid = constants.testDiscoveryEnabled
+      ? constants.testDiscoveryPlatform == 'android'
+      : current_platform.isAndroid;
+  if (!(countBytes ?? forAndroid)) {
     return name.length > maxLength ? name.substring(0, maxLength) : name;
   }
 

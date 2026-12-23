@@ -2,7 +2,8 @@
 
 - Fix Android runs ending with "Total: 0" when a test name is under 190 characters but too long in
   bytes, for example a Korean or Japanese name. The test orchestrator uses the name in a file name,
-  which Android limits to 255 bytes, so Patrol now cuts names to 190 UTF-8 bytes on Android. (#3552)
+  which Android limits to 255 bytes, so Patrol now cuts names to 190 UTF-8 bytes on Android. A group
+  whose own name uses up the limit now fails with a message naming the group instead of a `RangeError`. (#3552)
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
