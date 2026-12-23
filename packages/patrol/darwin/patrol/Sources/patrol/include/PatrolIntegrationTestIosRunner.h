@@ -127,9 +127,10 @@ static const NSTimeInterval PatrolUninstallRetryPeriod = 60.0;
        wait to replace, a single attempt can take many minutes, so do not retry. */                                  \
     BOOL canRetry = PatrolReplaceQuiescenceWait();                                                                   \
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:PatrolUninstallRetryPeriod];                             \
+    NSTimeInterval retryDelay = 2.0;                                                                                 \
     BOOL confirmed = NO;                                                                                             \
     while (![self uninstallAppNamed:appName fromSpringboard:springboard deadline:deadline confirmed:&confirmed]) {   \
-      if (!canRetry || deadline.timeIntervalSinceNow <= 0) {                                                         \
+      if (!canRetry || deadline.timeIntervalSinceNow <= retryDelay) {                                                \
         /* Take the screenshot while the menu or alert that blocked the deletion is still open. */                   \
         [self attachFailureScreenshotTo:testCase];                                                                   \
         /* Close the context menu or alert that is left open, so the next launch is not covered. */                  \
@@ -140,7 +141,7 @@ static const NSTimeInterval PatrolUninstallRetryPeriod = 60.0;
       /* Close the context menu or alert that is left open. The next attempt presses Home again to go to             \
          the first home screen. */                                                                                   \
       [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                  \
-      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2.0]];                             \
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:retryDelay]];                      \
     }                                                                                                                \
     return YES;                                                                                                      \
   }                                                                                                                  \
