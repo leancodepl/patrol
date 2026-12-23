@@ -31,6 +31,13 @@ Using Patrol finder, you'd write the above as:
 $('Subscribe');
 ```
 
+<Info>
+  `$('Subscribe')` is the same as `find.text('Subscribe', findRichText: true)`:
+  it finds the `RichText` that a `Text` widget builds, not the `Text` itself. To
+  get the `Text` widget, for example to read its style, use
+  `$(Text).containing('Subscribe')`.
+</Info>
+
 If you want to use semantics finders to locate widgets by their semantics properties, you can use flutter_test finders inside Patrol finders.
 ```dart
 await $(find.bySemanticsLabel('Edit profile')).tap(); 
@@ -204,12 +211,12 @@ If you were to express the above as a `Finder`, you'd get:
 
 ```dart
 await tester.tap(
-  find.ancestor(
-    of: find.text('Activated'),
-    matching: find.descendant(
-      of: find.byType(ListTile),
-      matching: find.byKey(Key('learnMore')),
+  find.descendant(
+    of: find.ancestor(
+      of: find.text('Activated'),
+      matching: find.byType(ListTile),
     ),
+    matching: find.byKey(Key('learnMore')),
   ).first
 );
 ```
@@ -224,14 +231,19 @@ Sometimes, however, the logic required to find a widget cannot be expressed by
 the descendant/ancestor relationship like above. In situations like this,
 when all ways of finding widgets known to you fail, Patrol has an ace up its
 sleeve: the [which()] method. You can use it to find widgets by their
-properties. A few examples include:
-.
+properties.
+
+`which()` checks only the widgets that the finder before it finds, so that finder
+must find widgets of the type you pass to `which()`. For example,
+`$('Delete account')` finds a text, not the button around it.
+
+A few examples include:
 
 - entering a text into a text field with no text entered:
 
   ```dart
   await $(#cityTextField)
-      .which<TextField>((widget) => widget.controller.text.isNotEmpty)
+      .which<TextField>((widget) => widget.controller!.text.isEmpty)
       .enterText('Warsaw, Poland');
   ```
 
@@ -246,13 +258,13 @@ properties. A few examples include:
 - asserting that the button is disabled and has the correct color
 
   ```dart
-  await $('Delete account')
-    .which<ElevatedButton>((button) => !button.enabled)
-    .which<ElevatedButton>(
-      (btn) => btn.style?.backgroundColor?.resolve({}) == Colors.red,
-    )
-    .waitUntilVisible();
-
+  await $(ElevatedButton)
+      .containing('Delete account')
+      .which<ElevatedButton>((button) => !button.enabled)
+      .which<ElevatedButton>(
+        (btn) => btn.style?.backgroundColor?.resolve({}) == Colors.red,
+      )
+      .waitUntilVisible();
   ```
 
 ### Falling back
