@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:path/path.dart' as path;
+
 import 'package:patrol_cli/src/report/html_report_assets.dart';
 import 'package:patrol_cli/src/report/report_model.dart';
 import 'package:patrol_cli/src/report/report_text.dart';
@@ -39,15 +41,16 @@ class HtmlReportRenderer {
       ..writeln('<title>${_escape(title)}</title>')
       ..writeln('<link rel="icon" href="$dashboardFavicon">')
       ..writeln('<style>$dashboardCss</style>')
+      ..writeln('<script>$dashboardThemeJs</script>')
       ..writeln('</head>')
-      ..writeln('<body>');
+      ..writeln('<body>')
+      ..writeln('<div class="wrap">');
 
     _writeTopbar(buffer);
-    buffer.writeln('<div class="wrap">');
-    _writeHero(buffer, run);
-    _writeStats(buffer, run);
-    _writeNotices(buffer, run);
-    _writeToolbar(buffer, run);
+    _writeSummary(buffer, run);
+    if (run.tests.isNotEmpty) {
+      _writeToolbar(buffer, run);
+    }
     _writeTests(buffer, run, reportDirectory: reportDirectory);
     _writeFooter(buffer, run);
     buffer
@@ -66,175 +69,116 @@ class HtmlReportRenderer {
       ..writeln(patrolLogoSvg)
       ..writeln('<span class="brand-name">patrol</span>')
       ..writeln('</div>')
-      ..writeln('<div class="brand-sep"></div>')
       ..writeln('<span class="brand-tag">Test report</span>')
-      ..writeln('<div class="topbar-spacer"></div>')
       ..writeln(
-        '<button class="icon-button" id="theme-toggle" type="button" '
-        'title="Toggle light / dark theme">$iconContrast'
-        '<span>Theme</span></button>',
+        '<button class="btn" id="theme-toggle" type="button">'
+        'Switch theme</button>',
       )
       ..writeln('</header>');
   }
 
-  void _writeHero(StringBuffer buffer, ReportRun run) {
+  void _writeSummary(StringBuffer buffer, ReportRun run) {
     final total = run.totalCount;
-    final (passed, text) = switch (run) {
+    final tests = total == 1 ? '1 test' : '$total tests';
+    final (status, text) = switch (run) {
       _ when run.unsuccessfulCount > 0 => (
-        false,
-        '${run.unsuccessfulCount} of $total test${total == 1 ? '' : 's'} failed',
+        ReportTestStatus.failed,
+        '${run.unsuccessfulCount} of $tests failed',
       ),
-      _ when run.failure != null => (false, 'Run failed'),
-      _ when total == 0 => (false, 'No tests ran'),
-      _ => (true, 'All tests passed'),
+      _ when run.failure != null => (ReportTestStatus.failed, 'Run failed'),
+      _ when total == 0 => (ReportTestStatus.failed, 'No tests ran'),
+      _ when run.skippedCount == total => (
+        ReportTestStatus.skipped,
+        'Every test was skipped',
+      ),
+      _ when run.skippedCount > 0 => (
+        ReportTestStatus.passed,
+        '${run.passedCount} of $tests passed, ${run.skippedCount} skipped',
+      ),
+      _ => (
+        ReportTestStatus.passed,
+        total == 1 ? '1 test passed' : 'All $total tests passed',
+      ),
     };
-    final verdict =
-        '<span class="verdict-mark ${passed ? 'pass' : 'fail'}">'
-        '${passed ? iconCheck : iconCross}</span><span>$text</span>';
 
-    buffer
-      ..writeln('<section class="hero">')
-      ..writeln('<h1 class="hero-title">$verdict</h1>')
-      ..writeln('<div class="hero-meta">');
-
-    _writePill(buffer, iconDevice, run.platform, run.deviceName);
-    if (run.appDescription case final app?) {
-      _writePill(buffer, iconApp, 'App', app);
-    }
-    _writePill(buffer, iconBuild, 'Build', run.buildMode);
-    if (run.flavor case final flavor?) {
-      _writePill(buffer, iconFlavor, 'Flavor', flavor);
-    }
-    _writePill(buffer, iconClock, 'Started', _formatDateTime(run.startedAt));
-
-    buffer
-      ..writeln('</div>')
-      ..writeln('</section>');
-  }
-
-  void _writePill(
-    StringBuffer buffer,
-    String icon,
-    String label,
-    String value,
-  ) {
+    // The headline stays in ink; the icon beside it carries the status.
     buffer.writeln(
-      '<span class="pill">$icon${_escape(label)} '
-      '<b>${_escape(value)}</b></span>',
+      '<h1><span class="s-${status.name}">${_statusIcon(status)}</span>'
+      '$text</h1>',
     );
-  }
 
-  void _writeStats(StringBuffer buffer, ReportRun run) {
-    final tiles = <({String label, String value, String? status, bool accent})>[
-      (
-        label: 'Pass rate',
-        value: '${(run.passRate * 100).round()}%',
-        status: null,
-        accent: true,
-      ),
-      (label: 'Total', value: '${run.totalCount}', status: null, accent: false),
-      (
-        label: 'Passed',
-        value: '${run.passedCount}',
-        status: 'passed',
-        accent: false,
-      ),
-      (
-        label: 'Failed',
-        // An unfinished test is a failure as far as the reader is concerned.
-        value: '${run.unsuccessfulCount}',
-        status: 'failed',
-        accent: false,
-      ),
-      (
-        label: 'Skipped',
-        value: '${run.skippedCount}',
-        status: 'skipped',
-        accent: false,
-      ),
-      (
-        label: 'Duration',
-        value: formatDuration(run.duration),
-        status: null,
-        accent: false,
-      ),
-    ];
-
-    buffer.writeln('<section class="stats">');
-    for (final tile in tiles) {
-      final status = tile.status;
-      buffer.writeln(
-        '<div class="stat${tile.accent ? ' accent' : ''}'
-        '${status == null ? '' : ' stat-$status'}">'
-        '<div class="stat-label">'
-        '${status == null ? '' : '<span class="dot dot-$status"></span>'}'
-        '${_escape(tile.label)}</div>'
-        '<div class="stat-value">${_escape(tile.value)}</div>'
-        '</div>',
-      );
-    }
-    buffer.writeln('</section>');
-
-    _writeProgressBar(buffer, run);
-  }
-
-  void _writeProgressBar(StringBuffer buffer, ReportRun run) {
-    if (run.totalCount == 0) {
-      return;
-    }
-
-    String segment(String name, int count) {
-      if (count == 0) {
-        return '';
-      }
-      final percent = count / run.totalCount * 100;
-      return '<span class="seg-$name" style="width: '
-          '${percent.toStringAsFixed(2)}%" title="$count $name"></span>';
-    }
-
-    buffer
-      ..write(
-        '<div class="bar" role="img" aria-label="${run.passedCount} passed, '
-        '${run.unsuccessfulCount} failed, '
-        '${run.skippedCount} skipped">',
-      )
-      ..write(segment('passed', run.passedCount))
-      ..write(segment('failed', run.failedCount))
-      ..write(segment('incomplete', run.incompleteCount))
-      ..write(segment('skipped', run.skippedCount))
-      ..writeln('</div>');
-  }
-
-  void _writeNotices(StringBuffer buffer, ReportRun run) {
-    final errors = [?run.failure, ...run.errors];
-    if (errors.isEmpty && run.warnings.isEmpty) {
-      return;
-    }
-
-    buffer.writeln('<section class="notices">');
     // Patrol logs a multi-line message one entry per line, so the lines are
     // joined back into a single block instead of a tile each.
+    final errors = [?run.failure, ...run.errors];
     if (errors.isNotEmpty) {
       buffer.writeln(
         '<div class="notice notice-error"><pre>'
         '${_escape(stripAnsi(errors.join('\n')).trim())}</pre></div>',
       );
     }
+
+    _writeStrip(buffer, run);
+
+    buffer.writeln('<dl class="meta">');
+    _writeFact(buffer, run.platform, run.deviceName);
+    if (run.appDescription case final app?) {
+      _writeFact(buffer, 'App', app);
+    }
+    _writeFact(buffer, 'Build', run.buildMode);
+    if (run.flavor case final flavor?) {
+      _writeFact(buffer, 'Flavor', flavor);
+    }
+    _writeFact(buffer, 'Started', _formatDateTime(run.startedAt));
+    _writeFact(buffer, 'Duration', formatDuration(run.duration));
+    buffer.writeln('</dl>');
+
     for (final warning in run.warnings) {
       buffer.writeln(
         '<div class="notice notice-warning">'
-        '${_escape(stripAnsi(warning))}</div>',
+        '<span class="s-incomplete">$iconAlert</span>'
+        '<span><span class="sr">Warning: </span>'
+        '${_escape(stripAnsi(warning))}</span></div>',
       );
     }
-    buffer.writeln('</section>');
+  }
+
+  void _writeFact(StringBuffer buffer, String label, String value) {
+    buffer.writeln(
+      '<div><dt>${_escape(label)}</dt><dd>${_escape(value)}</dd></div>',
+    );
+  }
+
+  /// One segment per test in run order, the wider the longer the test took.
+  void _writeStrip(StringBuffer buffer, ReportRun run) {
+    if (run.tests.isEmpty) {
+      return;
+    }
+
+    buffer.write(
+      // Gaps only fit while the segments are few.
+      '<div class="strip${run.totalCount <= 60 ? ' sparse' : ''}" id="strip" '
+      'style="--tests:${run.totalCount};'
+      '--failures:${math.max(1, run.unsuccessfulCount)}" '
+      'role="img" aria-label="${run.passedCount} passed, '
+      '${run.unsuccessfulCount} failed, ${run.skippedCount} skipped">',
+    );
+    for (final test in run.tests) {
+      final duration = test.duration;
+      final width = duration == null
+          ? ''
+          : ' style="flex-grow:${math.max(1, duration.inMilliseconds)}"';
+      buffer.write('<i class="s-${test.status.name}"$width></i>');
+    }
+    buffer.writeln('</div>');
   }
 
   void _writeToolbar(StringBuffer buffer, ReportRun run) {
-    String chip(String filter, String label, int count, {bool active = false}) {
-      return '<button class="chip" type="button" data-filter="$filter" '
-          'aria-pressed="$active">${_escape(label)} '
-          '<span class="count">$count</span></button>';
-    }
+    // A filter that matches nothing, or everything, is not offered.
+    final filters = [
+      ('failed', 'Failed', run.unsuccessfulCount),
+      ('passed', 'Passed', run.passedCount),
+      ('skipped', 'Skipped', run.skippedCount),
+    ].where((filter) => filter.$3 > 0).toList();
 
     buffer
       ..writeln('<div class="toolbar">')
@@ -242,18 +186,28 @@ class HtmlReportRenderer {
         '<input class="search" id="search" type="search" '
         'placeholder="Filter tests, files, steps…" '
         'aria-label="Filter tests">',
-      )
-      ..writeln('<div class="chips">')
-      ..writeln(chip('all', 'All', run.totalCount, active: true))
-      ..writeln(chip('failed', 'Failed', run.unsuccessfulCount))
-      ..writeln(chip('passed', 'Passed', run.passedCount))
-      ..writeln(chip('skipped', 'Skipped', run.skippedCount))
-      ..writeln('</div>')
-      ..writeln(
-        '<button class="icon-button" id="toggle-all" type="button">'
-        '$iconExpand<span class="label">Expand all</span></button>',
-      )
-      ..writeln('</div>');
+      );
+    if (filters.length > 1) {
+      buffer.writeln(
+        '<div class="chips" role="group" aria-label="Filter by status">',
+      );
+      for (final (filter, label, count) in [
+        ('all', 'All', run.totalCount),
+        ...filters,
+      ]) {
+        buffer.writeln(
+          '<button class="btn chip" type="button" data-filter="$filter" '
+          'aria-pressed="${filter == 'all'}">$label $count</button>',
+        );
+      }
+      buffer.writeln('</div>');
+    }
+    if (run.tests.any((test) => test.hasDetails)) {
+      buffer.writeln(
+        '<button class="btn" id="toggle-all" type="button">Expand all</button>',
+      );
+    }
+    buffer.writeln('</div>');
   }
 
   void _writeTests(
@@ -261,30 +215,78 @@ class HtmlReportRenderer {
     ReportRun run, {
     required String reportDirectory,
   }) {
-    buffer.writeln('<div class="tests">');
-    for (var i = 0; i < run.tests.length; i++) {
+    if (run.tests.isEmpty) {
+      buffer.writeln(
+        '<p class="empty">This run reported no tests. Check the console '
+        'output for build or device errors.</p>',
+      );
+      return;
+    }
+
+    // Failures are what the report is opened for, so they go first. The rest
+    // is grouped by file, which names the file once instead of on every row.
+    final failed = <(int, ReportTest)>[];
+    final byFile = <String?, List<(int, ReportTest)>>{};
+    for (final (index, test) in run.tests.indexed) {
+      if (test.isUnsuccessful) {
+        failed.add((index, test));
+      } else {
+        (byFile[test.filePath] ??= []).add((index, test));
+      }
+    }
+
+    if (failed.isNotEmpty) {
+      // Sighted readers get this from the headline and the red rows.
+      buffer.writeln('<section><h2 class="sr">Failed tests</h2>');
+    }
+    for (final (index, test) in failed) {
+      buffer.writeln('<div class="panel failed">');
       _writeTest(
         buffer,
-        run.tests[i],
-        index: i,
+        test,
+        index: index,
+        showFile: true,
         reportDirectory: reportDirectory,
       );
+      buffer.writeln('</div>');
+    }
+    if (failed.isNotEmpty) {
+      buffer.writeln('</section>');
+    }
+    for (final MapEntry(key: file, value: tests) in byFile.entries) {
+      buffer.writeln('<section>');
+      // A lone group without a file has nothing to name.
+      if (file != null || failed.isNotEmpty || byFile.length > 1) {
+        buffer.writeln(
+          '<h2 class="group">${_escape(file ?? 'Other tests')}</h2>',
+        );
+      }
+      buffer.writeln('<div class="panel">');
+      for (final (index, test) in tests) {
+        _writeTest(
+          buffer,
+          test,
+          index: index,
+          showFile: false,
+          reportDirectory: reportDirectory,
+        );
+      }
+      buffer.writeln('</div></section>');
     }
     buffer
-      ..writeln('</div>')
       ..writeln(
-        run.tests.isEmpty
-            ? '<div class="empty">This run reported no tests. Check the '
-                  'console output for build or device errors.</div>'
-            : '<div class="empty" id="empty" hidden>No test matches the '
-                  'current filter.</div>',
-      );
+        '<p class="empty" id="empty" hidden>No test matches the filter.'
+        '<button class="btn" id="reset" type="button">Show all tests</button>'
+        '</p>',
+      )
+      ..writeln('<p class="sr" id="live" aria-live="polite"></p>');
   }
 
   void _writeTest(
     StringBuffer buffer,
     ReportTest test, {
     required int index,
+    required bool showFile,
     required String reportDirectory,
   }) {
     // Failed tests are what the report is opened for, so they start expanded.
@@ -293,13 +295,16 @@ class HtmlReportRenderer {
     final filter = test.isUnsuccessful ? 'failed' : test.status.name;
 
     buffer.writeln(
-      '<article class="test status-${test.status.name}'
-      '${startsOpen ? ' is-open' : ''}" '
-      'data-status="${test.status.name}" data-bucket="$filter" '
-      'data-details="${test.hasDetails}" '
-      'data-search="${_escape(_searchIndex(test))}">',
+      '<article class="test${startsOpen ? ' is-open' : ''}" id="test-$index" '
+      'data-status="${test.status.name}" data-bucket="$filter">',
     );
-    _writeTestHead(buffer, test, index: index, expanded: startsOpen);
+    _writeTestHead(
+      buffer,
+      test,
+      index: index,
+      expanded: startsOpen,
+      showFile: showFile,
+    );
     if (test.hasDetails) {
       _writeTestBody(
         buffer,
@@ -316,54 +321,47 @@ class HtmlReportRenderer {
     ReportTest test, {
     required int index,
     required bool expanded,
+    required bool showFile,
   }) {
+    final duration = test.duration;
+    // A row with nothing to expand is not a button.
+    final tag = test.hasDetails ? 'button' : 'div';
+
     buffer
       ..writeln(
-        '<button class="test-head" type="button" '
-        'aria-expanded="$expanded" aria-controls="test-body-$index">',
+        test.hasDetails
+            ? '<button class="test-head" type="button" '
+                  'aria-expanded="$expanded" aria-controls="test-body-$index">'
+            : '<div class="test-head">',
       )
+      // The status is said once: by the icon, and in words by the hidden label
+      // or, for a test without a duration, in the duration's place.
       ..writeln(
-        '<span class="chevron">${test.hasDetails ? iconChevron : ''}</span>',
+        '<span class="test-status s-${test.status.name}">'
+        '${_statusIcon(test.status)}'
+        '${duration == null ? '' : '<span class="sr">${test.status.label}</span>'}'
+        '</span>',
       )
-      ..writeln('<span class="test-title">')
+      ..writeln('<span>')
       ..writeln(
-        '<span class="test-name">'
-        '<span class="status-dot dot-${test.status.name}"></span>'
-        '${_escape(stripAnsi(test.name))}</span>',
+        '<span class="test-name">${_escape(stripAnsi(test.name))}</span>',
       );
 
-    if (test.filePath case final filePath?) {
+    if (test.filePath case final filePath? when showFile) {
       buffer.writeln('<span class="test-file">${_escape(filePath)}</span>');
     }
 
     buffer
       ..writeln('</span>')
-      ..writeln('<span class="test-facts">');
-
-    if (test.steps.isNotEmpty) {
-      buffer.writeln(
-        '<span class="with-icon" title="Patrol steps">$iconSteps'
-        '${test.steps.length}</span>',
-      );
-    }
-    if (test.videoPath != null) {
-      buffer.writeln(
-        '<span class="with-icon" title="Video recording">$iconVideo</span>',
-      );
-    }
-    if (test.duration case final duration?) {
-      buffer.writeln(
-        '<span class="duration">${formatDuration(duration)}</span>',
-      );
-    }
-
-    buffer
-      ..writeln('</span>')
       ..writeln(
-        '<span class="badge badge-${test.status.name}">'
-        '${_escape(test.status.label)}</span>',
+        '<span class="duration">'
+        '${duration == null ? test.status.label : formatDuration(duration)}'
+        '</span>',
       )
-      ..writeln('</button>');
+      ..writeln(
+        '<span class="chevron">${test.hasDetails ? iconChevron : ''}</span>',
+      )
+      ..writeln('</$tag>');
   }
 
   void _writeTestBody(
@@ -402,7 +400,7 @@ class HtmlReportRenderer {
     buffer.writeln('</div>');
 
     if (videoSrc != null) {
-      _writeVideo(buffer, videoSrc, test.videoPath!);
+      _writeVideo(buffer, videoSrc, test);
     }
 
     buffer.writeln('</div>');
@@ -410,12 +408,18 @@ class HtmlReportRenderer {
 
   /// Builds the collapsed exception panel.
   ///
-  /// Stack traces run to dozens of lines, so only a one-line summary is shown
-  /// until the row is clicked. The message and the stack frames are kept as two
-  /// blocks rather than a box per line.
+  /// Stack traces run to dozens of lines, so only the reason is shown until the
+  /// row is clicked. The message and the stack frames are kept as two blocks
+  /// rather than a box per line.
   String _exceptionHtml(String error, {required String id}) {
-    final (message, frames) = splitException(stripAnsi(error));
-    final summary = exceptionSummary(message);
+    final (rawMessage, frames) = splitException(stripAnsi(error));
+    // Flutter's banner is a row of box characters that wraps into noise.
+    final message = rawMessage
+        .split('\n')
+        .where((line) => !line.trimLeft().startsWith('══'))
+        .join('\n')
+        .trim();
+    final summary = message.isEmpty ? rawMessage : exceptionSummary(message);
 
     final buffer = StringBuffer()
       ..write('<div class="exception">')
@@ -423,9 +427,9 @@ class HtmlReportRenderer {
         '<button class="exception-head" type="button" aria-expanded="false" '
         'aria-controls="$id">'
         '<span class="chevron">$iconChevron</span>'
-        '<span class="exception-tag">${iconAlert}Exception</span>'
+        '<span class="exception-tag">Exception</span>'
         '<span class="exception-summary">'
-        '${_escape(summary.trim())}</span>'
+        '${_escape(summary)}</span>'
         '</button>',
       )
       ..write('<div class="exception-body" id="$id">');
@@ -437,8 +441,9 @@ class HtmlReportRenderer {
       final count = frames.where(stackFramePattern.hasMatch).length;
       buffer.write(
         '<div class="exception-frames-label">'
-        'Stack trace · $count frame${count == 1 ? '' : 's'}</div>'
-        '<pre class="exception-frames">'
+        'Stack trace, $count frame${count == 1 ? '' : 's'}</div>'
+        // Focusable, so the keyboard can scroll it.
+        '<pre class="exception-frames" tabindex="0">'
         '${_escape(frames.join('\n'))}</pre>',
       );
     }
@@ -457,31 +462,25 @@ class HtmlReportRenderer {
     }
 
     final longest = test.longestStepDuration.inMicroseconds;
-    buffer
-      ..writeln(
-        '<div class="section-label">$iconSteps'
-        'Steps <span>(${test.steps.length})</span></div>',
-      )
-      ..writeln('<ol class="steps">');
+    buffer.writeln('<ol class="steps">');
 
     for (var i = 0; i < test.steps.length; i++) {
       final step = test.steps[i];
-      final statusName = step.status.name;
       final width = longest == 0 || step.duration == null
           ? 0.0
           : step.duration!.inMicroseconds / longest * 100;
 
       buffer
-        ..writeln('<li class="step step-$statusName">')
+        ..writeln('<li class="step step-${step.status.name}">')
         ..writeln('<div class="step-row">')
+        ..writeln(_stepIcon(step.status))
         ..writeln('<span class="step-index">${i + 1}</span>')
-        ..writeln('<span class="step-icon">${_stepIcon(step.status)}</span>')
         ..writeln(
-          '<span class="step-action">${_escape(stripAnsi(step.action))}</span>',
+          '<span class="step-action">${_escape(stepLabel(step.action))}</span>',
         )
         ..writeln(
-          '<span class="step-track"><span style="width: '
-          '${width.toStringAsFixed(1)}%"></span></span>',
+          '<span class="step-track" style="--w:${width.toStringAsFixed(1)}%">'
+          '</span>',
         )
         ..writeln(
           '<span class="step-duration">'
@@ -516,16 +515,16 @@ class HtmlReportRenderer {
     buffer.writeln('</ul>');
   }
 
-  void _writeVideo(StringBuffer buffer, String src, String absolutePath) {
+  void _writeVideo(StringBuffer buffer, String src, ReportTest test) {
     buffer
       ..writeln('<aside class="video-panel">')
-      ..writeln('<div class="section-label">${iconVideo}Recording</div>')
       ..writeln(
-        '<video controls preload="metadata" playsinline src="$src"></video>',
+        '<video controls preload="metadata" playsinline src="$src" '
+        'aria-label="Recording of ${_escape(stripAnsi(test.name))}"></video>',
       )
       ..writeln(
-        '<div class="video-path"><a href="$src" target="_blank" '
-        'rel="noreferrer">${_escape(path.basename(absolutePath))}</a></div>',
+        '<a href="$src" target="_blank" rel="noreferrer">'
+        'Open the recording in a new tab</a>',
       )
       ..writeln('</aside>');
   }
@@ -534,7 +533,7 @@ class HtmlReportRenderer {
     buffer
       ..writeln('<footer>')
       ..writeln(
-        '<span>Generated by patrol_cli ${_escape(run.cliVersion)} · '
+        '<span>Generated by patrol_cli ${_escape(run.cliVersion)} on '
         '${_escape(_formatDateTime(DateTime.now()))}</span>',
       )
       ..writeln('<span>Device ${_escape(run.deviceId)}</span>');
@@ -552,24 +551,6 @@ class HtmlReportRenderer {
         'rel="noreferrer">patrol.leancode.co</a></span>',
       )
       ..writeln('</footer>');
-  }
-
-  /// Lowercased haystack the client-side search filters on.
-  String _searchIndex(ReportTest test) {
-    final buffer = StringBuffer()
-      ..write(test.name)
-      ..write(' ')
-      ..write(test.filePath ?? '')
-      ..write(' ')
-      ..write(test.status.name)
-      ..write(' ')
-      ..write(test.error ?? '');
-    for (final step in test.steps) {
-      buffer
-        ..write(' ')
-        ..write(step.action);
-    }
-    return stripAnsi(buffer.toString()).toLowerCase();
   }
 
   /// Path of the video relative to the report, as a URL.
@@ -599,10 +580,23 @@ class HtmlReportRenderer {
     return _escape(Uri.file(filePath).toString());
   }
 
+  String _statusIcon(ReportTestStatus status) => switch (status) {
+    ReportTestStatus.passed => iconCheck,
+    ReportTestStatus.failed => iconCross,
+    ReportTestStatus.skipped => iconSkip,
+    ReportTestStatus.incomplete => iconClock,
+  };
+
+  /// A passing step gets no icon: thousands of ticks say nothing, and the one
+  /// cross has to stand out.
   String _stepIcon(ReportStepStatus status) => switch (status) {
-    ReportStepStatus.passed => iconCheck,
-    ReportStepStatus.failed => iconCross,
-    ReportStepStatus.running => iconClock,
+    ReportStepStatus.passed => '<span class="step-icon"></span>',
+    ReportStepStatus.failed =>
+      '<span class="step-icon s-failed">$iconCross'
+          '<span class="sr">Failed</span></span>',
+    ReportStepStatus.running =>
+      '<span class="step-icon s-running">$iconClock'
+          '<span class="sr">Did not finish</span></span>',
   };
 
   static String _formatDateTime(DateTime dateTime) {

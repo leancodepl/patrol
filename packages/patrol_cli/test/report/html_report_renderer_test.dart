@@ -41,6 +41,16 @@ void main() {
     failure: failure,
   );
 
+  String render(ReportRun run) =>
+      renderer.render(run, reportPath: '/project/report.html');
+
+  ReportStep step(String action, ReportStepStatus status) =>
+      ReportStep(action: action, startedAt: DateTime(2026, 8, 17))
+        ..status = status
+        ..duration = status == ReportStepStatus.running
+            ? null
+            : const Duration(milliseconds: 400);
+
   group('HtmlReportRenderer', () {
     test('renders a self-contained page with inlined styles and script', () {
       final html = renderer.render(
@@ -70,8 +80,10 @@ void main() {
       expect(html, contains('iPhone 17'));
       expect(html, contains('data-status="failed"'));
       expect(html, contains('data-status="skipped"'));
-      // One executed test out of two passed.
-      expect(html, contains('50%'));
+      expect(html, contains('>All 3</button>'));
+      expect(html, contains('>Failed 1</button>'));
+      expect(html, contains('>Passed 1</button>'));
+      expect(html, contains('>Skipped 1</button>'));
     });
 
     test('expands failing tests and collapses passing ones', () {
@@ -90,13 +102,11 @@ void main() {
         reportPath: '/project/report.html',
       );
 
-      final failed = html.indexOf('data-status="failed"');
-      final passed = html.indexOf('data-status="passed"');
       expect(
-        html.substring(failed - 60, failed),
-        contains('status-failed is-open'),
+        html,
+        contains('class="test is-open" id="test-0" data-status="failed"'),
       );
-      expect(html.substring(passed - 60, passed), isNot(contains('is-open')));
+      expect(html, contains('class="test" id="test-1" data-status="passed"'));
     });
 
     test('renders steps with their durations and nested logs', () {
@@ -157,7 +167,7 @@ void main() {
         ),
       );
       // Frames are split off the message and counted.
-      expect(html, contains('Stack trace · 2 frames'));
+      expect(html, contains('Stack trace, 2 frames'));
       expect(html, contains('class="exception-frames"'));
       // The panel sits inside the failing step's list item.
       final step = html.indexOf('step step-failed');
@@ -310,7 +320,7 @@ void main() {
 
       expect(html, contains('No tests ran'));
       expect(html, contains('This run reported no tests'));
-      expect(html, isNot(contains('All tests passed')));
+      expect(html, isNot(contains('passed</h1>')));
       // The empty filter result would be a second message about the same thing.
       expect(html, isNot(contains('No test matches')));
     });
@@ -323,7 +333,7 @@ void main() {
 
       expect(html, contains('Run failed'));
       expect(html, contains('Gradle test execution failed with code 1'));
-      expect(html, isNot(contains('All tests passed')));
+      expect(html, isNot(contains('passed</h1>')));
     });
 
     test('filters an incomplete test under the failed chip', () {
@@ -333,6 +343,219 @@ void main() {
       );
 
       expect(html, contains('data-status="incomplete" data-bucket="failed"'));
+    });
+
+    test('words the verdict of a green run by what ran', () {
+      expect(
+        render(run([testCase(), testCase()])),
+        contains('All 2 tests passed'),
+      );
+      expect(render(run([testCase()])), contains('1 test passed'));
+      expect(
+        render(run([testCase(), testCase(status: ReportTestStatus.skipped)])),
+        contains('1 of 2 tests passed, 1 skipped'),
+      );
+      final skipped = render(run([testCase(status: ReportTestStatus.skipped)]));
+      expect(skipped, contains('Every test was skipped'));
+      expect(skipped, contains('<h1><span class="s-skipped">'));
+      expect(skipped, isNot(contains('passed</h1>')));
+    });
+
+    test('lists failing tests first and names each file once', () {
+      final html = render(
+        run([
+          testCase(name: 'first'),
+          testCase(name: 'second'),
+          testCase(name: 'breaks', status: ReportTestStatus.failed),
+          testCase(name: 'elsewhere', filePath: 'integration_test/b_test.dart'),
+        ]),
+      );
+      expect(html.indexOf('>breaks<'), lessThan(html.indexOf('>first<')));
+      // The failing row carries its own file; the others share a heading.
+      expect('integration_test/app_test.dart'.allMatches(html), hasLength(2));
+      expect('<h2 class="group">'.allMatches(html), hasLength(2));
+      expect('<h2 class="sr">Failed tests</h2>'.allMatches(html), hasLength(1));
+      // Ids follow the run order, which the strip relies on.
+      expect(html, contains('id="test-2" data-status="failed"'));
+    });
+
+    test('draws one strip segment per test, as wide as it took', () {
+      final html = render(
+        run([
+          testCase(),
+          testCase(
+            status: ReportTestStatus.failed,
+            duration: const Duration(seconds: 9),
+          ),
+          testCase(status: ReportTestStatus.skipped, duration: null),
+        ]),
+      );
+      expect(
+        html,
+        contains(
+          '<i class="s-passed" style="flex-grow:3000"></i>'
+          '<i class="s-failed" style="flex-grow:9000"></i>'
+          '<i class="s-skipped"></i>',
+        ),
+      );
+    });
+
+    test('offers no filter that matches nothing or everything', () {
+      final green = render(run([testCase(), testCase()]));
+      expect(green, isNot(contains('data-filter=')));
+      expect(green, contains('id="search"'));
+
+      final red = render(
+        run([testCase(), testCase(status: ReportTestStatus.failed)]),
+      );
+      expect(red, contains('data-filter="failed"'));
+      expect(red, isNot(contains('data-filter="skipped"')));
+    });
+
+    test('says each status in words, once', () {
+      final html = render(
+        run([
+          testCase(status: ReportTestStatus.failed),
+          testCase(status: ReportTestStatus.skipped, duration: null),
+          testCase(status: ReportTestStatus.incomplete, duration: null),
+        ]),
+      );
+      expect(html, contains('<span class="sr">Failed</span>'));
+      expect(html, contains('<span class="duration">Skipped</span>'));
+      expect(html, contains('<span class="duration">Incomplete</span>'));
+      expect(html, isNot(contains('<span class="sr">Skipped</span>')));
+    });
+
+    test('marks only the steps that did not pass', () {
+      final html = render(
+        run([
+          testCase(
+            status: ReportTestStatus.incomplete,
+            steps: [
+              step('Tap', ReportStepStatus.passed),
+              step('Wait', ReportStepStatus.failed),
+              step('Pick', ReportStepStatus.running),
+            ],
+          ),
+        ]),
+      );
+      expect('<span class="step-icon"></span>'.allMatches(html), hasLength(1));
+      expect(html, contains('<span class="step-icon s-failed">'));
+      expect(html, contains('<span class="sr">Did not finish</span>'));
+    });
+
+    test("drops Flutter's hit-testable note from step names", () {
+      final html = render(
+        run([
+          testCase(
+            steps: [
+              step(
+                'tap widgets with text "Sign in" (considering only '
+                'hit-testable widgets with a RenderBox).',
+                ReportStepStatus.passed,
+              ),
+            ],
+          ),
+        ]),
+      );
+      expect(
+        html,
+        contains('tap widgets with text &quot;Sign in&quot;.</span>'),
+      );
+      expect(html, isNot(contains('hit-testable')));
+    });
+
+    test('renders a test with nothing to expand as a plain row', () {
+      final html = render(
+        run([testCase(status: ReportTestStatus.skipped, duration: null)]),
+      );
+      expect(html, contains('<div class="test-head">'));
+      expect(html, isNot(contains('<button class="test-head"')));
+      expect(html, isNot(contains('id="toggle-all"')));
+    });
+
+    test('names the tests without a file only next to other groups', () {
+      expect(render(run([testCase(filePath: null)])), isNot(contains('<h2')));
+      expect(
+        render(run([testCase(), testCase(filePath: null)])),
+        contains('<h2 class="group">Other tests</h2>'),
+      );
+    });
+
+    test('tells the strip how many segments share it', () {
+      final html = render(
+        run([testCase(), testCase(status: ReportTestStatus.failed)]),
+      );
+      expect(html, contains('style="--tests:2;--failures:1"'));
+      // The division by the number of failures must not be by zero.
+      expect(render(run([testCase()])), contains('--failures:1"'));
+    });
+
+    test('escapes the file path, the video label and the warnings', () {
+      final test = testCase(
+        name: 'a "b"',
+        filePath: '<i>x</i>.dart',
+        videoPath: '/project/v.mp4',
+      );
+      final html = render(
+        ReportRun(
+          tests: [
+            test,
+            testCase(
+              filePath: '<i>y</i>.dart',
+              status: ReportTestStatus.failed,
+            ),
+          ],
+          platform: 'Android',
+          deviceName: 'Pixel 9',
+          deviceId: 'emulator-5554',
+          buildMode: 'debug',
+          startedAt: DateTime(2026, 8, 17),
+          duration: Duration.zero,
+          cliVersion: '4.7.0',
+          warnings: const ['<i>z</i>'],
+        ),
+      );
+      for (final name in ['x', 'y', 'z']) {
+        expect(html, isNot(contains('<i>$name</i>')));
+        expect(html, contains('&lt;i&gt;$name&lt;/i&gt;'));
+      }
+      expect(html, contains('aria-label="Recording of a &quot;b&quot;"'));
+    });
+
+    test('leaves the toolbar and the strip out when no tests ran', () {
+      final html = render(run([], failure: 'Gradle failed'));
+      expect(html, isNot(contains('id="search"')));
+      expect(html, isNot(contains('id="strip"')));
+      expect(html, isNot(contains('Pass rate')));
+    });
+
+    test("shows Flutter's banner when the message has nothing else", () {
+      final html = render(
+        run([testCase(status: ReportTestStatus.failed, error: '══╡ BOOM ╞══')]),
+      );
+      expect(
+        html,
+        contains('<span class="exception-summary">══╡ BOOM ╞══</span>'),
+      );
+    });
+
+    test("drops Flutter's banner from the unfolded message", () {
+      final html = render(
+        run([
+          testCase(
+            status: ReportTestStatus.failed,
+            error:
+                '══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═══\n'
+                'The following TestFailure was thrown running a test:\n'
+                'Expected: true\n'
+                '\n'
+                '#0      fail (expect.dart:149:31)',
+          ),
+        ]),
+      );
+      expect(html, isNot(contains('EXCEPTION CAUGHT')));
+      expect(html, contains('<pre class="exception-message">The following'));
     });
   });
 

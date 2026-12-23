@@ -7,6 +7,12 @@ import 'package:ansi_styles/ansi_styles.dart';
 String stripAnsi(String value) =>
     value.contains('\x1B') ? AnsiStyles.strip(value) : value;
 
+final _hitTestableNote = RegExp(r' \(considering only hit-testable [^)]*\)');
+
+/// A step's action without the note Flutter adds to every hit-testable finder.
+String stepLabel(String action) =>
+    stripAnsi(action).replaceAll(_hitTestableNote, '');
+
 /// Matches a `#0`-style stack frame.
 final stackFramePattern = RegExp(r'^\s*#\d+\s');
 

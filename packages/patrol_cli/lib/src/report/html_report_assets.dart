@@ -32,71 +32,44 @@ const dashboardCss = '''
 
 :root {
   color-scheme: dark;
-  --yellow: #f0ff00;
-  --yellow-soft: rgba(240, 255, 0, 0.14);
-  --bg: #101110;
-  --bg-glow: radial-gradient(1200px 520px at 12% -20%, rgba(240, 255, 0, 0.10), transparent 70%);
-  --surface: #191b19;
-  --surface-2: #1f221f;
-  --surface-3: #262a26;
-  --border: #2c302c;
-  --border-strong: #3b403b;
+  --bg: #0b0d0e;
+  --surface: #1a1e20;
+  --raised: #2a3032;
+  --line: #3a4144;
+  --control: #7a827f;
   --text: #f3f5f0;
-  --text-dim: #9ba299;
-  --text-faint: #6e756c;
+  --muted: #a4aaa3;
   --pass: #55d98a;
-  --fail: #ff5f56;
-  --skip: #8b918a;
+  --fail: #ff6b62;
   --warn: #ffc53d;
-  /* Labels on solid status fills, and the brand accents that must stay visible
-     against the surface: yellow on dark, Patrol black on light. */
-  --on-status: #1f1f1f;
-  --rail: var(--yellow);
-  --bar-fill: color-mix(in srgb, var(--yellow) 70%, var(--border-strong));
-  --chip-active-bg: var(--yellow);
-  --chip-active-fg: #1f1f1f;
-  --focus: var(--yellow);
-  --shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.9);
-  --radius: 14px;
+  --fail-bg: #3b1d1d;
+  --warn-bg: #33290f;
+  /* Brand yellow is a fill only: as text or a line it vanishes on white. */
+  --accent: #f0ff00;
+  --focus: #f0ff00;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 html[data-theme="light"] {
   color-scheme: light;
-  --yellow: #d8e600;
-  --yellow-soft: rgba(216, 230, 0, 0.18);
-  --bg: #f4f5f1;
-  --bg-glow: radial-gradient(1200px 520px at 12% -20%, rgba(240, 255, 0, 0.35), transparent 70%);
+  --bg: #f1f2ee;
   --surface: #ffffff;
-  --surface-2: #f7f8f4;
-  --surface-3: #eef0e9;
-  --border: #e0e2da;
-  --border-strong: #cbcec3;
+  --raised: #e8eae4;
+  --line: #d3d6ce;
+  --control: #7d827b;
   --text: #1f1f1f;
-  --text-dim: #5d635b;
-  --text-faint: #8b918a;
+  --muted: #555a53;
   --pass: #117a3c;
-  --fail: #c4241b;
-  --skip: #5d635b;
-  --warn: #8f5c00;
-  --on-status: #ffffff;
-  /* Yellow on a light surface is ~1.2:1, so light accents use Patrol black. */
-  --rail: #1f1f1f;
-  --bar-fill: #5d635b;
-  --chip-active-bg: #1f1f1f;
-  --chip-active-fg: #f0ff00;
+  --fail: #b9211a;
+  --warn: #8a5700;
+  --fail-bg: #fbe9e7;
+  --warn-bg: #f7eed8;
   --focus: #1f1f1f;
-  --shadow: 0 18px 40px -30px rgba(0, 0, 0, 0.35);
 }
-
-html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
-  min-height: 100vh;
-  background-color: var(--bg);
-  background-image: var(--bg-glow);
-  background-repeat: no-repeat;
+  background: var(--bg);
   color: var(--text);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 15px;
@@ -104,335 +77,185 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px 72px; }
+.wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px 64px; }
+a { color: inherit; }
+/* Links standing on their own are targets, not words in a sentence. */
+footer a, .video-panel a { display: inline-flex; align-items: center; min-height: 24px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+/* The small text style: metadata, durations, code. */
+.meta, .btn, .group, .test-file, .duration, .step-index, .step-duration, .log,
+.exception-tag, .exception-frames-label, .notice-warning, .video-panel, footer, pre { font-size: 13px; }
+.group, .test-file, .log, .exception-summary, pre { font-family: var(--mono); }
+.duration, .step-index, .step-duration { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Inline icons never stretch to their container. */
-.ico { width: 14px; height: 14px; flex: none; display: block; }
+.ico { width: 16px; height: 16px; flex: none; display: block; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* One mapping from status to color, for icons and strip segments alike. */
+.s-passed { color: var(--pass); }
+.s-failed { color: var(--fail); }
+.s-incomplete, .s-running { color: var(--warn); }
+.s-skipped { color: var(--muted); }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover { background: var(--raised); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn[aria-pressed="true"] { border-color: var(--text); background: var(--accent); color: #1f1f1f; font-weight: 600; }
 
 /* ---------- header ---------- */
 
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(14px) saturate(140%);
-}
-
-.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+.topbar { display: flex; align-items: center; gap: 12px; padding: 16px 0; }
+.brand { display: flex; align-items: center; gap: 8px; }
 .logo-mark { width: 22px; height: 24px; display: block; }
-.brand-name { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
-.brand-sep { width: 1px; height: 20px; background: var(--border-strong); }
-.brand-tag { font-size: 13px; color: var(--text-dim); letter-spacing: 0.04em; text-transform: uppercase; }
-.topbar-spacer { flex: 1; }
+.brand-name { font-weight: 700; letter-spacing: -0.02em; }
+.brand-tag { color: var(--muted); }
+.topbar .btn { margin-left: auto; }
 
-.icon-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
-}
-.icon-button:hover { color: var(--text); border-color: var(--border-strong); }
-
-/* ---------- hero ---------- */
-
-.hero { padding: 36px 0 8px; }
-
-.hero-title {
+h1 {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  margin: 0;
-  font-size: clamp(26px, 4vw, 38px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-}
-/* The headline stays in ink; the mark beside it carries the status. */
-.verdict-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  color: var(--on-status);
-}
-.verdict-mark .ico { width: 22px; height: 22px; stroke-width: 2.2; }
-.verdict-mark.pass { background: var(--pass); }
-.verdict-mark.fail { background: var(--fail); }
-
-.hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-dim);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.pill b { color: var(--text); font-weight: 600; }
-.pill svg { width: 13px; height: 13px; opacity: 0.75; }
-
-/* ---------- stats ---------- */
-
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: flex-start;
   gap: 12px;
-  margin-top: 26px;
+  margin: 24px 0 0;
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
-.stat {
-  padding: 16px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.stat-label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.stat-value { margin-top: 8px; font-size: 30px; font-weight: 750; letter-spacing: -0.03em; }
-.stat.accent { box-shadow: inset 4px 0 0 var(--rail), var(--shadow); }
-.stat .dot { width: 8px; height: 8px; border-radius: 50%; }
-.dot-passed { background: var(--pass); }
-.dot-failed { background: var(--fail); }
-.dot-skipped { background: var(--skip); }
-.dot-incomplete { background: var(--warn); }
+h1 .ico { width: 28px; height: 28px; margin-top: 3px; stroke-width: 2; }
 
-.bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  margin-top: 20px;
-}
-.bar span { height: 100%; border-radius: 2px; transition: width 0.4s ease; }
-.bar span:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
-.bar span:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
-.bar .seg-passed { background: var(--pass); }
-.bar .seg-failed { background: var(--fail); }
-.bar .seg-incomplete { background: var(--warn); }
-.bar .seg-skipped { background: var(--skip); }
+/* Every test in run order. Failures are taller, so color is not the only sign. */
+.strip { display: flex; height: 28px; margin-top: 24px; overflow: hidden; cursor: pointer; }
+.strip.sparse { gap: 2px; }
+.strip i { flex: 0 1 min(4px, 25% / var(--tests)); background: linear-gradient(currentColor, currentColor) bottom / 100% 10px no-repeat; }
+.strip i[style] { flex-basis: 0; }
+/* Wide enough to hit; together they reserve at most half the strip. */
+.strip i.s-failed, .strip i.s-incomplete { flex-basis: min(14px, 50% / var(--failures)); background-size: 100% 100%; }
+.strip .is-target { opacity: 0.7; }
 
-/* ---------- run-level notices ---------- */
+.meta { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 16px 0 0; }
+.meta div { display: flex; gap: 8px; }
+.meta dt { color: var(--muted); }
+.meta dd { margin: 0; overflow-wrap: anywhere; }
 
-.notices { margin-top: 22px; display: grid; gap: 10px; }
-.notice {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-left-width: 3px;
-  border-radius: 10px;
-  background: var(--surface);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.notice pre { margin: 0; font: inherit; white-space: pre-wrap; }
-.notice-error { border-left-color: var(--fail); }
-.notice-warning { border-left-color: var(--warn); }
+.notice { display: flex; gap: 12px; margin-top: 16px; padding: 12px 16px; border-radius: 6px; }
+.notice .ico { margin-top: 2px; }
+.notice-error { background: var(--fail-bg); }
+.notice-warning { background: var(--warn-bg); }
 
 /* ---------- toolbar ---------- */
 
 .toolbar {
   position: sticky;
-  top: 61px;
-  z-index: 10;
+  top: 0;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin: 34px 0 14px;
+  gap: 8px;
+  margin-top: 32px;
   padding: 12px 0;
   background: var(--bg);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(10px);
 }
-
 .search {
   flex: 1 1 220px;
-  min-width: 180px;
+  min-width: 0;
   height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  padding: 0 12px;
+  border: 1px solid var(--control);
+  border-radius: 6px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
 }
-.search::placeholder { color: var(--text-faint); }
-.search:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
-
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 13px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
-}
-.chip:hover { color: var(--text); }
-.chip[aria-pressed="true"] {
-  color: var(--chip-active-fg);
-  background: var(--chip-active-bg);
-  border-color: var(--chip-active-bg);
-  font-weight: 600;
-}
-.chip .count { opacity: 0.65; font-variant-numeric: tabular-nums; }
+.search::placeholder { color: var(--muted); opacity: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- test list ---------- */
 
-.tests { display: grid; gap: 8px; }
-
-.test {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
-  transition: border-color 0.15s;
-}
-.test:hover { border-color: var(--border-strong); }
-.test.is-open { border-color: var(--border-strong); }
-.test.status-failed { border-left: 3px solid var(--fail); }
-.test.status-passed { border-left: 3px solid var(--pass); }
-.test.status-skipped { border-left: 3px solid var(--skip); }
-.test.status-incomplete { border-left: 3px solid var(--warn); }
-.test[hidden] { display: none; }
+.group { margin: 32px 0 8px; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+/* A panel holds one failing test, or the other tests of one file. */
+.panel { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: clip; }
+.failed { margin-bottom: 16px; }
+.test { scroll-margin-top: 72px; }
+.test + .test { border-top: 1px solid var(--line); }
 
 .test-head {
   display: grid;
-  grid-template-columns: 18px 1fr auto auto;
-  align-items: center;
-  gap: 12px;
+  grid-template-columns: 16px minmax(0, 1fr) auto 16px;
+  align-items: baseline;
+  gap: 0 12px;
   width: 100%;
-  padding: 14px 16px;
+  min-height: 48px;
+  padding: 12px 16px;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
-.test-head:hover { background: var(--surface-2); }
-.test-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+button.test-head { cursor: pointer; }
+button.test-head:hover { background: var(--raised); }
+/* The tint marks where a failing test starts. */
+.failed .test-head, .failed .test-head:hover { background: var(--fail-bg); }
+.failed [data-status="incomplete"] .test-head { background: var(--warn-bg); }
+.test-head:focus-visible, .exception-head:focus-visible { outline-offset: -2px; }
+/* Icons have no baseline, so they are centered on the first text line. */
+.test-status, .chevron, .step-icon { align-self: start; margin-top: 3px; }
+.test-status .ico { stroke-width: 2; }
+.test-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.test-file { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.chevron { color: var(--muted); }
+.is-open > button > .chevron { transform: rotate(90deg); }
 
-.chevron { color: var(--text-faint); transition: transform 0.2s ease; }
-.chevron svg { width: 14px; height: 14px; display: block; }
-.test.is-open .chevron { transform: rotate(90deg); color: var(--text-dim); }
+.test-body { display: none; gap: 24px; padding: 8px 16px 16px; }
+.failed .test-body { padding-top: 12px; }
+.test.is-open .test-body { display: grid; }
+.test-body.with-video { grid-template-columns: minmax(0, 1fr) 280px; }
 
-.test-title { min-width: 0; }
-.test-name {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-.test-name .status-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
-.test-file {
-  margin-top: 3px;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-faint);
-  overflow-wrap: anywhere;
-}
+/* ---------- steps ---------- */
 
-.test-facts { display: flex; align-items: center; gap: 14px; color: var(--text-dim); font-size: 12.5px; }
-.test-facts .with-icon { display: inline-flex; align-items: center; gap: 5px; }
-.test-facts svg { width: 13px; height: 13px; opacity: 0.7; }
-.duration { font-variant-numeric: tabular-nums; }
+.steps { list-style: none; margin: 0; padding: 0; }
+/* The icon column lines up with the test's status icon above it. */
+.step-row { display: grid; grid-template-columns: 16px 20px minmax(0, 1fr) 72px 64px; align-items: baseline; gap: 0 12px; padding: 4px 0; }
+.step-action { color: var(--muted); overflow-wrap: anywhere; }
+.step-failed .step-action, .step-running .step-action { color: var(--text); font-weight: 600; }
+.step-track { align-self: center; height: 4px; border-radius: 2px; background: var(--raised); }
+.step-track::before { content: ""; display: block; width: var(--w, 0%); height: 100%; border-radius: 2px; background: var(--muted); }
 
-.badge {
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.badge-passed { color: var(--pass); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pass) 45%, transparent); }
-.badge-skipped { color: var(--skip); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--skip) 45%, transparent); }
-.badge-failed { color: var(--on-status); background: var(--fail); }
-.badge-incomplete { color: var(--on-status); background: var(--warn); }
-
-.test-body { display: none; border-top: 1px solid var(--border); padding: 18px 16px 20px; }
-.test.is-open .test-body { display: grid; gap: 20px; }
-.test-body.with-video { grid-template-columns: minmax(0, 1fr) 288px; }
-@media (max-width: 860px) { .test-body.with-video { grid-template-columns: minmax(0, 1fr); } }
-
-.section-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
+.logs { list-style: none; margin: 0; padding: 0 0 4px 60px; }
+.logs.prelude { padding: 0 0 8px 28px; }
+.log { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---------- exception ---------- */
 
 /* Folded by default: a stack trace is dozens of lines and would otherwise
    push the steps off the screen. */
-.exception {
-  margin: 2px 0 8px 54px;
-  border: 1px solid color-mix(in srgb, var(--fail) 30%, var(--border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--fail) 7%, var(--surface));
-  overflow: hidden;
-}
-.test-main > .exception { margin: 0 0 16px; }
-@media (max-width: 640px) { .exception { margin-left: 0; } }
-
+.exception { margin: 4px 0 8px 60px; border-radius: 6px; background: var(--fail-bg); }
+.test-main > .exception { margin: 0 0 16px 28px; }
 .exception-head {
   display: flex;
-  align-items: center;
-  gap: 9px;
+  align-items: baseline;
+  gap: 8px;
   width: 100%;
-  padding: 8px 11px;
+  min-height: 36px;
+  padding: 8px 12px;
   border: 0;
   background: none;
   color: inherit;
@@ -440,165 +263,86 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.exception-head:hover { background: color-mix(in srgb, var(--fail) 8%, transparent); }
-.exception-head:focus-visible { outline: 2px solid var(--fail); outline-offset: -2px; }
-.exception .chevron { color: var(--fail); display: flex; }
-.exception.is-open .chevron { transform: rotate(90deg); }
-
-.exception-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  color: var(--fail);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.exception-summary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-dim);
-}
-/* The summary repeats the message's first line, so drop it once open. */
+.exception-head .chevron { color: var(--fail); }
+.exception-tag { flex: none; color: var(--fail); font-weight: 600; }
+/* The reason wraps in full; the clamp only stops a message without a stack
+   trace from unrolling a whole widget tree. */
+.exception-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; min-width: 0; overflow: hidden; font-size: 13px; overflow-wrap: anywhere; }
+/* The summary repeats the start of the message, so drop it once open. */
 .exception.is-open .exception-summary { display: none; }
-
-.exception-body { display: none; padding: 2px 12px 12px; }
+.exception-body { display: none; padding: 0 12px 12px 36px; }
 .exception.is-open .exception-body { display: block; }
-.exception-message {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--text);
-}
-.exception-frames-label {
-  margin: 12px 0 4px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-/* Frames are reference material: dimmer, tighter, and scrollable past ~20. */
-.exception-frames {
-  margin: 0;
-  max-height: 320px;
-  overflow: auto;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--text-faint);
-}
-
-/* ---------- steps ---------- */
-
-/* The implicit `auto` column would grow to the folded exception's one-line
-   summary and push the step durations under the video. */
-.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.step { border-radius: 8px; }
-.step-row {
-  display: grid;
-  grid-template-columns: 30px 14px minmax(0, 1fr) 72px 62px;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  border-radius: 8px;
-}
-.step:hover > .step-row { background: var(--surface-2); }
-.step-index { font-family: var(--mono); font-size: 11.5px; color: var(--text-faint); text-align: right; font-variant-numeric: tabular-nums; }
-.step-icon { width: 14px; height: 14px; }
-.step-icon svg { width: 14px; height: 14px; display: block; }
-.step-passed .step-icon { color: var(--pass); }
-.step-failed .step-icon { color: var(--fail); }
-.step-running .step-icon { color: var(--warn); }
-.step-action { font-size: 13.5px; overflow-wrap: anywhere; }
-.step-failed .step-action { color: var(--fail); font-weight: 600; }
-.step-running .step-action { color: var(--warn); }
-.step-track { height: 4px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
-.step-track span { display: block; height: 100%; border-radius: 999px; background: var(--bar-fill); }
-.step-failed .step-track span { background: var(--fail); }
-.step-duration { font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); text-align: right; font-variant-numeric: tabular-nums; }
-
-@media (max-width: 640px) {
-  .step-row { grid-template-columns: 24px 14px minmax(0, 1fr) 56px; }
-  .step-track { display: none; }
-}
-
-.logs { list-style: none; margin: 2px 0 8px; padding: 0 0 0 54px; display: grid; gap: 3px; }
-.log {
-  display: flex;
-  gap: 8px;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--text-dim);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.log::before { content: "›"; color: var(--text-faint); }
-.logs.prelude { padding-left: 8px; margin-bottom: 14px; }
+.exception-frames-label { margin: 12px 0 4px; color: var(--muted); }
+/* Frames are reference material: dimmer, and scrollable past ~16. */
+.exception-frames { max-height: 320px; overflow: auto; color: var(--muted); }
 
 /* ---------- video ---------- */
 
-.video-panel { align-self: start; }
+/* Stays beside a long step list while it scrolls. */
+.video-panel { position: sticky; top: 76px; align-self: start; color: var(--muted); }
 .video-panel video {
+  display: block;
   width: 100%;
   /* Phone recordings are portrait, so cap the height instead of letting one
      video stretch the whole row. */
-  max-height: 460px;
-  object-fit: contain;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  max-height: min(460px, 70vh);
+  margin-bottom: 4px;
+  border-radius: 6px;
   background: #000;
-  display: block;
-}
-.video-panel .video-path {
-  margin-top: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--text-faint);
-  overflow-wrap: anywhere;
-}
-.video-panel a { color: var(--text-dim); }
-
-.empty {
-  padding: 42px 20px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  text-align: center;
-  color: var(--text-dim);
+  object-fit: contain;
 }
 
-footer {
-  margin-top: 42px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-  color: var(--text-faint);
-  font-size: 12.5px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
+.empty { max-width: 60ch; margin: 24px 0 0; color: var(--muted); }
+.empty .btn { margin-left: 8px; }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; overflow-wrap: anywhere; margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
+
+@media (max-width: 860px) {
+  .test-body.with-video { grid-template-columns: minmax(0, 1fr); }
+  .video-panel { position: static; }
+  /* It wraps to two rows here and would cover the test the strip jumps to. */
+  .toolbar { position: static; }
+  .test { scroll-margin-top: 16px; }
 }
-footer a { color: var(--text-dim); }
+
+@media (max-width: 640px) {
+  .wrap { padding: 0 16px 48px; }
+  h1 { font-size: 22px; }
+  h1 .ico { width: 22px; height: 22px; }
+  .meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; }
+  .meta div { display: contents; }
+  /* Touch targets are 44px. */
+  .btn, .search { height: 44px; }
+  .search { flex-basis: 100%; }
+  .step-row { grid-template-columns: 16px 20px minmax(0, 1fr) auto; gap: 0 8px; }
+  .step-track { display: none; }
+  .logs, .logs.prelude { padding-left: 52px; }
+  .test-head, .test-body { padding-left: 12px; padding-right: 12px; }
+  .exception, .test-main > .exception { margin-left: 0; }
+  .exception-head { flex-wrap: wrap; min-height: 44px; padding: 12px; }
+  .exception-summary { flex-basis: 100%; }
+  .exception-body { padding-left: 12px; }
+  footer a, .video-panel a { min-height: 44px; }
+}
+''';
+
+/// Picks the theme before the first paint: the stored choice, else the
+/// system's.
+const dashboardThemeJs = '''
+(function () {
+  var theme = null;
+  try { theme = localStorage.getItem('patrol-report-theme'); } catch (e) {}
+  if (!theme && window.matchMedia) {
+    theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  if (theme) { document.documentElement.dataset.theme = theme; }
+})();
 ''';
 
 /// Behavior of the dashboard: filtering, search and expanding tests.
 const dashboardJs = '''
 (function () {
   var root = document.documentElement;
-  var stored = null;
-  try { stored = localStorage.getItem('patrol-report-theme'); } catch (e) {}
-  if (stored) { root.dataset.theme = stored; }
-
   var themeButton = document.getElementById('theme-toggle');
   if (themeButton) {
     themeButton.addEventListener('click', function () {
@@ -608,40 +352,72 @@ const dashboardJs = '''
     });
   }
 
+  var blocks = Array.prototype.slice.call(document.querySelectorAll('section, .panel'));
   var tests = Array.prototype.slice.call(document.querySelectorAll('.test'));
   var chips = Array.prototype.slice.call(document.querySelectorAll('.chip'));
   var search = document.getElementById('search');
   var empty = document.getElementById('empty');
+  var live = document.getElementById('live');
   var filter = 'all';
+
+  // What the search looks in: the file, the row, the steps, logs and exception.
+  function textOf(test) {
+    var file = test.closest('section').querySelector('h2');
+    return [file, test.querySelector('.test-head'), test.querySelector('.test-main')]
+      .map(function (node) { return node ? node.textContent : ''; }).join(' ').toLowerCase();
+  }
 
   function apply() {
     var needle = (search && search.value || '').trim().toLowerCase();
     var visible = 0;
     tests.forEach(function (test) {
-      var matchesFilter = filter === 'all' || test.dataset.bucket === filter;
-      var haystack = test.dataset.search || '';
-      var matchesNeedle = !needle || haystack.indexOf(needle) !== -1;
-      var show = matchesFilter && matchesNeedle;
+      var show = filter === 'all' || test.dataset.bucket === filter;
+      if (show && needle) {
+        if (test.haystack === undefined) { test.haystack = textOf(test); }
+        show = test.haystack.indexOf(needle) !== -1;
+      }
       test.hidden = !show;
       if (show) { visible++; }
     });
+    // A panel and its heading show only while one of the tests does.
+    blocks.forEach(function (block) {
+      block.hidden = !block.querySelector('.test:not([hidden])');
+    });
     if (empty) { empty.hidden = visible !== 0; }
+    if (live) { live.textContent = visible + (visible === 1 ? ' test shown' : ' tests shown'); }
+    updateToggleAll();
+  }
+
+  function setFilter(next) {
+    filter = next;
+    chips.forEach(function (chip) {
+      chip.setAttribute('aria-pressed', String(chip.dataset.filter === next));
+    });
+    apply();
+  }
+
+  function showAll() {
+    if (search) { search.value = ''; }
+    setFilter('all');
   }
 
   chips.forEach(function (chip) {
-    chip.addEventListener('click', function () {
-      filter = chip.dataset.filter;
-      chips.forEach(function (other) {
-        other.setAttribute('aria-pressed', String(other === chip));
-      });
-      apply();
-    });
+    chip.addEventListener('click', function () { setFilter(chip.dataset.filter); });
   });
 
   if (search) {
     search.addEventListener('input', apply);
     search.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') { search.value = ''; apply(); }
+    });
+  }
+
+  var reset = document.getElementById('reset');
+  if (reset) {
+    reset.addEventListener('click', function () {
+      showAll();
+      // The button hides itself, which would drop the keyboard focus.
+      search.focus();
     });
   }
 
@@ -652,10 +428,11 @@ const dashboardJs = '''
   }
 
   tests.forEach(function (test) {
-    var head = test.querySelector('.test-head');
-    if (!head || test.dataset.details !== 'true') { return; }
+    var head = test.querySelector('button.test-head');
+    if (!head) { return; }
     head.addEventListener('click', function () {
       setOpen(test, !test.classList.contains('is-open'));
+      updateToggleAll();
     });
   });
 
@@ -665,8 +442,7 @@ const dashboardJs = '''
     function (exception) {
       var head = exception.querySelector('.exception-head');
       if (!head) { return; }
-      head.addEventListener('click', function (event) {
-        event.stopPropagation();
+      head.addEventListener('click', function () {
         var open = !exception.classList.contains('is-open');
         exception.classList.toggle('is-open', open);
         head.setAttribute('aria-expanded', String(open));
@@ -674,17 +450,72 @@ const dashboardJs = '''
     }
   );
 
+  // A strip segment jumps to its test; segment n is the n-th test of the run.
+  var strip = document.getElementById('strip');
+  if (strip) {
+    var segments = Array.prototype.slice.call(strip.children);
+
+    // A failure close to the pointer wins, so a narrow one is easy to hit.
+    var segmentAt = function (x) {
+      var best = null;
+      var distance = Infinity;
+      segments.forEach(function (segment) {
+        var box = segment.getBoundingClientRect();
+        var away = Math.max(box.left - x, x - box.right, 0);
+        if (away <= 10 && !segment.matches('.s-passed, .s-skipped')) { away -= 10; }
+        if (away < distance) { distance = away; best = segment; }
+      });
+      return best;
+    };
+    var testOf = function (segment) {
+      return document.getElementById('test-' + segments.indexOf(segment));
+    };
+    var target = null;
+    var setTarget = function (next) {
+      if (next === target) { return; }
+      if (target) { target.classList.remove('is-target'); }
+      target = next;
+      if (target) {
+        target.classList.add('is-target');
+        strip.title = testOf(target).querySelector('.test-name').textContent;
+      }
+    };
+
+    strip.addEventListener('mousemove', function (event) { setTarget(segmentAt(event.clientX)); });
+    strip.addEventListener('mouseleave', function () { setTarget(null); });
+    strip.addEventListener('click', function (event) {
+      var test = testOf(segmentAt(event.clientX));
+      if (test.hidden) { showAll(); }
+      if (test.querySelector('button.test-head')) { setOpen(test, true); }
+      updateToggleAll();
+      test.scrollIntoView();
+    });
+  }
+
   var toggleAll = document.getElementById('toggle-all');
+
+  function expandable() {
+    return tests.filter(function (test) {
+      return !test.hidden && test.querySelector('button.test-head');
+    });
+  }
+
+  // The button expands while any visible test is still folded.
+  function shouldExpand() {
+    return expandable().some(function (test) { return !test.classList.contains('is-open'); });
+  }
+
+  function updateToggleAll() {
+    if (!toggleAll) { return; }
+    toggleAll.disabled = expandable().length === 0;
+    toggleAll.textContent = toggleAll.disabled || shouldExpand() ? 'Expand all' : 'Collapse all';
+  }
+
   if (toggleAll) {
     toggleAll.addEventListener('click', function () {
-      var expandable = tests.filter(function (test) {
-        return test.dataset.details === 'true' && !test.hidden;
-      });
-      var shouldOpen = expandable.some(function (test) {
-        return !test.classList.contains('is-open');
-      });
-      expandable.forEach(function (test) { setOpen(test, shouldOpen); });
-      toggleAll.querySelector('.label').textContent = shouldOpen ? 'Collapse all' : 'Expand all';
+      var open = shouldExpand();
+      expandable().forEach(function (test) { setOpen(test, open); });
+      updateToggleAll();
     });
   }
 
@@ -693,19 +524,22 @@ const dashboardJs = '''
 ''';
 
 /// Inline icons, so the report needs no icon font. Constants rather than
-/// builders: a report has thousands of steps, each stamping the same markup.
+/// builders: a report has hundreds of tests, each stamping the same markup.
 const _svgOpen =
     '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
     'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" '
     'aria-hidden="true">';
 
-/// Tick marking a passing step.
+/// Tick marking a passing test.
 const iconCheck = '$_svgOpen<path d="M3 8.5 6.2 11.7 13 4.9"/></svg>';
 
-/// Cross marking a failing step.
+/// Cross marking a failing test or step.
 const iconCross = '$_svgOpen<path d="M4 4l8 8M12 4l-8 8"/></svg>';
 
-/// Clock, for a step that never finished and for the run's start time.
+/// Dash marking a skipped test.
+const iconSkip = '$_svgOpen<path d="M4 8h8"/></svg>';
+
+/// Clock, for a test or a step that never finished.
 const iconClock =
     '$_svgOpen<circle cx="8" cy="8" r="5.6"/>'
     '<path d="M8 5v3.2l2.2 1.3"/></svg>';
@@ -713,47 +547,7 @@ const iconClock =
 /// Disclosure arrow of an expandable row.
 const iconChevron = '$_svgOpen<path d="M6 3.5 10.5 8 6 12.5"/></svg>';
 
-/// Staircase, marking the step list.
-const iconSteps =
-    '$_svgOpen<path d="M2.5 12.5h4v-3h4v-3h4"/>'
-    '<path d="M2.5 12.5v-2"/></svg>';
-
-/// Camera, marking a recording.
-const iconVideo =
-    '$_svgOpen<rect x="1.8" y="4" width="9" height="8" rx="1.6"/>'
-    '<path d="M10.8 8.2l3.4-2.1v3.8L10.8 7.8z"/></svg>';
-
-/// Warning triangle, marking an exception.
+/// Warning triangle, marking a run-level warning.
 const iconAlert =
     '$_svgOpen<path d="M8 2.6l5.8 10.2H2.2z"/><path d="M8 6.4v3"/>'
     '<path d="M8 11.3h.01"/></svg>';
-
-/// Phone, marking the device the tests ran on.
-const iconDevice =
-    '$_svgOpen<rect x="4.2" y="1.8" width="7.6" height="12.4" rx="1.7"/>'
-    '<path d="M7 12.4h2"/></svg>';
-
-/// Grid, marking the app under test.
-const iconApp =
-    '$_svgOpen<rect x="2.2" y="2.2" width="5" height="5" rx="1.3"/>'
-    '<rect x="8.8" y="2.2" width="5" height="5" rx="1.3"/>'
-    '<rect x="2.2" y="8.8" width="5" height="5" rx="1.3"/>'
-    '<rect x="8.8" y="8.8" width="5" height="5" rx="1.3"/></svg>';
-
-/// Cube, marking the build mode.
-const iconBuild =
-    '$_svgOpen<path d="M8 1.8l5.4 3.1v6.2L8 14.2 2.6 11.1V4.9z"/>'
-    '<path d="M8 8v6.2"/><path d="M2.6 4.9L8 8l5.4-3.1"/></svg>';
-
-/// Flask, marking the flavor.
-const iconFlavor =
-    '$_svgOpen<path d="M2.6 6.4h10.8"/><path d="M4.6 6.4l1.5 7h3.8l1.5-7"/>'
-    '<path d="M6.4 6.4V3.2h3.2v3.2"/></svg>';
-
-/// Half-filled circle of the theme toggle.
-const iconContrast =
-    '$_svgOpen<circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2"/></svg>';
-
-/// Chevron over a line, for "expand all".
-const iconExpand =
-    '$_svgOpen<path d="M5 6.2 8 9.2l3-3"/><path d="M5 10.8h6"/></svg>';

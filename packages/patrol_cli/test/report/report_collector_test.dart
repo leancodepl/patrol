@@ -66,7 +66,6 @@ void main() {
       expect(test.steps.single.duration, const Duration(milliseconds: 600));
       expect(run.passedCount, 1);
       expect(run.isSuccessful, isTrue);
-      expect(run.passRate, 1);
     });
 
     test('collects the exception and the failing step of a failing test', () {
@@ -184,8 +183,7 @@ void main() {
       final run = _build(sut);
       expect(run.tests.single.status, ReportTestStatus.skipped);
       expect(run.skippedCount, 1);
-      // Skipped tests are not counted against the pass rate.
-      expect(run.passRate, 1);
+      expect(run.isSuccessful, isTrue);
     });
 
     test('counts only the last attempt of a retried test', () {

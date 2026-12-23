@@ -214,15 +214,6 @@ class ReportRun {
   /// Whether the whole run is green.
   bool get isSuccessful => failure == null && unsuccessfulCount == 0;
 
-  /// Share of executed (non-skipped) tests that passed, from 0 to 1.
-  double get passRate {
-    final executed = totalCount - skippedCount;
-    if (executed <= 0) {
-      return 1;
-    }
-    return passedCount / executed;
-  }
-
   int _countWith(ReportTestStatus status) =>
       tests.where((test) => test.status == status).length;
 }

@@ -358,14 +358,18 @@ straight from disk or upload it as a CI artifact.
 
 The report shows:
 
-- the run's verdict, pass rate and total duration, plus the device, build mode and flavor,
+- the run's verdict and total duration, plus the device, build mode and flavor,
+- a strip with one segment per test, wider for slower tests and taller for failures;
+  click a segment to jump to its test,
 - every test with its status and duration, expandable to reveal its Patrol steps
   (each with its own duration) and the logs printed along the way,
 - for a failure, the exception folded into the step that broke: the row shows the
-  first line, and clicking it unfolds the full message and the stack trace,
-- filtering by status and a search box over test names, files and steps.
+  reason, and clicking it unfolds the full message and the stack trace,
+- filtering by status and a search box over test names, files, steps, logs and
+  exceptions.
 
-Failing tests start expanded, so a red run opens on what broke.
+Failing tests come first and start expanded, so a red run opens on what broke. The
+other tests are grouped by file.
 
 On Android and iOS, combine it with `--record-video` to get each test's recording
 embedded next to its steps:
