@@ -153,16 +153,22 @@ You can also use a custom runner – more on that below.
 Custom Runners Workflows on GitHub Actions can run on external runners, in
 addition to default runners such as ubuntu-latest and macos-latest.
 
-One example of such a custom runner provider is BuildJet. We tried running
+One example of such a custom runner provider was BuildJet. We tried running
 Android emulator on it, hoping that the performance benefits it brings would
 help with the abysmal stability, but we've found that, even though the emulator
 works faster and is more stable, it sometimes just crashes with no actionable
 error message.
 
+<Info>
+  BuildJet [shut down][buildjet_shutdown] on March 31, 2026, so workflows that use its
+  labels no longer start. [Depot] is one provider that still offers hosted Linux and
+  macOS runners.
+</Info>
+
 ### Other
 
 There are many more CI/CD platforms. Some of the most popular include
-[CircleCI], [CirrusCI], and [GitLab CI/CD]. There are also CI providers that are
+[CircleCI] and [GitLab CI/CD]. There are also CI providers that are
 focused specifically on mobile apps, for example [Bitrise] and [Codemagic]. If
 you used these platforms, we (and other Patrol users) will be happy to hear
 about your experiences!
@@ -183,8 +189,9 @@ about your experiences!
 [simple test farm]: https://github.com/DeviceFarmer/stf
 [so_viewfinder]: https://stackoverflow.com/questions/13818389/android-emulator-camera-custom-image
 [circleci]: https://circleci.com
-[cirrusci]: https://cirrus-ci.org
 [gitlab ci/cd]: https://docs.gitlab.com/ee/ci
+[buildjet_shutdown]: https://buildjet.com/for-github-actions/blog/we-are-shutting-down
+[depot]: https://depot.dev/docs/github-actions/overview
 [bitrise]: https://bitrise.io
 [codemagic]: https://codemagic.io/start
 [codemagic/patrol documentation]: https://docs.codemagic.io/integrations/patrol-integration/ 
