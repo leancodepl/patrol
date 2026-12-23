@@ -300,13 +300,17 @@ DartGroupEntry createDartTestGroup(
 
     var name = entry.name;
     if (parentGroup.name.isNotEmpty) {
-      // Assume that parentGroupName fits maxTestCaseLength
       // Assume that after cropping, test names are different.
 
-      if (name.length > maxTestCaseLength) {
-        name = name.substring(0, maxTestCaseLength);
+      name = global_state.truncateTestName(name, maxLength: maxTestCaseLength);
+      if (name.length <= parentGroup.name.length + 1) {
+        throw StateError(
+          'The name of group "${parentGroup.name}" is too long. Test names are '
+          'cut to $maxTestCaseLength characters (UTF-8 bytes on Android), '
+          'which this group name alone uses up, so its tests cannot be told '
+          'apart. Shorten the group name.',
+        );
       }
-
       name = deduplicateGroupEntryName(parentGroup.name, name);
     }
 

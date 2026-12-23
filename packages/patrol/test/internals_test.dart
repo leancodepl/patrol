@@ -193,6 +193,34 @@ void main() {
         ),
       );
     });
+
+    test('names a group whose name alone uses up the limit', () {
+      // given
+      final topLevelGroup = Group.root([
+        LocalTest('patrol_test_explorer', Metadata.empty, () {}),
+        Group('example_test', [
+          Group('example_test a long group', [
+            _localTest('example_test a long group first'),
+          ]),
+        ]),
+      ]);
+
+      // when
+      DartGroupEntry callback() =>
+          createDartTestGroup(topLevelGroup, maxTestCaseLength: 20);
+
+      // then
+      expect(
+        callback,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('"example_test a long group" is too long'),
+          ),
+        ),
+      );
+    });
   });
 
   group('deduplicateGroupEntryName()', () {
