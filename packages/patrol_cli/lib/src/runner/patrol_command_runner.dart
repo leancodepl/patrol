@@ -167,6 +167,7 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
     final webTestBackend = WebTestBackend(
       processManager: _processManager,
       parentDisposeScope: _disposeScope,
+      rootDirectory: rootDirectory,
       logger: _logger,
     );
 
@@ -256,6 +257,7 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
           rootDirectory: rootDirectory,
           logger: _logger,
         ),
+        rootDirectory: rootDirectory,
         analytics: _analytics,
         logger: _logger,
       ),
@@ -268,6 +270,7 @@ class PatrolCommandRunner extends CompletionCommandRunner<int> {
         pubspecReader: PubspecReader(projectRoot: rootDirectory),
         androidTestBackend: androidTestBackend,
         iosTestBackend: iosTestBackend,
+        rootDirectory: rootDirectory,
         analytics: _analytics,
         logger: _logger,
       ),

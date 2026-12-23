@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file/file.dart';
 import 'package:glob/glob.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
@@ -17,6 +18,8 @@ import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
+import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -36,6 +39,7 @@ class TestCommand extends PatrolCommand {
     required WebTestBackend webTestBackend,
     required CoverageTool coverageTool,
     required WebCoverageTool webCoverageTool,
+    required Directory rootDirectory,
     required Analytics analytics,
     required Logger logger,
   }) : _deviceFinder = deviceFinder,
@@ -50,6 +54,7 @@ class TestCommand extends PatrolCommand {
        _webTestBackend = webTestBackend,
        _coverageTool = coverageTool,
        _webCoverageTool = webCoverageTool,
+       _rootDirectory = rootDirectory,
        _analytics = analytics,
        _logger = logger {
     usesTargetOption();
@@ -76,6 +81,7 @@ class TestCommand extends PatrolCommand {
     usesAndroidOptions();
     usesIOSOptions();
     usesVideoRecordingOptions();
+    usesReportOptions();
     usesEmitTestManifestOption();
 
     usesWeb();
@@ -94,6 +100,7 @@ class TestCommand extends PatrolCommand {
   final CoverageTool _coverageTool;
   final WebCoverageTool _webCoverageTool;
 
+  final Directory _rootDirectory;
   final Analytics _analytics;
   final Logger _logger;
 
@@ -112,6 +119,16 @@ class TestCommand extends PatrolCommand {
     final config = _pubspecReader.read();
     final testDirectory = config.testDirectory;
     final testFileSuffix = config.testFileSuffix;
+
+    final reportConfig = parseReportConfig(
+      testDirectory: testDirectory,
+      testFileSuffix: testFileSuffix,
+    );
+    RunReporter.deleteOldReports(
+      rootDirectory: _rootDirectory,
+      logger: _logger,
+      config: reportConfig,
+    );
 
     final testFinder = _testFinderFactory.create(testDirectory);
     final excludes = stringsArg('exclude').toSet();
@@ -439,6 +456,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       testDirectory: testDirectory,
       screenshotsOutputDir:
           stringArg('screenshots-output-dir') ?? '$testDirectory/screenshots',
+      reportConfig: reportConfig,
     );
 
     // Converted after the run, once the runner has written the raw JS coverage.
@@ -534,6 +552,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     required bool hideTestSteps,
     required bool clearTestSteps,
     required String testDirectory,
+    required ReportConfig reportConfig,
     required String screenshotsOutputDir,
   }) async {
     Future<void> Function() action;
@@ -558,12 +577,16 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           videoConfig: videoConfig,
           pullScreenshots: true,
           screenshotsOutputDir: screenshotsOutputDir,
+          reportConfig: reportConfig,
         );
         final package = android.packageName;
         if (package != null && uninstall) {
           finalizer = () => _androidTestBackend.uninstall(package, device);
         }
       case TargetPlatform.macOS:
+        if (reportConfig.enabled) {
+          _logger.warn('Test reports are not supported on macOS.');
+        }
         action = () => _macosTestBackend.execute(macos, device);
       case TargetPlatform.iOS:
         action = () => _iosTestBackend.execute(
@@ -574,6 +597,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           clearTestSteps: clearTestSteps,
           videoConfig: videoConfig,
           screenshotsOutputDir: screenshotsOutputDir,
+          reportConfig: reportConfig,
         );
         final bundleId = ios.bundleId;
         if (bundleId != null && uninstall) {
@@ -590,6 +614,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           showFlutterLogs: showFlutterLogs,
           hideTestSteps: hideTestSteps,
           clearTestSteps: clearTestSteps,
+          reportConfig: reportConfig,
         );
     }
 

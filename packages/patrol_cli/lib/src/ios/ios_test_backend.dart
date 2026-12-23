@@ -23,6 +23,8 @@ import 'package:patrol_cli/src/ios/ios_host_server.dart';
 import 'package:patrol_cli/src/ios/ios_video_recording_manager.dart';
 import 'package:patrol_cli/src/ios/simulator_hinge.dart';
 import 'package:patrol_cli/src/ios/xcode_test_codegen.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
+import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
 import 'package:platform/platform.dart';
@@ -460,11 +462,18 @@ class IOSTestBackend {
     void Function(String url)? onVmServiceUrl,
     VideoRecordingConfig? videoConfig,
     String? screenshotsOutputDir,
+    ReportConfig? reportConfig,
   }) async {
     final onlyTesting = onlyTests.isNotEmpty
         ? _resolveOnlyTesting(onlyTests)
         : _generatedClassSelectors();
     await _disposeScope.run((scope) async {
+      final reporter = RunReporter.maybe(
+        rootDirectory: _rootDirectory,
+        logger: _logger,
+        config: reportConfig,
+      );
+
       final recordVideo = videoConfig?.enabled ?? false;
       final videoSource = recordVideo
           ? await iosVideoSource(device, interruptible: interruptible)
@@ -479,7 +488,7 @@ class IOSTestBackend {
           config: videoConfig!,
           device: device,
           scope: scope,
-        );
+        )..onVideoSaved = reporter?.registerVideo;
       }
       if (recordVideo &&
           (videoConfig!.size != null || videoConfig.bitRate != null)) {
@@ -535,6 +544,7 @@ class IOSTestBackend {
         cancelOnError: cancelOnError,
       );
 
+      final observer = reporter?.wrapOnLogEntry(onLogEntry) ?? onLogEntry;
       final patrolLogReader =
           PatrolLogReader(
               listenStdOut: listenPatrolLogs,
@@ -545,8 +555,7 @@ class IOSTestBackend {
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
               onLogEntry:
-                  videoRecordingManager?.wrapOnLogEntry(onLogEntry) ??
-                  onLogEntry,
+                  videoRecordingManager?.wrapOnLogEntry(observer) ?? observer,
             )
             ..listen()
             ..startTimer();
@@ -618,6 +627,7 @@ class IOSTestBackend {
           screenshotsOutputDir: screenshotsOutputDir,
           videoConfig: videosFromXcresult ? videoConfig : null,
           deviceId: device.id,
+          onVideoSaved: reporter?.registerVideo,
         );
       }
 
@@ -630,6 +640,17 @@ class IOSTestBackend {
         if (recordingSummary != null) {
           _logger.info(recordingSummary);
         }
+        reporter?.writeAndLog(
+          platform: 'iOS',
+          device: device,
+          buildMode: options.flutter.buildMode.name,
+          appDescription: options.description,
+          nativeReportPath: reportPath,
+          flavor: options.flutter.flavor,
+          failure: exitCode == 0
+              ? null
+              : 'xcodebuild exited with code $exitCode',
+        );
       }
 
       if (exitCode == 0) {
@@ -1082,6 +1103,7 @@ class IOSTestBackend {
     String? screenshotsOutputDir,
     VideoRecordingConfig? videoConfig,
     String deviceId = '',
+    VideoSavedCallback? onVideoSaved,
   }) async {
     try {
       final screenshotsDir = screenshotsOutputDir == null
@@ -1164,6 +1186,7 @@ class IOSTestBackend {
             config: videoConfig,
             deviceId: deviceId,
             dartNamesBySelector: _dartNamesBySelector(),
+            onVideoSaved: onVideoSaved,
           );
           if (saved.isEmpty) {
             _logger.warn('No screen recordings were found in the .xcresult.');
@@ -1195,6 +1218,7 @@ class IOSTestBackend {
     required VideoRecordingConfig config,
     required String deviceId,
     Map<String, String> dartNamesBySelector = const {},
+    VideoSavedCallback? onVideoSaved,
   }) {
     if (manifest is! List) {
       return const [];
@@ -1243,6 +1267,7 @@ class IOSTestBackend {
           continue;
         }
         saved.add(target.path);
+        onVideoSaved?.call(testName: testName, videoPath: target.path);
         _logger.detail(
           'Video recording saved for test "$testName": ${target.path}',
         );

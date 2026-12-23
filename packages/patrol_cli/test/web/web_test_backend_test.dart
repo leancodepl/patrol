@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dispose_scope/dispose_scope.dart';
+import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
@@ -61,6 +62,7 @@ void main() {
       webTestBackend = WebTestBackend(
         processManager: processManager,
         parentDisposeScope: parentDisposeScope,
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
         logger: logger,
       );
     });
@@ -226,6 +228,7 @@ void main() {
       webTestBackend = _ReadyWebTestBackend(
         processManager: processManager,
         parentDisposeScope: parentDisposeScope,
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
         logger: logger,
       );
     });
@@ -330,6 +333,7 @@ void main() {
       backend = WebTestBackend(
         processManager: MockProcessManager(),
         parentDisposeScope: DisposeScope(),
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
         logger: logger,
       );
     });
@@ -433,6 +437,7 @@ class _ReadyWebTestBackend extends WebTestBackend {
   _ReadyWebTestBackend({
     required super.processManager,
     required super.parentDisposeScope,
+    required super.rootDirectory,
     required super.logger,
   });
 
