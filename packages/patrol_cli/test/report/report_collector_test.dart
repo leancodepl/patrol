@@ -132,7 +132,7 @@ void main() {
       expect(test.steps.single.duration, isNull);
     });
 
-    test('nests logs under the step they were printed from', () {
+    test('keeps logs in order, under the step they followed', () {
       final sut = collector()
         ..handleEntry(
           TestEntry(
@@ -157,6 +157,7 @@ void main() {
             timestamp: at(40),
           ),
         )
+        ..handleEntry(LogEntry(message: 'after the step', timestamp: at(45)))
         ..handleEntry(
           TestEntry(
             name: 'app_test logs',
@@ -167,7 +168,7 @@ void main() {
 
       final test = _build(sut).tests.single;
       expect(test.logs, ['before any step']);
-      expect(test.steps.single.logs, ['inside the step']);
+      expect(test.steps.single.logs, ['inside the step', 'after the step']);
     });
 
     test('records skipped tests without a finish entry', () {
@@ -213,16 +214,6 @@ void main() {
       expect(run.tests.single.duration, isNull);
       expect(run.isSuccessful, isTrue);
       expect(run.warnings.single, contains('was not logged'));
-    });
-
-    test('keeps an unfinished test incomplete when nothing proves a pass', () {
-      // `am instrument` exits with 0 whatever the tests did.
-      final sut = collector()
-        ..handleEntry(testEntry('app_test last', TestEntryStatus.start));
-
-      final run = _build(sut, passConfirmed: false);
-      expect(run.tests.single.status, ReportTestStatus.incomplete);
-      expect(run.isSuccessful, isFalse);
     });
 
     test('gives overlapping steps their own results', () {
@@ -530,18 +521,14 @@ void main() {
   });
 }
 
-ReportRun _build(
-  ReportCollector collector, {
-  String? failure,
-  bool passConfirmed = true,
-}) => collector.build(
-  platform: 'Android',
-  deviceName: 'Pixel 9',
-  deviceId: 'emulator-5554',
-  buildMode: 'debug',
-  startedAt: DateTime(2026, 8, 17, 12),
-  duration: const Duration(seconds: 42),
-  cliVersion: '4.7.0',
-  failure: failure,
-  passConfirmed: passConfirmed,
-);
+ReportRun _build(ReportCollector collector, {String? failure}) =>
+    collector.build(
+      platform: 'Android',
+      deviceName: 'Pixel 9',
+      deviceId: 'emulator-5554',
+      buildMode: 'debug',
+      startedAt: DateTime(2026, 8, 17, 12),
+      duration: const Duration(seconds: 42),
+      cliVersion: '4.7.0',
+      failure: failure,
+    );

@@ -343,6 +343,8 @@ Playwright's `--web-screenshot=only-on-failure` setting.
 
 ### HTML report
 
+This report is currently unreleased.
+
 Generate a dashboard summarizing the run with `--html-report`:
 
 ```bash
@@ -358,7 +360,7 @@ The report shows:
 
 - the run's verdict, pass rate and total duration, plus the device, build mode and flavor,
 - every test with its status and duration, expandable to reveal its Patrol steps
-  (each with its own duration) and the logs printed from each step,
+  (each with its own duration) and the logs printed along the way,
 - for a failure, the exception folded into the step that broke: the row shows the
   first line, and clicking it unfolds the full message and the stack trace,
 - filtering by status and a search box over test names, files and steps.
@@ -380,10 +382,13 @@ together when you move or archive the report.
     same on Android, iOS and web. `patrol test-without-building` accepts the same
     flags. With more than one web worker, steps and logs are left out, because the
     output of the workers is interleaved. Exceptions of tests that fail at the same
-    time can be mixed up for the same reason.
+    time can be mixed up for the same reason. Tests of a skipped `group` are not in
+    the report, because Patrol doesn't log them.
 </Info>
 
 ### JUnit report
+
+This report is currently unreleased.
 
 Write the results as JUnit XML with `--junit-report`, so that your CI can display
 them. The format is the same on Android, iOS and web:

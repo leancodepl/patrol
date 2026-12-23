@@ -287,6 +287,15 @@ void main() {
       expect(html, contains('src="../videos/signs%20in.mp4"'));
     });
 
+    test('links a video on another drive by its full path', () {
+      final html = const HtmlReportRenderer().render(
+        run([testCase(videoPath: r'C:\videos\signs in.mp4')]),
+        reportPath: r'D:\reports\report.html',
+      );
+
+      expect(html, contains('src="file:///C:/videos/signs%20in.mp4"'));
+    }, testOn: 'windows');
+
     test('links a video kept outside the report tree relatively too', () {
       final html = renderer.render(
         run([testCase(videoPath: '/elsewhere/videos/signs_in.mp4')]),

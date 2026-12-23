@@ -1,19 +1,21 @@
 import 'package:file/memory.dart';
-import 'package:patrol_cli/src/base/logger.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/report/report_config.dart';
 import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:test/test.dart';
 
+import '../src/mocks.dart';
+
 void main() {
   late MemoryFileSystem fileSystem;
-  late Logger logger;
+  late MockLogger logger;
 
   setUp(() {
     fileSystem = MemoryFileSystem.test();
     fileSystem.directory('/project').createSync(recursive: true);
-    logger = Logger(level: Level.quiet);
+    logger = MockLogger();
   });
 
   RunReporter reporter({String outputPath = 'reports/report.html'}) =>
@@ -138,6 +140,11 @@ void main() {
         ),
         returnsNormally,
       );
+      verify(
+        () => logger.warn(
+          any(that: contains('Failed to write the Patrol HTML report')),
+        ),
+      ).called(1);
     });
   });
 }

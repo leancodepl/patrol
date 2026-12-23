@@ -580,16 +580,14 @@ class HtmlReportRenderer {
 
     // A relative link keeps working when the report and the video directory
     // are archived or moved together, e.g. as a CI artifact.
-    try {
-      final relative = path.relative(
-        path.absolute(videoPath),
-        from: reportDirectory,
-      );
-      return path.split(relative).map(Uri.encodeComponent).join('/');
-    } on Exception {
-      // No relative path exists, e.g. on a different Windows drive.
-      return Uri.file(path.absolute(videoPath)).toString();
-    }
+    final relative = path.relative(
+      path.absolute(videoPath),
+      from: reportDirectory,
+    );
+    // There is no relative path to another Windows drive.
+    return path.isAbsolute(relative)
+        ? Uri.file(relative).toString()
+        : path.split(relative).map(Uri.encodeComponent).join('/');
   }
 
   String _href(String filePath) {

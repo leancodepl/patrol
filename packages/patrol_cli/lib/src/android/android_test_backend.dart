@@ -940,22 +940,24 @@ allprojects { project ->
               arguments: {'class': classArg},
             )
             ..disposedBy(scope);
-      process
-          .listenStdOut((l) {
-            if (l.contains('FAILURES!!!') ||
-                l.contains('INSTRUMENTATION_FAILED') ||
-                l.contains('Process crashed')) {
-              failed = true;
-            }
-            if (l.startsWith('OK (')) {
-              passConfirmed = true;
-            }
-            _logger.detail('\t: $l');
-          })
-          .disposedBy(scope);
+      final output = process.listenStdOut((l) {
+        if (l.contains('FAILURES!!!') ||
+            l.contains('INSTRUMENTATION_FAILED') ||
+            l.contains('Process crashed')) {
+          failed = true;
+        }
+        if (l.startsWith('OK (')) {
+          passConfirmed = true;
+        }
+        _logger.detail('\t: $l');
+      })..disposedBy(scope);
+      final outputRead = output.asFuture<void>();
       process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
 
       final exitCode = await process.exitCode;
+      // The last lines can arrive after the exit code. Ctrl+C cancels [output],
+      // which then never finishes.
+      await outputRead.timeout(const Duration(seconds: 2), onTimeout: () {});
       patrolLogReader.stopTimer();
       processLogcat.kill();
       _logger.info(patrolLogReader.summary);
@@ -968,9 +970,11 @@ allprojects { project ->
         buildMode: options.flutter.buildMode.name,
         appDescription: options.description,
         flavor: flavor,
-        nativeReportPath: reportPath,
-        failure: succeeded ? null : failureCause,
-        passConfirmed: passConfirmed,
+        failure: !succeeded
+            ? failureCause
+            : passConfirmed
+            ? null
+            : 'am instrument ended without confirming that the tests passed',
       );
 
       if (succeeded) {

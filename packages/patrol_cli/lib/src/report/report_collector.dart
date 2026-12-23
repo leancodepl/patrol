@@ -103,9 +103,6 @@ class ReportCollector {
   ///
   /// [failure] says why the test process failed, or is `null` when it passed.
   /// It is dropped when a test failed too: that test already explains it.
-  ///
-  /// Tests whose end was not logged count as passed only if [passConfirmed]:
-  /// the test process then saw every test pass, so only a log entry got lost.
   ReportRun build({
     required String platform,
     required String deviceName,
@@ -118,14 +115,14 @@ class ReportCollector {
     String? flavor,
     String? nativeReportPath,
     String? failure,
-    bool passConfirmed = true,
   }) {
     for (final test in _tests) {
       test.error = _trimmedOrNull(test.error);
     }
 
     final warnings = [..._warnings];
-    if (failure == null && passConfirmed) {
+    if (failure == null) {
+      // Every test passed, so only the log entry got lost.
       final unreported = _tests
           .where((test) => test.status == ReportTestStatus.incomplete)
           .toList();
@@ -286,8 +283,9 @@ class ReportCollector {
     if (test == null) {
       return;
     }
-    // Nest the log under the step it was printed from, if any.
-    (_openStep?.logs ?? test.logs).add(entry.message);
+    // A log printed between two steps goes under the first, to keep the order.
+    final step = _openStep ?? test.steps.lastOrNull;
+    (step?.logs ?? test.logs).add(entry.message);
   }
 
   /// The oldest unfinished test a finish entry belongs to.

@@ -92,7 +92,6 @@ class RunReporter {
   /// Writes the reports and prints a clickable link to each.
   ///
   /// [failure] says why the test process failed, or is `null` when it didn't.
-  /// Pass [passConfirmed] as `false` when that doesn't prove that it passed.
   /// Never throws: a report must not change the result of the run.
   void writeAndLog({
     required String platform,
@@ -102,7 +101,6 @@ class RunReporter {
     String? flavor,
     String? nativeReportPath,
     String? failure,
-    bool passConfirmed = true,
   }) {
     try {
       final run = _collector.build(
@@ -117,7 +115,6 @@ class RunReporter {
         flavor: flavor,
         nativeReportPath: nativeReportPath,
         failure: failure,
-        passConfirmed: passConfirmed,
       );
 
       _write(
