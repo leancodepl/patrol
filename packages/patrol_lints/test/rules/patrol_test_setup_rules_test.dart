@@ -18,6 +18,9 @@ void main() {
 @reflectiveTest
 class AvoidTestWidgetsInPatrolTestsTest extends PatrolRuleTest {
   @override
+  String get testFilePath => '$testPackageRootPath/patrol_test/app_test.dart';
+
+  @override
   void setUp() {
     rule = AvoidTestWidgetsInPatrolTests();
     super.setUp();
@@ -123,6 +126,9 @@ void main() {
 
 @reflectiveTest
 class AvoidRunAppInPatrolTestsTest extends PatrolRuleTest {
+  @override
+  String get testFilePath => '$testPackageRootPath/patrol_test/app_test.dart';
+
   @override
   void setUp() {
     rule = AvoidRunAppInPatrolTests();

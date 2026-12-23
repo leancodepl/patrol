@@ -5,11 +5,12 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:path/path.dart' as p;
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
 /// Flags a file in the Patrol test directory whose `main()` declares Patrol
-/// tests, but whose name doesn't end with the test file suffix, so
-/// `patrol test` and `patrol build` skip it.
+/// tests, also through a helper that wraps `patrolTest`, but whose name doesn't
+/// end with the test file suffix, so `patrol test` and `patrol build` skip it.
 class PatrolTestFileNotFound extends AnalysisRule {
   PatrolTestFileNotFound()
     : super(name: code.lowerCaseName, description: code.problemMessage);
@@ -59,28 +60,12 @@ class _Visitor extends SimpleAstVisitor<void> {
         path.endsWith(config.testFileSuffix)) {
       return;
     }
-    final finder = _PatrolTestFinder();
-    node.functionExpression.body.accept(finder);
-    if (finder.found) {
+    if (containsPatrolTest(node.functionExpression.body, TestDeclarations())) {
       rule.reportAtOffset(
         node.name.offset,
         node.name.length,
         arguments: [config.testFileSuffix],
       );
     }
-  }
-}
-
-class _PatrolTestFinder extends RecursiveAstVisitor<void> {
-  bool found = false;
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final element = node.methodName.element;
-    if (node.methodName.name == 'patrolTest' &&
-        element?.library?.uri.pathSegments.firstOrNull == 'patrol') {
-      found = true;
-    }
-    super.visitMethodInvocation(node);
   }
 }

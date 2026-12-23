@@ -3,6 +3,7 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
@@ -20,6 +21,53 @@ NamedArgument? _singleNamedArgument(InstanceCreationExpression node) {
   return switch (node.argumentList.arguments) {
     [final NamedArgument argument] => argument,
     _ => null,
+  };
+}
+
+/// Whether a `Selector` can take the place of [node], a `MobileSelector`.
+///
+/// Neither class is a subtype of the other, so the place must take any
+/// `CompoundSelector`. Where its type is unknown or inferred from [node], like
+/// in `final a = MobileSelector(...)`, other code can depend on that type.
+bool _acceptsSelector(Expression node) {
+  AstNode child = node;
+  var parent = node.parent;
+  while (parent is ParenthesizedExpression ||
+      parent is ConditionalExpression ||
+      parent is NamedArgument) {
+    child = parent!;
+    parent = child.parent;
+  }
+  final type = switch (parent) {
+    ArgumentList() => (child as Argument).correspondingParameter?.type,
+    VariableDeclaration(
+      parent: VariableDeclarationList(type: final declared?),
+    ) =>
+      declared.type,
+    AssignmentExpression(:final writeType) => writeType,
+    ReturnStatement() || ExpressionFunctionBody() => _returnType(parent!),
+    _ => null,
+  };
+  return type is DynamicType ||
+      type is InterfaceType &&
+          (type.isDartCoreObject ||
+              isTypeOrSubtype(type, 'CompoundSelector', {'patrol'}) &&
+                  type.element.name == 'CompoundSelector');
+}
+
+/// The declared type of the values returned from the function around [node].
+DartType? _returnType(AstNode node) {
+  final body = node.thisOrAncestorOfType<FunctionBody>();
+  final declared = switch (body?.parent) {
+    MethodDeclaration(:final returnType) => returnType?.type,
+    FunctionExpression(parent: FunctionDeclaration(:final returnType)) =>
+      returnType?.type,
+    _ => null,
+  };
+  return switch (declared) {
+    InterfaceType(isDartAsyncFuture: true, :final typeArguments) =>
+      typeArguments.single,
+    _ => declared,
   };
 }
 
@@ -121,7 +169,7 @@ class PreferCrossPlatformSelectorFix extends ReplacementFix {
 
   @override
   List<Replacement> computeReplacements(AstNode reported, String content) => [
-    if (reported is InstanceCreationExpression)
+    if (reported is InstanceCreationExpression && _acceptsSelector(reported))
       ?PreferCrossPlatformSelector.replacementFor(reported),
   ];
 }

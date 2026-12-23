@@ -6,11 +6,12 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
 /// Flags `IntegrationTestWidgetsFlutterBinding.ensureInitialized()` and other
-/// bindings initialized in a file that imports `package:patrol`. `patrolTest`
-/// initializes `PatrolBinding`, and another binding breaks it.
+/// bindings initialized in a Patrol test file (see [isPatrolTestLibrary]).
+/// `patrolTest` initializes `PatrolBinding`, and another binding breaks it.
 class AvoidBindingInitInPatrolTests extends AnalysisRule {
   AvoidBindingInitInPatrolTests()
     : super(name: code.lowerCaseName, description: code.problemMessage);
@@ -39,7 +40,7 @@ class AvoidBindingInitInPatrolTests extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
+    if (!isPatrolTestLibrary(context)) {
       return;
     }
     registry.addMethodInvocation(this, _Visitor(this));
@@ -50,11 +51,12 @@ class AvoidBindingInitInPatrolTests extends AnalysisRule {
     if (node.methodName.name != 'ensureInitialized') {
       return null;
     }
-    final target = node.target;
-    if (target is! SimpleIdentifier) {
-      return null;
-    }
-    final element = target.element;
+    final element = switch (node.target) {
+      SimpleIdentifier(:final element) => element,
+      // With an import prefix, like `m.WidgetsFlutterBinding`.
+      PrefixedIdentifier(:final identifier) => identifier.element,
+      _ => null,
+    };
     if (element is! InterfaceElement) {
       return null;
     }

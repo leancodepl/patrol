@@ -5,13 +5,14 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
 const _replacements = {'setUp': 'patrolSetUp', 'tearDown': 'patrolTearDown'};
 
-/// Flags `setUp` and `tearDown` in a file that imports `package:patrol`. They
-/// run for every test of the app bundle, also the tests the native runner
-/// didn't ask for, while `patrolSetUp` and `patrolTearDown` run only for the
+/// Flags `setUp` and `tearDown` in a Patrol test file (see
+/// [isPatrolTestLibrary]). They run for every test of the app bundle, also the
+/// tests the native runner didn't ask for, while `patrolSetUp` and `patrolTearDown` run only for the
 /// test that runs.
 class PreferPatrolSetUp extends AnalysisRule {
   PreferPatrolSetUp()
@@ -33,7 +34,7 @@ class PreferPatrolSetUp extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
+    if (!isPatrolTestLibrary(context)) {
       return;
     }
     registry.addMethodInvocation(this, _Visitor(this));
@@ -63,9 +64,6 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (node.target != null) {
-      return;
-    }
     final replacement = PreferPatrolSetUp.replacementName(node.methodName);
     if (replacement != null) {
       rule.reportAtNode(

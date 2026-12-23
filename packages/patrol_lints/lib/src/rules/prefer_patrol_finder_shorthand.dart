@@ -15,12 +15,15 @@ import 'package:patrol_lints/src/utils.dart';
 /// `$(a)`.
 class PreferPatrolFinderShorthand extends AnalysisRule {
   PreferPatrolFinderShorthand()
-    : super(name: code.lowerCaseName, description: code.problemMessage);
+    : super(name: code.lowerCaseName, description: _description);
+
+  static const _description =
+      r'Use the shortest form of a finder passed to `$()`.';
 
   static const code = LintCode(
     'prefer_patrol_finder_shorthand',
-    r'Pass this to `$()` in its shorter form: `{0}`.',
-    correctionMessage: 'Replace it with `{0}`.',
+    '{0}',
+    correctionMessage: '{1}',
   );
 
   @override
@@ -106,9 +109,24 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
     final argument = node.argumentList.arguments.single.argumentExpression;
     final replacement = PreferPatrolFinderShorthand.replacementFor(argument);
-    if (replacement != null) {
-      rule.reportAtNode(argument, arguments: [replacement.replacement]);
+    if (replacement == null) {
+      return;
     }
+    final shorter = replacement.replacement;
+    final isUnwrapped =
+        replacement.range.offset == node.offset &&
+        isPatrolFinder(argument.staticType);
+    final (problem, correction) = isUnwrapped
+        ? (
+            '`${argument.toSource()}` is already a `PatrolFinder`, use it '
+                r'without `$()`.',
+            'Replace `${node.toSource()}` with `$shorter`.',
+          )
+        : (
+            'Pass this to `\$()` in its shorter form: `$shorter`.',
+            'Replace it with `$shorter`.',
+          );
+    rule.reportAtNode(argument, arguments: [problem, correction]);
   }
 
   @override

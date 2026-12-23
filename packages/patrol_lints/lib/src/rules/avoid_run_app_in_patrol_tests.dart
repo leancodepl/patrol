@@ -6,10 +6,11 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
-/// Flags `runApp()` in a file that imports `package:patrol`. A test pumps the
-/// app with `$.pumpWidgetAndSettle()` instead.
+/// Flags `runApp()` in a Patrol test file (see [isPatrolTestLibrary]). A test
+/// pumps the app with `$.pumpWidgetAndSettle()` instead.
 class AvoidRunAppInPatrolTests extends AnalysisRule {
   AvoidRunAppInPatrolTests()
     : super(name: code.lowerCaseName, description: code.problemMessage);
@@ -30,14 +31,13 @@ class AvoidRunAppInPatrolTests extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
+    if (!isPatrolTestLibrary(context)) {
       return;
     }
     registry.addMethodInvocation(this, _Visitor(this));
   }
 
   static bool isRunApp(MethodInvocation node) =>
-      node.target == null &&
       isTopLevelFunction(node.methodName.element, 'runApp', 'flutter');
 
   static Replacement? replacementFor(MethodInvocation node) {

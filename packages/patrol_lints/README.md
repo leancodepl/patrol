@@ -46,8 +46,12 @@ agent that only runs `dart analyze`.
 
 ## Rules
 
-A file counts as a Patrol test when it imports `package:patrol`, directly or
-through a library that exports it, like a shared `common.dart`. Rules about
+A file counts as a Patrol test when it declares a test with `patrolTest`, or
+with your own helper that wraps it. A file in the Patrol test directory
+(`patrol_test/`, or `test_directory` in the `patrol` section of `pubspec.yaml`)
+also counts when it imports `package:patrol`, directly or through a library that
+exports it. Elsewhere the import isn't enough: a unit test can have it through a
+shared helper and still run with `flutter test`. Rules about
 finders and actions apply wherever a `PatrolTester` named `$` is in scope: a
 test callback, a helper that takes `$`, a class with a `$` field, like a test
 module, or a variable, like `final $ = PatrolTester(tester: tester);`. They
@@ -79,7 +83,7 @@ use only `patrol_finders`.
 | `prefer_permission_helpers` | yes | yes |
 | `prefer_patrol_target_platform` | yes | for Android, iOS, macOS and web |
 | `prefer_chained_patrol_actions` | yes | yes |
-| `prefer_cross_platform_selector` | yes | yes |
+| `prefer_cross_platform_selector` | yes | where the type allows `Selector` |
 | `avoid_hardcoded_delays` | no | no |
 
 ### Mistakes that break tests
@@ -157,7 +161,8 @@ with the same value. A finder for either key finds the widgets of both.
 
 **`patrol_test_file_not_found`**: a file in the Patrol test directory
 (`patrol_test/`, or `test_directory` in the `patrol` section of
-`pubspec.yaml`) whose `main()` declares tests, but whose name doesn't end with
+`pubspec.yaml`) whose `main()` declares tests, also through a helper that wraps
+`patrolTest`, but whose name doesn't end with
 `_test.dart` (or `test_file_suffix`), so `patrol test` skips it.
 
 **`prefer_patrol_target_platform`**: `Platform.isIOS`, `defaultTargetPlatform`
@@ -214,7 +219,9 @@ wait until the widget is visible. The fix removes the wait.
 `$.platform.mobile.grantPermissionWhenInUse()`,
 `grantPermissionOnlyThisTime()` or `denyPermission()` instead of tapping its
 button by text, like `$.platform.mobile.tap(Selector(text: 'Allow'))`. These
-methods find the button on Android and iOS.
+methods find the button on Android and iOS. 'Allow only while using the app'
+isn't reported, because it is also an option in Android Settings, where these
+methods don't find it.
 
 **`prefer_chained_patrol_actions`**: `tap()` and `enterText()` work on a
 `Future<PatrolFinder>` too, so `await (await $(#save).scrollTo()).tap();`, or
@@ -225,7 +232,9 @@ methods find the button on Android and iOS.
 `MobileSelector(android: AndroidSelector(text: x), ios: IOSSelector(label: x))`
 with the same `x` becomes `Selector(text: x)`. On iOS, `text` matches the
 label, title, value or placeholder value, so it can find a bit more than
-`label` alone.
+`label` alone. The fix is offered only where any `CompoundSelector` is
+accepted, like in `tap()`. Elsewhere, like in a getter that returns
+`MobileSelector`, change the declared type too.
 
 **`avoid_hardcoded_delays`** (off by default): `Future.delayed()` and `sleep()`
 in test code. A fixed delay is too short on a slow device and wastes time on a

@@ -5,10 +5,10 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
-import 'package:patrol_lints/src/utils.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 
-/// Flags an assignment to `FlutterError.onError` in a file that imports
-/// `package:patrol`. The test framework reports failures through
+/// Flags an assignment to `FlutterError.onError` in a Patrol test file (see
+/// [isPatrolTestLibrary]). The test framework reports failures through
 /// `FlutterError.onError`, so a test that replaces it can't fail, or hangs.
 class AvoidFlutterErrorOverrideInPatrolTests extends AnalysisRule {
   AvoidFlutterErrorOverrideInPatrolTests()
@@ -32,7 +32,7 @@ class AvoidFlutterErrorOverrideInPatrolTests extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
+    if (!isPatrolTestLibrary(context)) {
       return;
     }
     registry.addAssignmentExpression(this, _Visitor(this));

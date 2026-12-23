@@ -90,6 +90,9 @@ void main() {
 @reflectiveTest
 class PrefixedTestWidgetsTest extends PatrolRuleTest {
   @override
+  String get testFilePath => '$testPackageRootPath/patrol_test/app_test.dart';
+
+  @override
   void setUp() {
     rule = AvoidTestWidgetsInPatrolTests();
     super.setUp();

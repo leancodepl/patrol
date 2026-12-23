@@ -20,11 +20,13 @@ const _selectors = {'Selector', 'IOSSelector', 'AndroidSelector'};
 
 /// Permission dialog buttons on Android and iOS, lowercase, and the method of
 /// `$.platform.mobile` that taps them.
+///
+/// 'Allow only while using the app' is left out: it is also an option on the
+/// permission screen of Android Settings, where the methods don't find it.
 const _buttons = {
   'allow': 'grantPermissionWhenInUse',
   'while using the app': 'grantPermissionWhenInUse',
   'allow while using app': 'grantPermissionWhenInUse',
-  'allow only while using the app': 'grantPermissionWhenInUse',
   'only this time': 'grantPermissionOnlyThisTime',
   'allow once': 'grantPermissionOnlyThisTime',
   "don't allow": 'denyPermission',

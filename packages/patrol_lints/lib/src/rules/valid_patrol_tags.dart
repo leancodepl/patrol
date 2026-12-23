@@ -4,6 +4,7 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
 final _validTag = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$-]*$');
@@ -32,7 +33,7 @@ class ValidPatrolTags extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
+    if (!isPatrolTestLibrary(context)) {
       return;
     }
     registry.addMethodInvocation(this, _Visitor(this));

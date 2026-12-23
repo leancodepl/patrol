@@ -7,41 +7,7 @@ import 'package:analyzer/error/error.dart';
 import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
-/// Whether [unit] declares Patrol tests: it imports `package:patrol`, or calls
-/// `patrolTest` or a helper that wraps it.
-bool _declaresPatrolTests(
-  CompilationUnit unit,
-  RuleContext context,
-  TestDeclarations declarations,
-) {
-  if (importsPatrol(context.libraryElement)) {
-    return true;
-  }
-  final finder = _TestCallFinder(declarations);
-  unit.accept(finder);
-  return finder.found;
-}
-
-class _TestCallFinder extends RecursiveAstVisitor<void> {
-  _TestCallFinder(this.declarations);
-
-  final TestDeclarations declarations;
-  bool found = false;
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (found) {
-      return;
-    }
-    if (declarations.declaresTest(node)) {
-      found = true;
-      return;
-    }
-    super.visitMethodInvocation(node);
-  }
-}
-
-/// Runs [onUnit] for a file that declares Patrol tests.
+/// Runs [onUnit] for a Patrol test file (see [isPatrolTestLibrary]).
 class _UnitVisitor extends SimpleAstVisitor<void> {
   _UnitVisitor(this.context, this.onUnit);
 
@@ -52,7 +18,7 @@ class _UnitVisitor extends SimpleAstVisitor<void> {
   @override
   void visitCompilationUnit(CompilationUnit node) {
     final declarations = TestDeclarations();
-    if (_declaresPatrolTests(node, context, declarations)) {
+    if (isPatrolTestLibrary(context, declarations)) {
       onUnit(node, declarations);
     }
   }

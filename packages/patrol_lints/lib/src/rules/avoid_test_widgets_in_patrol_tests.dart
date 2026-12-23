@@ -6,9 +6,11 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:patrol_lints/src/replacement_fix.dart';
+import 'package:patrol_lints/src/test_declarations.dart';
 import 'package:patrol_lints/src/utils.dart';
 
-/// Flags `testWidgets` in a file that imports `package:patrol`. A plain
+/// Flags `testWidgets` in a Patrol test file (see [isPatrolTestLibrary]). A
+/// plain
 /// `testWidgets` among Patrol tests runs without the Patrol binding, and the
 /// native test runner can hang on it.
 class AvoidTestWidgetsInPatrolTests extends AnalysisRule {
@@ -40,7 +42,7 @@ class AvoidTestWidgetsInPatrolTests extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    if (!importsPatrol(context.libraryElement)) {
+    if (!isPatrolTestLibrary(context)) {
       return;
     }
     registry.addMethodInvocation(this, _Visitor(this));

@@ -1,8 +1,10 @@
+import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/session.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:path/path.dart' as p;
 import 'package:patrol_lints/src/utils.dart';
 
 /// What a call declares.
@@ -245,10 +247,19 @@ class TestDeclarations {
     declaration.functionExpression.body.accept(_CallCollector(calls));
     final result = <Declaration>[];
     for (final call in calls) {
-      if (call.target != null) {
-        continue;
+      final Element? callee;
+      switch (call.target) {
+        case null:
+          callee = scope.lookup(call.methodName.name).getter;
+        case SimpleIdentifier(:final name):
+          final prefix = scope.lookup(name).getter;
+          if (prefix is! PrefixElement) {
+            continue;
+          }
+          callee = prefix.scope.lookup(call.methodName.name).getter;
+        default:
+          continue;
       }
-      final callee = scope.lookup(call.methodName.name).getter;
       final calleeDeclarations = _declarationsOf(callee, depth + 1);
       if (calleeDeclarations == null) {
         continue;
@@ -359,5 +370,58 @@ class _CallCollector extends RecursiveAstVisitor<void> {
         argument.accept(this);
       }
     }
+  }
+}
+
+/// Whether the library of [context] holds Patrol tests: it is in the Patrol
+/// test directory and imports `package:patrol`, or one of its files declares a Patrol test, also through a
+/// helper that wraps `patrolTest`.
+///
+/// The import alone isn't enough: a widget or unit test can import
+/// it through a shared helper, and runs with `flutter test`, without the
+/// Patrol binding.
+bool isPatrolTestLibrary(
+  RuleContext context, [
+  TestDeclarations? declarations,
+]) {
+  final root = context.package?.root;
+  if (root != null &&
+      importsPatrol(context.libraryElement) &&
+      p.isWithin(
+        p.join(root.path, PatrolConfig.read(root).testDirectory),
+        context.definingUnit.file.path,
+      )) {
+    return true;
+  }
+  final testDeclarations = declarations ?? TestDeclarations();
+  return context.allUnits.any(
+    (unit) => containsPatrolTest(unit.unit, testDeclarations),
+  );
+}
+
+/// Whether [node] contains a call that declares a Patrol test.
+bool containsPatrolTest(AstNode node, TestDeclarations declarations) {
+  final finder = _PatrolTestCallFinder(declarations);
+  node.accept(finder);
+  return finder.found;
+}
+
+/// Finds a call that declares a Patrol test.
+class _PatrolTestCallFinder extends RecursiveAstVisitor<void> {
+  _PatrolTestCallFinder(this.declarations);
+
+  final TestDeclarations declarations;
+  bool found = false;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (found) {
+      return;
+    }
+    if (declarations.declaresTest(node)) {
+      found = true;
+      return;
+    }
+    super.visitMethodInvocation(node);
   }
 }
