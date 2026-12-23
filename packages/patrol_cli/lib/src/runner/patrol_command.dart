@@ -580,6 +580,20 @@ abstract class PatrolCommand extends Command<int> {
             '<test directory>/reports/patrol_report.html. Implies '
             '--html-report.',
         valueHelp: 'path/to/report.html',
+      )
+      ..addFlag(
+        'junit-report',
+        help:
+            'Generate a JUnit XML report of the run, for CI systems that '
+            'display test results.',
+      )
+      ..addOption(
+        'junit-report-path',
+        help:
+            'Where to write the JUnit report. Defaults to '
+            '<test directory>/reports/patrol_junit.xml. Implies '
+            '--junit-report.',
+        valueHelp: 'path/to/junit.xml',
       );
   }
 
@@ -596,6 +610,10 @@ abstract class PatrolCommand extends Command<int> {
       htmlPath: outputPath(
         'html-report',
         ReportConfig.defaultHtmlPath(testDirectory),
+      ),
+      junitPath: outputPath(
+        'junit-report',
+        ReportConfig.defaultJUnitPath(testDirectory),
       ),
       testDirectory: testDirectory,
       testFileSuffix: testFileSuffix,

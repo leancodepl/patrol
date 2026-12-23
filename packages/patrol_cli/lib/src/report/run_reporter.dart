@@ -3,6 +3,7 @@ import 'package:patrol_cli/src/base/constants.dart' as constants;
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/report/html_report_renderer.dart';
+import 'package:patrol_cli/src/report/junit_report_renderer.dart';
 import 'package:patrol_cli/src/report/report_collector.dart';
 import 'package:patrol_cli/src/report/report_config.dart';
 import 'package:patrol_log/patrol_log.dart';
@@ -53,7 +54,7 @@ class RunReporter {
     required Logger logger,
     required ReportConfig config,
   }) {
-    for (final outputPath in [?config.htmlPath]) {
+    for (final outputPath in [?config.htmlPath, ?config.junitPath]) {
       final file = _reportFile(rootDirectory, outputPath);
       try {
         if (file.existsSync()) {
@@ -124,6 +125,14 @@ class RunReporter {
         _config.htmlPath,
         (reportPath) =>
             const HtmlReportRenderer().render(run, reportPath: reportPath),
+      );
+      _write(
+        'JUnit',
+        _config.junitPath,
+        (_) => const JUnitReportRenderer().render(
+          run,
+          rootPath: _rootDirectory.path,
+        ),
       );
     } catch (err) {
       _logger.warn('Failed to create the Patrol report: $err');

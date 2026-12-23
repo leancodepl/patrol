@@ -383,6 +383,46 @@ together when you move or archive the report.
     time can be mixed up for the same reason.
 </Info>
 
+### JUnit report
+
+Write the results as JUnit XML with `--junit-report`, so that your CI can display
+them. The format is the same on Android, iOS and web:
+
+```bash
+patrol test --junit-report
+```
+
+The report is written to `<test-directory>/reports/patrol_junit.xml` (override
+with `--junit-report-path`, which implies `--junit-report`). You can combine it
+with `--html-report`.
+
+- Each test file is a `<testsuite>`, each test a `<testcase>` with its duration.
+- A failed test has a `<failure>` with the exception and the stack trace. A test
+  that never finished, e.g. because the app crashed, has an `<error>`.
+- Skipped tests are in the `patrol.unknown_file` suite, because Patrol doesn't log
+  which file they come from.
+- Steps and logs are in `<system-out>`, and the path of the test's recording is in
+  the `video` property.
+- When the run fails without a failing test, e.g. because of a Gradle error, a
+  `Test run` test case in the `patrol.run` suite reports it.
+
+For example, on GitLab CI:
+
+```yaml title=".gitlab-ci.yml"
+patrol:
+  script:
+    - patrol test --junit-report
+  artifacts:
+    when: always
+    reports:
+      junit: patrol_test/reports/patrol_junit.xml
+```
+
+<Info>
+    The report is written once the tests ran. If the app fails to build, there is
+    no report, and the one from an earlier run is deleted.
+</Info>
+
 ### Web Platform
 
 Patrol supports running tests on Flutter web using Playwright. To run tests on web:

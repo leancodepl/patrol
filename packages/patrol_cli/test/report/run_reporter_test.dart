@@ -59,6 +59,7 @@ void main() {
       expect(build(null), isNull);
       expect(build(const ReportConfig()), isNull);
       expect(build(const ReportConfig(htmlPath: 'r.html')), isNotNull);
+      expect(build(const ReportConfig(junitPath: 'r.xml')), isNotNull);
     });
 
     test('honors an absolute output path', () {
@@ -81,16 +82,42 @@ void main() {
       expect(seen, [entry]);
     });
 
+    test('writes both reports, each even if the other fails', () {
+      // A directory in place of the HTML file makes that write fail.
+      fileSystem.directory('/project/out/r.html').createSync(recursive: true);
+
+      RunReporter.maybe(
+        rootDirectory: fileSystem.directory('/project'),
+        logger: logger,
+        config: const ReportConfig(
+          htmlPath: 'out/r.html',
+          junitPath: 'out/r.xml',
+        ),
+      )!.writeAndLog(
+        platform: 'Android',
+        device: device,
+        buildMode: 'debug',
+        failure: 'Gradle failed',
+      );
+
+      expect(
+        fileSystem.file('/project/out/r.xml').readAsStringSync(),
+        contains('Gradle failed'),
+      );
+    });
+
     test('deletes the reports of an earlier run', () {
-      final old = fileSystem.file('/project/out/r.html')
+      final old = fileSystem.file('/project/out/r.xml')
         ..createSync(recursive: true);
-      final unrelated = fileSystem.file('/project/out/other.html')
-        ..createSync();
+      final unrelated = fileSystem.file('/project/out/other.xml')..createSync();
 
       RunReporter.deleteOldReports(
         rootDirectory: fileSystem.directory('/project'),
         logger: logger,
-        config: const ReportConfig(htmlPath: 'out/r.html'),
+        config: const ReportConfig(
+          htmlPath: 'out/never_written.html',
+          junitPath: 'out/r.xml',
+        ),
       );
 
       expect(old.existsSync(), isFalse);

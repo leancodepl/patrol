@@ -25,6 +25,9 @@
   self-contained HTML report of the run: every test with its steps, exception, duration and the
   video recorded with `--record-video`. See the
   [docs](https://patrol.leancode.co/cli-commands/test#html-report). (#3265)
+- Add `--junit-report` to `patrol test` and `patrol test-without-building`, which writes the results
+  as JUnit XML for CI systems. See the
+  [docs](https://patrol.leancode.co/cli-commands/test#junit-report). (#3265)
 
 ## 4.10.0
 
