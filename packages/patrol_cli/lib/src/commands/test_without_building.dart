@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file/file.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/base/logger.dart';
@@ -7,6 +8,7 @@ import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
+import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 
@@ -29,6 +31,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     required PubspecReader pubspecReader,
     required AndroidTestBackend androidTestBackend,
     required IOSTestBackend iosTestBackend,
+    required Directory rootDirectory,
     required Analytics analytics,
     required Logger logger,
   }) : _deviceFinder = deviceFinder,
@@ -36,6 +39,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
        _pubspecReader = pubspecReader,
        _androidTestBackend = androidTestBackend,
        _iosTestBackend = iosTestBackend,
+       _rootDirectory = rootDirectory,
        _analytics = analytics,
        _logger = logger {
     // Only options that affect *running* prebuilt artifacts: which device, which
@@ -48,6 +52,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     usesShowFlutterLogs();
     usesHideTestSteps();
     usesClearTestSteps();
+    usesReportOptions();
 
     usesAndroidOptions();
     argParser
@@ -71,6 +76,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
   final AndroidTestBackend _androidTestBackend;
   final IOSTestBackend _iosTestBackend;
 
+  final Directory _rootDirectory;
   final Analytics _analytics;
   final Logger _logger;
 
@@ -91,6 +97,15 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     );
 
     final config = _pubspecReader.read();
+    final reportConfig = parseReportConfig(
+      testDirectory: config.testDirectory,
+      testFileSuffix: config.testFileSuffix,
+    );
+    RunReporter.deleteOldReports(
+      rootDirectory: _rootDirectory,
+      logger: _logger,
+      config: reportConfig,
+    );
 
     final wantDevices = stringsArg('device');
     final bundledDevice = switch (wantDevices) {
@@ -153,6 +168,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
             hideTestSteps: hideTestSteps,
             clearTestSteps: clearTestSteps,
             onlyTests: onlyTests,
+            reportConfig: reportConfig,
           );
         case TargetPlatform.iOS:
           await _iosTestBackend.execute(
@@ -172,6 +188,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
             hideTestSteps: hideTestSteps,
             clearTestSteps: clearTestSteps,
             onlyTests: onlyTests,
+            reportConfig: reportConfig,
           );
         case TargetPlatform.macOS:
         case TargetPlatform.web:

@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 
 /// Adds global CLI flags (e.g. `--verbose`, `--flutter-command`) to [parser].
@@ -561,6 +562,44 @@ abstract class PatrolCommand extends Command<int> {
             'Defaults to <test-directory>/screenshots.',
         valueHelp: 'path/to/screenshots',
       );
+  }
+
+  void usesReportOptions() {
+    argParser
+      ..addFlag(
+        'html-report',
+        help:
+            'Generate a self-contained HTML report of the run, with each '
+            "test's steps, exception and duration, plus the videos recorded "
+            'with --record-video.',
+      )
+      ..addOption(
+        'html-report-path',
+        help:
+            'Where to write the HTML report. Defaults to '
+            '<test directory>/reports/patrol_report.html. Implies '
+            '--html-report.',
+        valueHelp: 'path/to/report.html',
+      );
+  }
+
+  /// Which reports this run should write, from the options added by
+  /// [usesReportOptions]. Passing a path is enough to ask for a report.
+  ReportConfig parseReportConfig({
+    required String testDirectory,
+    required String testFileSuffix,
+  }) {
+    String? outputPath(String flag, String defaultPath) =>
+        stringArg('$flag-path') ?? (boolArg(flag) ? defaultPath : null);
+
+    return ReportConfig(
+      htmlPath: outputPath(
+        'html-report',
+        ReportConfig.defaultHtmlPath(testDirectory),
+      ),
+      testDirectory: testDirectory,
+      testFileSuffix: testFileSuffix,
+    );
   }
 
   /// Gets the parsed command-line flag named [name] as a `bool`.
