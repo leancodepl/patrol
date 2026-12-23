@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Make deleting the app for `--full-isolation` on iOS tolerate a slow Springboard: wait for the home
+  screen to settle and retry. (#3469)
+
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)

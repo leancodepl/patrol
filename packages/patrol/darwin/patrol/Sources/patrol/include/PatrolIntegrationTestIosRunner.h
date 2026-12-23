@@ -83,6 +83,9 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
   }
 }
 
+// How long after the first attempt starts Patrol may start another attempt to delete the app.
+static const NSTimeInterval PatrolUninstallRetryPeriod = 60.0;
+
 // Class methods shared by the iOS runners. They delete the app under test through Springboard.
 // On the iOS Simulator, the next launch of the app installs it again.
 #define PATROL_SPRINGBOARD_UNINSTALL_METHODS                                                                         \
@@ -118,9 +121,40 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
                                                                                                                      \
     XCUIApplication *springboard = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];      \
                                                                                                                      \
-    /* Go to home screen (springboard) by pressing home button */                                                    \
+    /* Springboard can lag behind or report a stale home screen for a few seconds, for example while the             \
+       simulator finishes the screen recording of the previous test. So when an attempt fails, start again           \
+       from the home screen, until the deadline that all attempts share. If this XCTest has no quiescence            \
+       wait to replace, a single attempt can take many minutes, so do not retry. */                                  \
+    BOOL canRetry = PatrolReplaceQuiescenceWait();                                                                   \
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:PatrolUninstallRetryPeriod];                             \
+    BOOL confirmed = NO;                                                                                             \
+    while (![self uninstallAppNamed:appName fromSpringboard:springboard deadline:deadline confirmed:&confirmed]) {   \
+      if (!canRetry || deadline.timeIntervalSinceNow <= 0) {                                                         \
+        /* Take the screenshot while the menu or alert that blocked the deletion is still open. */                   \
+        [self attachFailureScreenshotTo:testCase];                                                                   \
+        /* Close the context menu or alert that is left open, so the next launch is not covered. */                  \
+        [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                \
+        return NO;                                                                                                   \
+      }                                                                                                              \
+      NSLog(@"Could not delete the app, trying again: %@", appName);                                                 \
+      /* Close the context menu or alert that is left open. The next attempt presses Home again to go to             \
+         the first home screen. */                                                                                   \
+      [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                  \
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2.0]];                             \
+    }                                                                                                                \
+    return YES;                                                                                                      \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* Looks for the app's icon on the home screens and deletes it, in one attempt. Returns whether the app is         \
+     deleted. Sets [confirmed] once Patrol taps a button that confirms the deletion. When an earlier attempt         \
+     has set it, a missing icon means that Springboard deleted the app late. After [deadline], the attempt           \
+     does not wait longer than a second for a home screen to settle. */                                              \
+  +(BOOL)uninstallAppNamed : (NSString *)appName fromSpringboard : (XCUIApplication *)springboard deadline           \
+      : (NSDate *)deadline confirmed : (BOOL *)confirmed {                                                           \
+    /* Go to home screen (springboard) by pressing home button. Under load Springboard can apply the press           \
+       seconds later and switch to the first home screen only then, so wait until it settles. */                     \
     [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                                    \
-    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                               \
+    NSString *page = [self settledHomeScreenPageIn:springboard deadline:deadline];                                   \
                                                                                                                      \
     /* Search for app icon on current screen and subsequent screens */                                               \
     int maxScreens = 10; /* Maximum number of screens to check */                                                    \
@@ -128,8 +162,9 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
       NSLog(@"Checking screen %d for app: %@", currentScreen + 1, appName);                                          \
                                                                                                                      \
       XCUIElement *icon = springboard.icons[appName];                                                                \
-      if (icon.exists && icon.isHittable) {                                                                          \
-        NSLog(@"App icon found on screen %d: %@", currentScreen + 1, appName);                                       \
+      if ([self isIconOnScreen:icon inSpringboard:springboard]) {                                                    \
+        NSLog(@"App icon found on screen %d (%@): %@", currentScreen + 1, page, appName);                            \
+        CGRect foundFrame = icon.frame;                                                                              \
                                                                                                                      \
         /* From the long press on, Springboard animates and does not become idle, so XCTest would wait               \
            a minute for it after every step. Wait for each element instead. If this XCTest has no wait to            \
@@ -137,14 +172,22 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
         NSTimeInterval patience = PatrolReplaceQuiescenceWait() ? 1.0 : 40.0;                                        \
         __block BOOL deleted = NO;                                                                                   \
         PatrolWithoutQuiescenceWait(^{                                                                               \
-          [icon pressForDuration:1.3];                                                                               \
-          deleted = [self deleteAppIcon:icon named:appName inSpringboard:springboard patience:patience];             \
-          if (!deleted) {                                                                                            \
-            /* Take the screenshot while the menu or alert that blocked the deletion is still open. */               \
-            [self attachFailureScreenshotTo:testCase];                                                               \
-            /* Close the context menu or alert that is left open, so the next launch is not covered. */              \
-            [[XCUIDevice sharedDevice] pressButton:XCUIDeviceButtonHome];                                            \
+          /* XCTest fails the test when it presses an icon that is not hittable. So right before the press,          \
+             check that Springboard still shows the same home screen and the icon has not moved. */                  \
+          [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];                         \
+          NSString *pageNow = [self homeScreenPageIn:springboard];                                                   \
+          if ((page != pageNow && ![page isEqualToString:pageNow]) ||                                                \
+              ![self isIconOnScreen:icon inSpringboard:springboard] || !CGRectEqualToRect(icon.frame, foundFrame)) { \
+            NSLog(@"Springboard left the home screen with the app icon before Patrol could press it (%@ -> %@): %@", \
+                  page, pageNow, appName);                                                                           \
+            return;                                                                                                  \
           }                                                                                                          \
+          [icon pressForDuration:1.3];                                                                               \
+          deleted = [self deleteAppIcon:icon                                                                         \
+                                  named:appName                                                                      \
+                          inSpringboard:springboard                                                                  \
+                               patience:patience                                                                     \
+                              confirmed:confirmed];                                                                  \
         });                                                                                                          \
         return deleted;                                                                                              \
       }                                                                                                              \
@@ -158,7 +201,7 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
                      thenDragToCoordinate:endCoordinate                                                              \
                              withVelocity:XCUIGestureVelocityFast                                                    \
                       thenHoldForDuration:0.0];                                                                      \
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                           \
+        page = [self settledHomeScreenPageIn:springboard deadline:deadline];                                         \
       }                                                                                                              \
     }                                                                                                                \
                                                                                                                      \
@@ -167,15 +210,54 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     if (alert.exists) {                                                                                              \
       NSLog(@"An alert hides the home screen: %@, buttons: %@", alert.label,                                         \
             [alert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                           \
+      return NO;                                                                                                     \
     }                                                                                                                \
-    [self attachFailureScreenshotTo:testCase];                                                                       \
-    return NO;                                                                                                       \
+    if (*confirmed) {                                                                                                \
+      NSLog(@"An earlier attempt confirmed the deletion, so the app is deleted: %@", appName);                       \
+    }                                                                                                                \
+    return *confirmed;                                                                                               \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* The value of Springboard's home screen page indicator, such as "page 2 of 3" in the device's language,          \
+     or nil when it has none, for example with a single home screen. Patrol only compares it. */                     \
+  +(NSString *)homeScreenPageIn : (XCUIApplication *)springboard {                                                   \
+    XCUIElement *indicator = springboard.pageIndicators.firstMatch;                                                  \
+    return indicator.exists ? [indicator.value description] : nil;                                                   \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* Waits until the home screen page indicator has not changed for a second, and returns its value. Stops           \
+     waiting after 10 s or at [deadline], but always waits at least a second. */                                     \
+  +(NSString *)settledHomeScreenPageIn : (XCUIApplication *)springboard deadline : (NSDate *)deadline {              \
+    NSDate *latest = [[deadline earlierDate:[NSDate dateWithTimeIntervalSinceNow:10.0]]                              \
+        laterDate:[NSDate dateWithTimeIntervalSinceNow:1.0]];                                                        \
+    NSString *page = [self homeScreenPageIn:springboard];                                                            \
+    NSDate *stableSince = [NSDate date];                                                                             \
+    while (-stableSince.timeIntervalSinceNow < 1.0 && latest.timeIntervalSinceNow > 0) {                             \
+      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];                             \
+      NSString *current = [self homeScreenPageIn:springboard];                                                       \
+      if (current != page && ![current isEqualToString:page]) {                                                      \
+        NSLog(@"Home screen page changed: %@ -> %@", page, current);                                                 \
+        page = current;                                                                                              \
+        stableSince = [NSDate date];                                                                                 \
+      }                                                                                                              \
+    }                                                                                                                \
+    return page;                                                                                                     \
+  }                                                                                                                  \
+                                                                                                                     \
+  /* Whether [icon] is on the visible home screen. XCTest can report an icon on another home screen, with            \
+     an empty frame, as hittable while the home screen changes. */                                                   \
+  +(BOOL)isIconOnScreen : (XCUIElement *)icon inSpringboard : (XCUIApplication *)springboard {                       \
+    if (!icon.exists || !icon.isHittable) {                                                                          \
+      return NO;                                                                                                     \
+    }                                                                                                                \
+    CGRect frame = icon.frame;                                                                                       \
+    return !CGRectIsEmpty(frame) && CGRectIntersectsRect(frame, springboard.frame);                                  \
   }                                                                                                                  \
                                                                                                                      \
   /* Confirms the deletion from the icon's context menu and waits until the icon is gone. [patience]                 \
-     multiplies the timeouts. */                                                                                     \
+     multiplies the timeouts. Sets [confirmed] once Patrol taps a button that confirms the deletion. */              \
   +(BOOL)deleteAppIcon : (XCUIElement *)icon named : (NSString *)appName inSpringboard                               \
-      : (XCUIApplication *)springboard patience : (NSTimeInterval)patience {                                         \
+      : (XCUIApplication *)springboard patience : (NSTimeInterval)patience confirmed : (BOOL *)confirmed {           \
     NSString *removeAppText = [ObjCLocalization getLocalizedStringWithKey:@"remove_app"];                            \
     XCUIElement *removeAppButton = springboard.buttons[removeAppText];                                               \
     if (![removeAppButton waitForExistenceWithTimeout:5.0 * patience]) {                                             \
@@ -200,8 +282,8 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
     BOOL confirmedDelete = NO;                                                                                       \
     while (goneSince == nil || -goneSince.timeIntervalSinceNow < (confirmedDelete ? 1.0 : 3.0)) {                    \
       if (deadline.timeIntervalSinceNow <= 0) {                                                                      \
-        if (anyAlert.exists && !confirmButton.exists) {                                                              \
-          NSLog(@"An alert Patrol does not recognize is open: %@, buttons: %@", anyAlert.label,                      \
+        if (anyAlert.exists) {                                                                                       \
+          NSLog(@"An alert is still open: %@, buttons: %@", anyAlert.label,                                          \
                 [anyAlert.buttons.allElementsBoundByIndex valueForKey:@"label"]);                                    \
         }                                                                                                            \
         NSLog(@"Could not confirm deleting the app: %@", appName);                                                   \
@@ -213,6 +295,7 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
         if (![self tapWhenSettled:confirmButton]) {                                                                  \
           continue;                                                                                                  \
         }                                                                                                            \
+        *confirmed = YES;                                                                                            \
         if (![self waitUntilGone:springboard.alerts.buttons[text] timeout:3.0 * patience]) {                         \
           NSLog(@"'%@' alert did not close, trying again", text);                                                    \
           continue;                                                                                                  \
