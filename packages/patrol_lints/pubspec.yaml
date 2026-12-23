@@ -1,0 +1,26 @@
+name: patrol_lints
+description: >
+  Analyzer plugin with lint rules and quick fixes for tests written with
+  Patrol and patrol_finders.
+version: 0.1.0-dev.1
+homepage: https://patrol.leancode.co
+repository: https://github.com/leancodepl/patrol/tree/master/packages/patrol_lints
+issue_tracker: https://github.com/leancodepl/patrol/issues
+documentation: https://patrol.leancode.co
+topics: [test, patrol, lints, analysis]
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  analysis_server_plugin: ^0.3.15
+  analyzer: '>=13.0.0 <15.0.0'
+  analyzer_plugin: ^0.14.9
+  path: ^1.9.0
+  yaml: ^3.1.2
+
+dev_dependencies:
+  analyzer_testing: ^0.4.0
+  leancode_lint: ^28.0.0
+  test: ^1.25.0
+  test_reflective_loader: ^0.4.0
