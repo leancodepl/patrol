@@ -3,8 +3,8 @@
 // and shutdown-on-EOF (#3122). Dart, not shell, so it runs identically on every
 // OS. Run from the package root: dart run tool/smoke_test.dart
 //
-// Resolution is the caller's choice (pub.dev in prepare, melos in cli-compat);
-// this script only drives the server.
+// Resolution is the caller's choice (pub.dev in prepare, the pub workspace in
+// cli-compat); this script only drives the server.
 
 import 'dart:async';
 import 'dart:convert';
@@ -24,7 +24,7 @@ Future<void> main() async {
 
   // If the server exits early, writes to its stdin break; swallow that so the
   // exitCode race below reports the real failure instead of an unhandled error.
-  unawaited(process.stdin.done.catchError((Object _) {}));
+  process.stdin.done.ignore();
 
   // The server logs to stderr; mirror it so CI shows what happened on failure.
   // allowMalformed: a non-UTF-8 console code page (Windows) must not crash us.

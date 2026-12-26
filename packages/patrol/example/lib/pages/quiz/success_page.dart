@@ -3,10 +3,12 @@ import 'package:example/ui/components/scaffold.dart';
 import 'package:example/ui/images.dart';
 import 'package:example/ui/style/colors.dart';
 import 'package:example/ui/style/test_style.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 Route<void> get successRoute =>
-    MaterialPageRoute(builder: (_) => const _SuccessPage());
+    MaterialPageRoute(builder: (context) => const _SuccessPage());
 
 class _SuccessPage extends StatelessWidget {
   const _SuccessPage();

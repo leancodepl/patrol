@@ -53,16 +53,14 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.x'
+          flutter-version: '3.50.x'
           channel: stable
 
       - name: Preload Flutter artifacts
         run: flutter precache --android
 
-      - name: Set up Melos and activate workspace
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
 
       - name: Set up Patrol CLI
         working-directory: packages/patrol_cli
@@ -82,7 +80,9 @@ jobs:
           arch: x86_64
           ram-size: 3072M
           disk-size: 6G
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim
+          # The emulator's default software renderer crashes the whole emulator
+          # once a Flutter 3.50 app starts drawing with Impeller.
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           working-directory: dev/e2e_app
           # Both runs happen here: the emulator only exists for the duration of
           # this step.
@@ -135,17 +135,14 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.x'
+          flutter-version: '3.50.x'
           channel: stable
 
       - name: Preload Flutter artifacts
         run: flutter precache --ios
 
-      - name: Set up Melos and activate workspace
-        working-directory: .
-        run: |
-          dart pub global activate melos
-          melos bootstrap
+      - name: Set up Melos and bootstrap the workspace
+        uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
 
       - name: Set up Patrol CLI
         working-directory: packages/patrol_cli

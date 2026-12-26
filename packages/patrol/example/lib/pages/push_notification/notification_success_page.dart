@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:confetti/confetti.dart';
 import 'package:example/ui/components/scaffold.dart';
 import 'package:example/ui/style/colors.dart';
+// package:material_ui needs Flutter 3.47+, above the supported minimum.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 
 Route<void> get notificationRoute =>
-    MaterialPageRoute(builder: (_) => const _NotificationSuccessPage());
+    MaterialPageRoute(builder: (context) => const _NotificationSuccessPage());
 
 class _NotificationSuccessPage extends StatefulWidget {
   const _NotificationSuccessPage();

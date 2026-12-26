@@ -9,9 +9,8 @@
 
 # Melos
 *.iml
-/pubspec.lock
+# Written by tool/check_dependency_floors.sh.
 pubspec_overrides.yaml
-custom_lint.log
 
 .fvmrc
 .fvm/**

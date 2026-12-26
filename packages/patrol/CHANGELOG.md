@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
+  and newer with "Multiple matching elements found", which left the dialog open. The permission
+  dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 - Fix `IOSAutomatorConfig.copyWith` resetting `bundleId` and `iosInstalledApps` to their
   dart-define defaults. It now keeps them and accepts new values for both.
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,

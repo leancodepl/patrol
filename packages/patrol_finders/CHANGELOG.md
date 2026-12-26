@@ -1,3 +1,8 @@
+## Unreleased
+
+- Fix `enterText()` on web dropping the text when the field lost focus after an earlier entry. (#3540)
+- Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+
 ## 3.7.1
 
 - Fix the duration in the timeout exception that `dragUntilExists()` and `dragUntilVisible()` throw after running out of iterations: it now reports the time spent dragging instead of `settleBetweenScrollsTimeout`. (#3300)
