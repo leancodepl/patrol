@@ -150,20 +150,12 @@ Bear in mind that to run an iOS simulator on GitHub Actions, you have to use a
 macOS runner. 1 minute on macos-latest counts as 10 minutes on ubuntu-latest.
 You can also use a custom runner – more on that below.
 
-Custom Runners Workflows on GitHub Actions can run on external runners, in
-addition to default runners such as ubuntu-latest and macos-latest.
+**Custom Runners**
 
-One example of such a custom runner provider was BuildJet. We tried running
-Android emulator on it, hoping that the performance benefits it brings would
-help with the abysmal stability, but we've found that, even though the emulator
-works faster and is more stable, it sometimes just crashes with no actionable
-error message.
-
-<Info>
-  BuildJet [shut down][buildjet_shutdown] on March 31, 2026, so workflows that use its
-  labels no longer start. [Depot] is one provider that still offers hosted Linux and
-  macOS runners.
-</Info>
+Workflows on GitHub Actions can run on external runners, in addition to default
+runners such as ubuntu-latest and macos-latest. When we tried running Android
+emulator on a third-party runner, it was faster and more stable than on the
+default one, but it still sometimes crashed with no actionable error message.
 
 ### Other
 
@@ -190,8 +182,6 @@ about your experiences!
 [so_viewfinder]: https://stackoverflow.com/questions/13818389/android-emulator-camera-custom-image
 [circleci]: https://circleci.com
 [gitlab ci/cd]: https://docs.gitlab.com/ee/ci
-[buildjet_shutdown]: https://buildjet.com/for-github-actions/blog/we-are-shutting-down
-[depot]: https://depot.dev/docs/github-actions/overview
 [bitrise]: https://bitrise.io
 [codemagic]: https://codemagic.io/start
 [codemagic/patrol documentation]: https://docs.codemagic.io/integrations/patrol-integration/ 
