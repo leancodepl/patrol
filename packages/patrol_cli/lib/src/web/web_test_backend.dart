@@ -26,9 +26,11 @@ class WebTestBackend {
     required DisposeScope parentDisposeScope,
     required fs.Directory rootDirectory,
     required Logger logger,
+    @visibleForTesting Duration stdoutDrainTimeout = const Duration(seconds: 5),
   }) : _processManager = processManager,
        _rootDirectory = rootDirectory,
        _logger = logger,
+       _stdoutDrainTimeout = stdoutDrainTimeout,
        _disposeScope = DisposeScope() {
     _disposeScope.disposedBy(parentDisposeScope);
   }
@@ -37,6 +39,10 @@ class WebTestBackend {
   final fs.Directory _rootDirectory;
   final Logger _logger;
   final DisposeScope _disposeScope;
+
+  /// How long to wait for the last output of Playwright after it exited, as a
+  /// process it left behind can keep its stdout open.
+  final Duration _stdoutDrainTimeout;
 
   Future<void> build(WebAppOptions options) async {
     _logger.detail('Building web app for testing...');
@@ -514,11 +520,29 @@ class WebTestBackend {
         logger: _logger,
         config: reportConfig,
         interleaved: isShardedRun,
+        // Always, as Playwright rejects two tests with the same name.
+        mayRetry: true,
       );
+
+      final stdoutDone = Completer<void>();
+      void markStdoutDone() {
+        if (!stdoutDone.isCompleted) {
+          stdoutDone.complete();
+        }
+      }
 
       final patrolLogReader =
           PatrolLogReader(
-              listenStdOut: playwrightProcess.listenStdOut,
+              listenStdOut: (onData, {onError, onDone, cancelOnError}) =>
+                  playwrightProcess.listenStdOut(
+                    onData,
+                    onError: onError,
+                    onDone: () {
+                      onDone?.call();
+                      markStdoutDone();
+                    },
+                    cancelOnError: cancelOnError,
+                  ),
               scope: scope,
               log: _logger.info,
               reportPath: testReportDir,
@@ -530,6 +554,8 @@ class WebTestBackend {
             )
             ..listen()
             ..startTimer();
+      // An interrupt cancels the subscription, so `onDone` never comes.
+      scope.addDispose(markStdoutDone);
 
       // Listen to stderr for errors
       final stderrSubscription =
@@ -542,10 +568,17 @@ class WebTestBackend {
             ..disposedBy(scope);
 
       // Check if process exits unexpectedly
-      playwrightProcess.exitCode.then((exitCode) {
+      playwrightProcess.exitCode.then((exitCode) async {
         if (!completer.isCompleted) {
-          stderrSubscription.cancel();
+          unawaited(stderrSubscription.cancel());
           patrolLogReader.stopTimer();
+          // The last output can arrive after the exit code.
+          await stdoutDone.future.timeout(
+            _stdoutDrainTimeout,
+            onTimeout: () {},
+          );
+          // The reader handles its entries in microtasks, before this timer.
+          await Future<void>.delayed(Duration.zero);
           // TODO: Don't print the summary in develop
           _logger.info(patrolLogReader.summary);
           reporter?.writeAndLog(

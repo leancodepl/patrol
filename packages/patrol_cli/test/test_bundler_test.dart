@@ -253,6 +253,31 @@ group('flows.main', flows__main$.main);''');
       },
     );
 
+    test('maps group names to paths relative to the project root', () {
+      final tests = [
+        fs.path.join('patrol_test', 'app_test.dart'),
+        fs.path.join('patrol_test', 'my-feature', 'log in_test.dart'),
+        fs.path.join(
+          platform.home,
+          'awesome_app',
+          'integration_test',
+          'app_test.dart',
+        ),
+      ];
+
+      final paths = testBundler.testFilePathsByGroupName(testDirectory, tests);
+
+      expect(paths, {
+        'app_test': 'patrol_test/app_test.dart',
+        'my_feature.log_in_test': 'patrol_test/my-feature/log in_test.dart',
+        'integration_test.app_test': 'integration_test/app_test.dart',
+      });
+      final groups = testBundler.generateGroupsCode(testDirectory, tests);
+      for (final groupName in paths.keys) {
+        expect(groups, contains("group('$groupName',"));
+      }
+    });
+
     test('generates groups from relative paths', () {
       // given
       final tests = [

@@ -120,7 +120,7 @@ class TestCommand extends PatrolCommand {
     final testDirectory = config.testDirectory;
     final testFileSuffix = config.testFileSuffix;
 
-    final reportConfig = parseReportConfig(
+    var reportConfig = parseReportConfig(
       testDirectory: testDirectory,
       testFileSuffix: testFileSuffix,
     );
@@ -145,6 +145,9 @@ class TestCommand extends PatrolCommand {
     for (final t in targets) {
       _logger.detail('Received test target: $t');
     }
+    reportConfig = reportConfig.withTestFilePaths(
+      _testBundler.testFilePathsByGroupName(testDirectory, targets),
+    );
 
     final tags = stringArg('tags');
     final excludeTags = stringArg('exclude-tags');

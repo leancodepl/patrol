@@ -11,6 +11,7 @@ import 'package:patrol_cli/src/pubspec_reader.dart';
 import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
+import 'package:patrol_cli/src/test_finder.dart';
 
 /// Runs tests that were already built, without rebuilding anything.
 ///
@@ -97,7 +98,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     );
 
     final config = _pubspecReader.read();
-    final reportConfig = parseReportConfig(
+    var reportConfig = parseReportConfig(
       testDirectory: config.testDirectory,
       testFileSuffix: config.testFileSuffix,
     );
@@ -106,6 +107,16 @@ class TestWithoutBuildingCommand extends PatrolCommand {
       logger: _logger,
       config: reportConfig,
     );
+    // The sources can be missing, e.g. on a CI job that only gets the build.
+    if (reportConfig.enabled &&
+        _rootDirectory.childDirectory(config.testDirectory).existsSync()) {
+      final testFiles = TestFinderFactory(rootDirectory: _rootDirectory)
+          .create(config.testDirectory)
+          .findAllTests(testFileSuffix: config.testFileSuffix);
+      reportConfig = reportConfig.withTestFilePaths(
+        _testBundler.testFilePathsByGroupName(config.testDirectory, testFiles),
+      );
+    }
 
     final wantDevices = stringsArg('device');
     final bundledDevice = switch (wantDevices) {

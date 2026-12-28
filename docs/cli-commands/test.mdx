@@ -388,6 +388,8 @@ together when you move or archive the report.
     output of the workers is interleaved. Exceptions of tests that fail at the same
     time can be mixed up for the same reason. Tests of a skipped `group` are not in
     the report, because Patrol doesn't log them.
+    A test retried with `--web-retries` is in the report once, with the result of
+    its last attempt.
 </Info>
 
 ### JUnit report

@@ -11,11 +11,15 @@ void main() {
 
   ReportCollector collector({
     String testFileSuffix = '_test.dart',
+    Map<String, String> testFilePaths = const {},
     bool interleaved = false,
+    bool mayRetry = false,
   }) => ReportCollector(
     testDirectory: 'integration_test',
     testFileSuffix: testFileSuffix,
+    testFilePaths: testFilePaths,
     interleaved: interleaved,
+    mayRetry: mayRetry,
   );
 
   TestEntry testEntry(String name, TestEntryStatus status, [int time = 0]) =>
@@ -188,7 +192,7 @@ void main() {
 
     test('counts only the last attempt of a retried test', () {
       // Playwright retries a test that timed out, which logs no finish entry.
-      final sut = collector()
+      final sut = collector(mayRetry: true)
         ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
         ..handleEntry(StepEntry(action: 'tap', status: StepEntryStatus.start))
         ..handleEntry(testEntry('app_test loads', TestEntryStatus.start, 100))
@@ -201,6 +205,79 @@ void main() {
       expect(run.tests.single.duration, const Duration(milliseconds: 50));
       expect(run.tests.single.steps, isEmpty);
       expect(run.warnings.single, contains('was retried'));
+    });
+
+    test('passes a test that failed before its last attempt passed', () {
+      final sut = collector(mayRetry: true)
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.failure, 10))
+        ..handleEntry(ErrorEntry(message: 'first error'))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.start, 100))
+        ..handleEntry(
+          testEntry('app_test loads', TestEntryStatus.success, 150),
+        );
+
+      final run = _build(sut);
+      expect(run.tests.single.status, ReportTestStatus.passed);
+      expect(run.tests.single.error, isNull);
+      expect(run.isSuccessful, isTrue);
+      expect(run.warnings.single, '"loads" failed and was retried.');
+    });
+
+    test('counts a test once when all its attempts failed', () {
+      final sut = collector(mayRetry: true);
+      for (final attempt in [1, 2, 3]) {
+        sut
+          ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
+          ..handleEntry(testEntry('app_test loads', TestEntryStatus.failure))
+          ..handleEntry(ErrorEntry(message: 'error $attempt'));
+      }
+
+      final run = _build(sut, failure: 'Playwright exited with code 1');
+      expect(run.failedCount, 1);
+      expect(run.tests.single.error, 'error 3');
+      expect(run.warnings, hasLength(2));
+    });
+
+    test('keeps late errors of a retried attempt off its next attempt', () {
+      final sut = collector(interleaved: true, mayRetry: true)
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.failure))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
+        ..handleEntry(ErrorEntry(message: 'late error'))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.success));
+
+      final run = _build(sut);
+      expect(run.tests.single.error, isNull);
+      expect(run.errors, ['late error']);
+    });
+
+    test('counts a test once when its setUp failed before the retry', () {
+      // The body never ran, so there is no start entry.
+      final sut = collector(mayRetry: true)
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.failure))
+        ..handleEntry(ErrorEntry(message: 'setUp failed'))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.failure))
+        ..handleEntry(ErrorEntry(message: 'setUp failed again'));
+
+      final run = _build(sut, failure: 'Playwright exited with code 1');
+      expect(run.tests.single.error, 'setUp failed again');
+      expect(run.warnings.single, '"loads" failed and was retried.');
+    });
+
+    test('keeps both tests with the same name when nothing is retried', () {
+      final sut = collector()
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.failure))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.start))
+        ..handleEntry(testEntry('app_test loads', TestEntryStatus.success));
+
+      final run = _build(sut, failure: 'Gradle exited with code 1');
+      expect(run.tests.map((test) => test.status), [
+        ReportTestStatus.failed,
+        ReportTestStatus.passed,
+      ]);
+      expect(run.warnings, isEmpty);
     });
 
     test('passes a test whose end was not logged when the run passed', () {
@@ -264,6 +341,22 @@ void main() {
       final test = _build(sut).tests.single;
       expect(test.name, 'asks for location');
       expect(test.filePath, 'integration_test/permissions/location_test.dart');
+    });
+
+    test('shows the real path of a file whose name the prefix changed', () {
+      final sut =
+          collector(
+            testFilePaths: {
+              'my_feature.login_test':
+                  'integration_test/my-feature/login_test.dart',
+            },
+          )..handleEntry(
+            testEntry('my_feature.login_test opens', TestEntryStatus.skip),
+          );
+
+      final test = _build(sut).tests.single;
+      expect(test.name, 'opens');
+      expect(test.filePath, 'integration_test/my-feature/login_test.dart');
     });
 
     test('attaches a video registered after the test finished', () {

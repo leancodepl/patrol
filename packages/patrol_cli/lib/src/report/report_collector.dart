@@ -14,13 +14,19 @@ class ReportCollector {
   /// Pass [interleaved] when several workers write into the same log stream.
   /// Entries don't say which worker they come from, so steps and logs can't be
   /// told apart and are left out.
+  ///
+  /// Pass [mayRetry] when a failed test can run again under the same name.
   ReportCollector({
     String? testDirectory,
     String testFileSuffix = '_test.dart',
+    Map<String, String> testFilePaths = const {},
     bool interleaved = false,
+    bool mayRetry = false,
   }) : _testDirectory = testDirectory,
        _testFileSuffix = testFileSuffix,
-       _interleaved = interleaved {
+       _testFilePaths = testFilePaths,
+       _interleaved = interleaved,
+       _mayRetry = mayRetry {
     if (interleaved) {
       _warnings.add(
         'Tests ran on several workers, so steps and logs are not reported, and '
@@ -31,7 +37,9 @@ class ReportCollector {
 
   final String? _testDirectory;
   final String _testFileSuffix;
+  final Map<String, String> _testFilePaths;
   final bool _interleaved;
+  final bool _mayRetry;
 
   /// What [_testFileSuffix] looks like at the end of a logged file prefix,
   /// where the bundler drops `.dart` and replaces special characters with `_`.
@@ -175,7 +183,7 @@ class ReportCollector {
 
     switch (entry.status) {
       case TestEntryStatus.start:
-        _dropAbandonedAttempt(entry.name);
+        _dropRetriedAttempt(entry.name);
         _openTest = addTest(ReportTestStatus.incomplete);
         _openStep = null;
 
@@ -188,6 +196,10 @@ class ReportCollector {
             ? ReportTestStatus.passed
             : ReportTestStatus.failed;
         final openTest = _takeOpenTest(entry.name, parsed.description);
+        if (openTest == null) {
+          // A failing `setUp` logs no start entry, also when it is retried.
+          _dropRetriedAttempt(entry.name);
+        }
         // Without an open test the start entry got lost; the result must not.
         final test = (openTest ?? addTest(status))
           ..status = status
@@ -207,19 +219,29 @@ class ReportCollector {
     }
   }
 
-  /// Forgets an unfinished attempt of the test that is starting again.
+  /// Forgets the unsuccessful attempt of a test that runs again, because only
+  /// the last attempt counts.
   ///
-  /// A test runs under its full name one attempt at a time, so a second start
-  /// is a retry, e.g. by Playwright after a timeout, and its result counts.
-  void _dropAbandonedAttempt(String logName) {
-    final attempt = _tests.firstWhereOrNull(
-      (test) =>
-          test.logName == logName && test.status == ReportTestStatus.incomplete,
-    );
-    if (attempt != null) {
-      _tests.remove(attempt);
-      _warnings.add('"${attempt.name}" did not finish and was retried.');
+  /// Without retries, a repeated name means two tests with the same name.
+  void _dropRetriedAttempt(String logName) {
+    if (!_mayRetry) {
+      return;
     }
+    final attempt = _tests.firstWhereOrNull(
+      (test) => test.logName == logName && test.isUnsuccessful,
+    );
+    if (attempt == null) {
+      return;
+    }
+
+    _tests.remove(attempt);
+    if (_failureDetailsTarget == attempt) {
+      _failureDetailsTarget = null;
+    }
+    final outcome = attempt.status == ReportTestStatus.failed
+        ? 'failed'
+        : 'did not finish';
+    _warnings.add('"${attempt.name}" $outcome and was retried.');
   }
 
   /// Appends one line of a failure message, either to the test it belongs to
@@ -304,6 +326,10 @@ class ReportCollector {
     if (filePrefix == null) {
       return null;
     }
+    if (_testFilePaths[filePrefix] case final path?) {
+      return path;
+    }
+    // A guess: the prefix has `_` in place of e.g. hyphens.
     final base = filePrefix.substring(
       0,
       filePrefix.length - _prefixMarker.length,

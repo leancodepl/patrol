@@ -18,24 +18,29 @@ class RunReporter {
     required Logger logger,
     required ReportConfig config,
     required bool interleaved,
+    required bool mayRetry,
   }) : _rootDirectory = rootDirectory,
        _logger = logger,
        _config = config,
        _collector = ReportCollector(
          testDirectory: config.testDirectory,
          testFileSuffix: config.testFileSuffix,
+         testFilePaths: config.testFilePaths,
          interleaved: interleaved,
+         mayRetry: mayRetry,
        );
 
   /// A reporter for [config], or `null` when no report was asked for.
   ///
   /// Relative paths of [config] are resolved against [rootDirectory]. Pass
-  /// [interleaved] when several workers write into the same log stream.
+  /// [interleaved] when several workers write into the same log stream, and
+  /// [mayRetry] when a failed test can run again.
   static RunReporter? maybe({
     required Directory rootDirectory,
     required Logger logger,
     required ReportConfig? config,
     bool interleaved = false,
+    bool mayRetry = false,
   }) => config == null || !config.enabled
       ? null
       : RunReporter._(
@@ -43,6 +48,7 @@ class RunReporter {
           logger: logger,
           config: config,
           interleaved: interleaved,
+          mayRetry: mayRetry,
         );
 
   /// Deletes what an earlier run wrote to the paths of [config].

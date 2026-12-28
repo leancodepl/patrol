@@ -51,6 +51,27 @@ void main() {
       expect(html, contains('Pixel 9'));
     });
 
+    test('reports the test file paths of the config', () {
+      final sut = RunReporter.maybe(
+        rootDirectory: fileSystem.directory('/project'),
+        logger: logger,
+        config: const ReportConfig(
+          junitPath: 'junit.xml',
+          testDirectory: 'patrol_test',
+        ).withTestFilePaths({'my_app_test': 'patrol_test/my-app_test.dart'}),
+      )!;
+      sut.wrapOnLogEntry(null)(
+        TestEntry(name: 'my_app_test signs in', status: TestEntryStatus.skip),
+      );
+
+      sut.writeAndLog(platform: 'Android', device: device, buildMode: 'debug');
+
+      expect(
+        fileSystem.file('/project/junit.xml').readAsStringSync(),
+        contains('file="patrol_test/my-app_test.dart"'),
+      );
+    });
+
     test('builds no reporter when the report is not asked for', () {
       RunReporter? build(ReportConfig? config) => RunReporter.maybe(
         rootDirectory: fileSystem.directory('/project'),

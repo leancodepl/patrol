@@ -6,6 +6,7 @@ class ReportConfig {
     this.junitPath,
     this.testDirectory,
     this.testFileSuffix = '_test.dart',
+    this.testFilePaths = const {},
   });
 
   /// Default location of the HTML report, relative to the project root.
@@ -27,6 +28,20 @@ class ReportConfig {
 
   /// What the test files' names end with (`patrol.test_file_suffix`).
   final String testFileSuffix;
+
+  /// Test file paths by the prefix their tests are logged with, see
+  /// `TestBundler.testFilePathsByGroupName`.
+  final Map<String, String> testFilePaths;
+
+  /// This configuration with [testFilePaths] set.
+  ReportConfig withTestFilePaths(Map<String, String> testFilePaths) =>
+      ReportConfig(
+        htmlPath: htmlPath,
+        junitPath: junitPath,
+        testDirectory: testDirectory,
+        testFileSuffix: testFileSuffix,
+        testFilePaths: testFilePaths,
+      );
 
   /// Whether any report was asked for.
   bool get enabled => htmlPath != null || junitPath != null;
