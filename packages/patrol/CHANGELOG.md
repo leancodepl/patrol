@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Avoid Flutter's Kotlin Gradle Plugin warning from Patrol's conditional Android fallback.
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
