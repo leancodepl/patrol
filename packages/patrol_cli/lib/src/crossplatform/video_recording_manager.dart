@@ -4,6 +4,10 @@ import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:patrol_log/patrol_log.dart';
 
+/// Called with the logged name of a test and the path of its recording.
+typedef VideoSavedCallback =
+    void Function({required String testName, required String videoPath});
+
 /// Starts and stops video recording for individual test cases based on test
 /// lifecycle events. Platform-specific recording is provided by subclasses.
 abstract class VideoRecordingManager {
@@ -13,9 +17,15 @@ abstract class VideoRecordingManager {
 
   final List<String> _savedVideos = [];
 
-  /// Records that a video was successfully saved at [videoPath].
+  /// Called whenever a recording is saved, if anyone is interested.
+  VideoSavedCallback? onVideoSaved;
+
+  /// Records that a video for [testName] was successfully saved at [videoPath].
   @protected
-  void addSavedVideo(String videoPath) => _savedVideos.add(videoPath);
+  void addSavedVideo(String testName, String videoPath) {
+    _savedVideos.add(videoPath);
+    onVideoSaved?.call(testName: testName, videoPath: videoPath);
+  }
 
   /// One-line summary of saved recordings for the CLI summary, or `null` if
   /// nothing was recorded.

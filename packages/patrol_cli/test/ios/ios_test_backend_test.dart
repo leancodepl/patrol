@@ -827,6 +827,42 @@ void main() {
       ]);
     });
 
+    test(
+      'announces each video under the name patrol logs its test with',
+      () async {
+        fs.directory('build/out.xcresult').createSync(recursive: true);
+        writeStaticRunner();
+        writeTestManifest(loginManifest);
+        stubExport(
+          manifest: [
+            {
+              'testIdentifier': staticSelector,
+              'attachments': [attachment('a.mp4', 'Screen Recording.mp4')],
+            },
+            {
+              'testIdentifier': 'RunnerUITests/auth.login_test+logs+out',
+              'attachments': [attachment('b.mp4', 'Screen Recording.mp4')],
+            },
+          ],
+          files: {'a.mp4': _mp4Bytes, 'b.mp4': _mp4Bytes},
+        );
+
+        final announced = <(String, String)>[];
+        final saved = await iosTestBackend.extractAttachments(
+          xcresultPath: 'build/out.xcresult',
+          videoConfig: const _FixedNameVideoConfig(),
+          deviceId: 'sim',
+          onVideoSaved: ({required testName, required videoPath}) =>
+              announced.add((testName, videoPath)),
+        );
+
+        expect(announced, [
+          ('login_test logs in with a valid password', saved.first),
+          ('auth.login_test logs out', saved.last),
+        ]);
+      },
+    );
+
     test('decodes a literal plus in a runtime-runner test name', () async {
       fs.directory('build/out.xcresult').createSync(recursive: true);
       stubExport(

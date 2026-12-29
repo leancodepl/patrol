@@ -321,12 +321,33 @@ ${generateGroupsCode(testDirectory, [testFilePath]).split('\n').map((e) => '  $e
     final groups = <String>[];
     for (final testFilePath in testFilePaths) {
       final testName = _createTestName(testDirectory, testFilePath);
-      final groupName = testName.replaceAll('__', '.');
+      final groupName = _createGroupName(testName);
       final testEntrypoint = '${_createImportAlias(testName)}.main';
       groups.add("group('$groupName', $testEntrypoint);");
     }
     return groups.join('\n');
   }
+
+  /// Maps the group name of each of [testFilePaths], which prefixes the names
+  /// of its tests in the logs, to the file's path relative to the project root.
+  ///
+  /// The group name can't be turned back into the path, because it has `_` in
+  /// place of e.g. hyphens.
+  Map<String, String> testFilePathsByGroupName(
+    String testDirectory,
+    List<String> testFilePaths,
+  ) => {
+    for (final testFilePath in testFilePaths)
+      _createGroupName(_createTestName(testDirectory, testFilePath)): _fs.path
+          .relative(
+            _toAbsoluteTestPath(testFilePath),
+            from: _projectRoot.absolute.path,
+          )
+          .replaceAll(_fs.path.separator, '/'),
+  };
+
+  /// The name of the group that holds the tests of the file named [testName].
+  String _createGroupName(String testName) => testName.replaceAll('__', '.');
 
   /// Computes the path used in the generated `import` directive for
   /// [testFilePath], relative to the directory the bundle file lives in.

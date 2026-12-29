@@ -3,13 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dispose_scope/dispose_scope.dart';
+import 'package:file/local.dart';
+import 'package:file/memory.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_cli/src/web/web_test_backend.dart';
+import 'package:patrol_log/patrol_log.dart';
 import 'package:test/test.dart';
 
 import '../src/mocks.dart';
@@ -61,6 +65,7 @@ void main() {
       webTestBackend = WebTestBackend(
         processManager: processManager,
         parentDisposeScope: parentDisposeScope,
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
         logger: logger,
       );
     });
@@ -185,9 +190,22 @@ void main() {
     }
 
     Future<void> execute() => IOOverrides.runZoned(
-      () => webTestBackend.execute(_options, _webDevice),
+      () => webTestBackend.execute(
+        _options,
+        _webDevice,
+        reportConfig: ReportConfig(junitPath: '${projectDir.path}/junit.xml'),
+      ),
       getCurrentDirectory: () => projectDir,
     );
+
+    WebTestBackend createBackend(Duration stdoutDrainTimeout) =>
+        _ReadyWebTestBackend(
+          processManager: processManager,
+          parentDisposeScope: parentDisposeScope,
+          rootDirectory: const LocalFileSystem().directory(projectDir.path),
+          logger: logger,
+          stdoutDrainTimeout: stdoutDrainTimeout,
+        );
 
     Future<Process> startPlaywright() => processManager.start(
       any(that: contains('playwright')),
@@ -223,11 +241,7 @@ void main() {
       playwrightExitCode = Completer<int>();
       playwrightProcess = _killableProcess(playwrightExitCode);
 
-      webTestBackend = _ReadyWebTestBackend(
-        processManager: processManager,
-        parentDisposeScope: parentDisposeScope,
-        logger: logger,
-      );
+      webTestBackend = createBackend(const Duration(milliseconds: 200));
     });
 
     test(
@@ -250,6 +264,105 @@ void main() {
         ).called(1);
       },
     );
+
+    group('waits for the last output', () {
+      late StreamController<List<int>> stdout;
+      late File junitReport;
+
+      void addEntries(List<Entry> entries) => stdout.add(
+        utf8.encode(
+          [
+            for (final entry in entries)
+              'PATROL_LOG ${jsonEncode(entry.toJson())}\n',
+          ].join(),
+        ),
+      );
+
+      setUp(() {
+        stdout = StreamController<List<int>>();
+        when(() => playwrightProcess.stdout).thenAnswer((_) => stdout.stream);
+        when(startPlaywright).thenAnswer((_) async => playwrightProcess);
+        junitReport = File('${projectDir.path}/junit.xml');
+      });
+
+      test('that arrives after the exit code', () async {
+        webTestBackend = createBackend(const Duration(minutes: 1));
+        final failed = expectLater(execute(), throwsA('Some tests failed.'));
+        await untilCalled(() => playwrightProcess.exitCode);
+
+        addEntries([
+          TestEntry(name: 'app_test opens', status: TestEntryStatus.start),
+        ]);
+        playwrightExitCode.complete(1);
+        await pumpEventQueue();
+        expect(junitReport.existsSync(), isFalse);
+        addEntries([
+          for (var i = 0; i < 50; i++) LogEntry(message: 'log $i'),
+          TestEntry(name: 'app_test opens', status: TestEntryStatus.failure),
+          ErrorEntry(message: 'last line of the exception'),
+        ]);
+        await stdout.close();
+
+        await failed;
+        expect(
+          junitReport.readAsStringSync(),
+          contains('last line of the exception'),
+        );
+        verify(() => logger.info(any(that: contains('Failed: 1')))).called(1);
+      });
+
+      test('but not forever when stdout stays open', () async {
+        final execution = execute();
+        await untilCalled(() => playwrightProcess.exitCode);
+
+        playwrightExitCode.complete(0);
+
+        await execution;
+        expect(junitReport.existsSync(), isTrue);
+      });
+
+      test('but not when interrupted', () async {
+        final stopwatch = Stopwatch()..start();
+        webTestBackend = createBackend(const Duration(minutes: 1));
+        final interrupted = expectLater(
+          execute(),
+          throwsA(isA<ToolInterrupted>()),
+        );
+        await untilCalled(() => playwrightProcess.exitCode);
+
+        await parentDisposeScope.dispose();
+
+        await interrupted;
+        expect(stopwatch.elapsed, lessThan(const Duration(seconds: 30)));
+      });
+    });
+
+    test('reports a test retried by Playwright once', () async {
+      final entries = [
+        for (final status in [
+          TestEntryStatus.start,
+          TestEntryStatus.failure,
+          TestEntryStatus.start,
+          TestEntryStatus.success,
+        ])
+          TestEntry(name: 'app_test opens', status: status),
+      ];
+      final output = entries
+          .map((entry) => 'PATROL_LOG ${jsonEncode(entry.toJson())}\n')
+          .join();
+      when(
+        () => playwrightProcess.stdout,
+      ).thenAnswer((_) => Stream.value(utf8.encode(output)));
+      when(startPlaywright).thenAnswer((_) async => playwrightProcess);
+      playwrightExitCode.complete(0);
+
+      await expectLater(execute(), throwsA('Some tests failed.'));
+
+      expect(
+        File('${projectDir.path}/junit.xml').readAsStringSync(),
+        contains('tests="1" failures="0"'),
+      );
+    });
 
     test('kills Playwright when interrupted while it starts', () async {
       final playwrightStarted = Completer<Process>();
@@ -330,6 +443,7 @@ void main() {
       backend = WebTestBackend(
         processManager: MockProcessManager(),
         parentDisposeScope: DisposeScope(),
+        rootDirectory: MemoryFileSystem.test().currentDirectory,
         logger: logger,
       );
     });
@@ -433,7 +547,9 @@ class _ReadyWebTestBackend extends WebTestBackend {
   _ReadyWebTestBackend({
     required super.processManager,
     required super.parentDisposeScope,
+    required super.rootDirectory,
     required super.logger,
+    required super.stdoutDrainTimeout,
   });
 
   @override

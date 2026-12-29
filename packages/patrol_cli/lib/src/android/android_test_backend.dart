@@ -19,6 +19,8 @@ import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/crossplatform/video_recording_manager.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
+import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
 import 'package:patrol_log/patrol_log.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
@@ -464,8 +466,15 @@ allprojects { project ->
     VideoRecordingConfig? videoConfig,
     bool pullScreenshots = false,
     String? screenshotsOutputDir,
+    ReportConfig? reportConfig,
   }) async {
     await _disposeScope.run((scope) async {
+      final reporter = RunReporter.maybe(
+        rootDirectory: _rootDirectory,
+        logger: _logger,
+        config: reportConfig,
+      );
+
       // Create video recording manager if enabled
       AndroidVideoRecordingManager? videoRecordingManager;
       if (videoConfig?.enabled ?? false) {
@@ -477,7 +486,7 @@ allprojects { project ->
           config: videoConfig!,
           device: device,
           scope: scope,
-        );
+        )..onVideoSaved = reporter?.registerVideo;
       }
 
       // Read patrol logs from logcat
@@ -508,7 +517,7 @@ allprojects { project ->
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
               onLogEntry: composeLogEntryCallback(
-                onLogEntry: onLogEntry,
+                onLogEntry: reporter?.wrapOnLogEntry(onLogEntry) ?? onLogEntry,
                 videoRecordingManager: videoRecordingManager,
               ),
             )
@@ -589,6 +598,17 @@ allprojects { project ->
         if (recordingSummary != null) {
           _logger.info(recordingSummary);
         }
+        reporter?.writeAndLog(
+          platform: 'Android',
+          device: device,
+          buildMode: options.flutter.buildMode.name,
+          appDescription: options.description,
+          flavor: flavor,
+          nativeReportPath: reportPath,
+          failure: exitCode == 0
+              ? null
+              : 'Gradle test execution failed with code $exitCode',
+        );
       }
 
       if (exitCode == 0) {
@@ -833,6 +853,7 @@ allprojects { project ->
     required bool clearTestSteps,
     List<String> onlyTests = const [],
     void Function(Entry entry)? onLogEntry,
+    ReportConfig? reportConfig,
   }) async {
     final packageName = options.packageName;
     if (packageName == null) {
@@ -883,6 +904,12 @@ allprojects { project ->
           ? path.replaceAll(r'\', '/')
           : path;
 
+      final reporter = RunReporter.maybe(
+        rootDirectory: _rootDirectory,
+        logger: _logger,
+        config: reportConfig,
+      );
+
       final patrolLogReader =
           PatrolLogReader(
               listenStdOut: processLogcat.listenStdOut,
@@ -892,7 +919,7 @@ allprojects { project ->
               showFlutterLogs: showFlutterLogs,
               hideTestSteps: hideTestSteps,
               clearTestSteps: clearTestSteps,
-              onLogEntry: onLogEntry,
+              onLogEntry: reporter?.wrapOnLogEntry(onLogEntry) ?? onLogEntry,
             )
             ..listen()
             ..startTimer();
@@ -903,6 +930,8 @@ allprojects { project ->
       // `am instrument -w` exits 0 even when tests fail, so detect failure from
       // its textual output instead of the exit code.
       var failed = false;
+      // The line that ends a passing run; a run that was cut off lacks it.
+      var passConfirmed = false;
       final process =
           await _adb.instrument(
               packageName: instrumentPackage,
@@ -911,29 +940,48 @@ allprojects { project ->
               arguments: {'class': classArg},
             )
             ..disposedBy(scope);
-      process
-          .listenStdOut((l) {
-            if (l.contains('FAILURES!!!') ||
-                l.contains('INSTRUMENTATION_FAILED') ||
-                l.contains('Process crashed')) {
-              failed = true;
-            }
-            _logger.detail('\t: $l');
-          })
-          .disposedBy(scope);
+      final output = process.listenStdOut((l) {
+        if (l.contains('FAILURES!!!') ||
+            l.contains('INSTRUMENTATION_FAILED') ||
+            l.contains('Process crashed')) {
+          failed = true;
+        }
+        if (l.startsWith('OK (')) {
+          passConfirmed = true;
+        }
+        _logger.detail('\t: $l');
+      })..disposedBy(scope);
+      final outputRead = output.asFuture<void>();
       process.listenStdErr((l) => _logger.detail('\t$l')).disposedBy(scope);
 
       final exitCode = await process.exitCode;
+      // The last lines can arrive after the exit code. Ctrl+C cancels [output],
+      // which then never finishes.
+      await outputRead.timeout(const Duration(seconds: 2), onTimeout: () {});
       patrolLogReader.stopTimer();
       processLogcat.kill();
       _logger.info(patrolLogReader.summary);
 
-      if (exitCode == 0 && !failed) {
+      final succeeded = exitCode == 0 && !failed;
+      const failureCause = 'am instrument reported failing tests';
+      reporter?.writeAndLog(
+        platform: 'Android',
+        device: device,
+        buildMode: options.flutter.buildMode.name,
+        appDescription: options.description,
+        flavor: flavor,
+        failure: !succeeded
+            ? failureCause
+            : passConfirmed
+            ? null
+            : 'am instrument ended without confirming that the tests passed',
+      );
+
+      if (succeeded) {
         task.complete('Completed executing $subject');
       } else {
-        const cause = 'am instrument reported failing tests';
-        task.fail('Failed to execute tests of $subject ($cause)');
-        throw Exception(cause);
+        task.fail('Failed to execute tests of $subject ($failureCause)');
+        throw Exception(failureCause);
       }
     });
   }

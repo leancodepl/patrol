@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'dart:io';
 
 import 'package:dispose_scope/dispose_scope.dart';
+import 'package:file/file.dart' as fs;
 import 'package:meta/meta.dart';
 import 'package:package_config/package_config.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
@@ -12,6 +13,8 @@ import 'package:patrol_cli/src/base/process.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/crossplatform/flutter_tool.dart';
 import 'package:patrol_cli/src/devices.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
+import 'package:patrol_cli/src/report/run_reporter.dart';
 import 'package:patrol_log/patrol_log_reader.dart';
 import 'package:process/process.dart';
 
@@ -21,16 +24,25 @@ class WebTestBackend {
   WebTestBackend({
     required ProcessManager processManager,
     required DisposeScope parentDisposeScope,
+    required fs.Directory rootDirectory,
     required Logger logger,
+    @visibleForTesting Duration stdoutDrainTimeout = const Duration(seconds: 5),
   }) : _processManager = processManager,
+       _rootDirectory = rootDirectory,
        _logger = logger,
+       _stdoutDrainTimeout = stdoutDrainTimeout,
        _disposeScope = DisposeScope() {
     _disposeScope.disposedBy(parentDisposeScope);
   }
 
   final ProcessManager _processManager;
+  final fs.Directory _rootDirectory;
   final Logger _logger;
   final DisposeScope _disposeScope;
+
+  /// How long to wait for the last output of Playwright after it exited, as a
+  /// process it left behind can keep its stdout open.
+  final Duration _stdoutDrainTimeout;
 
   Future<void> build(WebAppOptions options) async {
     _logger.detail('Building web app for testing...');
@@ -59,6 +71,7 @@ class WebTestBackend {
     bool showFlutterLogs = false,
     bool hideTestSteps = false,
     bool clearTestSteps = false,
+    ReportConfig? reportConfig,
   }) async {
     _logger
       ..detail('Starting web test execution...')
@@ -85,9 +98,11 @@ class WebTestBackend {
       await _runPlaywrightTests(
         baseUrl,
         options,
+        device,
         showFlutterLogs: showFlutterLogs,
         hideTestSteps: hideTestSteps,
         clearTestSteps: clearTestSteps,
+        reportConfig: reportConfig,
       );
     } catch (_) {
       _throwIfInterrupted();
@@ -446,10 +461,12 @@ class WebTestBackend {
 
   Future<void> _runPlaywrightTests(
     String baseUrl,
-    WebAppOptions options, {
+    WebAppOptions options,
+    Device device, {
     required bool showFlutterLogs,
     required bool hideTestSteps,
     required bool clearTestSteps,
+    ReportConfig? reportConfig,
   }) async {
     _throwIfInterrupted();
 
@@ -498,9 +515,34 @@ class WebTestBackend {
         );
       }
 
+      final reporter = RunReporter.maybe(
+        rootDirectory: _rootDirectory,
+        logger: _logger,
+        config: reportConfig,
+        interleaved: isShardedRun,
+        // Always, as Playwright rejects two tests with the same name.
+        mayRetry: true,
+      );
+
+      final stdoutDone = Completer<void>();
+      void markStdoutDone() {
+        if (!stdoutDone.isCompleted) {
+          stdoutDone.complete();
+        }
+      }
+
       final patrolLogReader =
           PatrolLogReader(
-              listenStdOut: playwrightProcess.listenStdOut,
+              listenStdOut: (onData, {onError, onDone, cancelOnError}) =>
+                  playwrightProcess.listenStdOut(
+                    onData,
+                    onError: onError,
+                    onDone: () {
+                      onDone?.call();
+                      markStdoutDone();
+                    },
+                    cancelOnError: cancelOnError,
+                  ),
               scope: scope,
               log: _logger.info,
               reportPath: testReportDir,
@@ -508,9 +550,12 @@ class WebTestBackend {
               hideTestSteps: hideTestSteps || isShardedRun,
               clearTestSteps: clearTestSteps,
               hideTestLifecycle: isShardedRun,
+              onLogEntry: reporter?.wrapOnLogEntry(null),
             )
             ..listen()
             ..startTimer();
+      // An interrupt cancels the subscription, so `onDone` never comes.
+      scope.addDispose(markStdoutDone);
 
       // Listen to stderr for errors
       final stderrSubscription =
@@ -523,12 +568,32 @@ class WebTestBackend {
             ..disposedBy(scope);
 
       // Check if process exits unexpectedly
-      playwrightProcess.exitCode.then((exitCode) {
+      playwrightProcess.exitCode.then((exitCode) async {
         if (!completer.isCompleted) {
-          stderrSubscription.cancel();
+          unawaited(stderrSubscription.cancel());
           patrolLogReader.stopTimer();
+          // The last output can arrive after the exit code.
+          await stdoutDone.future.timeout(
+            _stdoutDrainTimeout,
+            onTimeout: () {},
+          );
+          // The reader handles its entries in microtasks, before this timer.
+          await Future<void>.delayed(Duration.zero);
           // TODO: Don't print the summary in develop
           _logger.info(patrolLogReader.summary);
+          reporter?.writeAndLog(
+            platform: 'Web',
+            device: device,
+            buildMode: options.flutter.buildMode.name,
+            // Playwright resolves a relative path against its config.
+            nativeReportPath: _rootDirectory.fileSystem.path.join(
+              webRunnerPath,
+              testReportDir,
+            ),
+            failure: exitCode == 0
+                ? null
+                : 'Playwright exited with code $exitCode',
+          );
 
           if (patrolLogReader.failedTestsCount > 0) {
             completer.completeError('Some tests failed.');

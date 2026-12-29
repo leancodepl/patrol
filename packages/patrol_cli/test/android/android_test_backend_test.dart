@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io' show ProcessResult;
 
 import 'package:dispose_scope/dispose_scope.dart';
@@ -8,7 +9,9 @@ import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
+import 'package:patrol_cli/src/report/report_config.dart';
 import 'package:patrol_cli/src/runner/flutter_command.dart';
+import 'package:patrol_log/patrol_log.dart';
 import 'package:platform/platform.dart';
 import 'package:test/test.dart';
 
@@ -36,7 +39,7 @@ void main() {
       androidTestBackend = AndroidTestBackend(
         adb: adb,
         processManager: processManager,
-        platform: FakePlatform(),
+        platform: FakePlatform(operatingSystem: 'linux'),
         rootDirectory: rootDirectory,
         parentDisposeScope: DisposeScope(),
         logger: logger,
@@ -367,6 +370,146 @@ void main() {
         await androidTestBackend.installTestUtilApks(androidDevice);
 
         verifyNever(() => logger.warn(any()));
+      });
+    });
+
+    group('executeWithoutBuilding', () {
+      const options = AndroidAppOptions(
+        flutter: FlutterAppOptions(
+          command: FlutterCommand('flutter'),
+          target: 'patrol_test/test_bundle.dart',
+          buildMode: BuildMode.debug,
+          flavor: null,
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+        ),
+        packageName: 'com.example',
+        appServerPort: 1,
+        testServerPort: 2,
+        uninstall: false,
+      );
+
+      /// The exit code arrives before the [output] does.
+      MockProcess processPrinting(String output) {
+        final process = MockProcess();
+        when(() => process.stdout).thenAnswer(
+          (_) => Stream.fromFuture(
+            Future.delayed(
+              const Duration(milliseconds: 10),
+              () => utf8.encode('$output\n'),
+            ),
+          ),
+        );
+        when(
+          () => process.stderr,
+        ).thenAnswer((_) => const Stream<List<int>>.empty());
+        when(() => process.exitCode).thenAnswer((_) async => 0);
+        when(process.kill).thenReturn(true);
+        return process;
+      }
+
+      /// Runs one test and returns the JUnit report.
+      Future<String> runWithReport({
+        required bool testEnds,
+        required String instrumentOutput,
+      }) async {
+        rootDirectory.childDirectory('android/app/src/androidTest/java')
+          ..createSync(recursive: true)
+          ..childFile('MainActivityTest.java').writeAsStringSync(
+            'package com.example;\nclass MainActivityTest { PatrolJUnitRunner r; }',
+          )
+          ..childFile('PatrolGeneratedTests_app_test.java').createSync();
+        for (final apk in [
+          'debug/app-debug.apk',
+          'androidTest/debug/app-debug-androidTest.apk',
+        ]) {
+          rootDirectory
+              .childFile('build/app/outputs/apk/$apk')
+              .createSync(recursive: true);
+        }
+
+        when(
+          () => processManager.run(any(), runInShell: any(named: 'runInShell')),
+        ).thenAnswer((_) async => ProcessResult(0, 0, '', ''));
+        when(() => logger.task(any())).thenReturn(MockTask());
+
+        final logcat = processPrinting(
+          [
+            for (final status in [
+              TestEntryStatus.start,
+              if (testEnds) TestEntryStatus.success,
+            ])
+              'PATROL_LOG ${jsonEncode(TestEntry(name: 'app_test signs in', status: status).toJson())}',
+          ].join('\n'),
+        );
+        final instrument = processPrinting(instrumentOutput);
+        when(
+          () => adb.logcat(
+            device: any(named: 'device'),
+            arguments: any(named: 'arguments'),
+            filter: any(named: 'filter'),
+          ),
+        ).thenAnswer((_) async => logcat);
+        when(
+          () => adb.instrument(
+            packageName: any(named: 'packageName'),
+            intentClass: any(named: 'intentClass'),
+            device: any(named: 'device'),
+            arguments: any(named: 'arguments'),
+          ),
+        ).thenAnswer((_) async => instrument);
+
+        await androidTestBackend.executeWithoutBuilding(
+          options,
+          androidDevice,
+          showFlutterLogs: false,
+          hideTestSteps: false,
+          clearTestSteps: false,
+          reportConfig: const ReportConfig(
+            htmlPath: 'report.html',
+            junitPath: 'report.xml',
+          ),
+        );
+        return rootDirectory.childFile('report.xml').readAsStringSync();
+      }
+
+      test(
+        'passes a test whose end was not logged if the run passed',
+        () async {
+          final report = await runWithReport(
+            testEnds: false,
+            instrumentOutput: 'OK (1 test)',
+          );
+
+          expect(report, contains('tests="1" failures="0" errors="0"'));
+          // `am instrument` writes no report of its own to link to.
+          expect(
+            rootDirectory.childFile('report.html').readAsStringSync(),
+            isNot(contains('Platform report')),
+          );
+        },
+      );
+
+      test('reports a run that was cut off during a test', () async {
+        final report = await runWithReport(
+          testEnds: false,
+          instrumentOutput: 'INSTRUMENTATION_ABORTED: System has crashed.',
+        );
+
+        expect(report, contains('tests="1" failures="0" errors="1"'));
+        expect(report, isNot(contains('patrol.run')));
+      });
+
+      test('reports a run that was cut off between two tests', () async {
+        final report = await runWithReport(
+          testEnds: true,
+          instrumentOutput: 'INSTRUMENTATION_ABORTED: System has crashed.',
+        );
+
+        expect(report, contains('tests="2" failures="0" errors="1"'));
+        expect(report, contains('without confirming that the tests passed'));
       });
     });
 
