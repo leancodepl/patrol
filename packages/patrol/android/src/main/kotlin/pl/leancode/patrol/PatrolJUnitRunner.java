@@ -9,6 +9,7 @@ import static org.junit.Assume.*;
 
 import android.app.Instrumentation;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnitRunner;
@@ -46,6 +47,9 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
 
     /** Simple name of the class written by build-time test discovery (`patrol build android --emit-test-manifest`). */
     private static final String GENERATED_TESTS_CLASS = "PatrolGeneratedTests";
+
+    /** How long {@link #finish} waits for the app under test to close. */
+    private static final long CLOSE_APP_TIMEOUT_MS = 5000;
 
     @Override
     protected boolean shouldWaitForActivitiesToComplete() {
@@ -109,6 +113,10 @@ public class PatrolJUnitRunner extends AndroidJUnitRunner {
             } catch (Exception e) {
                 Logger.INSTANCE.e("Failed to close PatrolAppServiceClient", e);
             }
+        }
+        // Only Android 14 is known to kill the next test's process, see AppUnderTestCloser.
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            AppUnderTestCloser.close(getTargetContext(), CLOSE_APP_TIMEOUT_MS);
         }
         super.finish(resultCode, results);
     }
