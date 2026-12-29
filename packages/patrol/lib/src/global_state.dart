@@ -1,6 +1,10 @@
 // This file wraps the Invoker API, which is internal to package:test.
 
+import 'dart:convert';
+
 import 'package:patrol/src/common.dart';
+import 'package:patrol/src/constants.dart' as constants;
+import 'package:patrol/src/platform/current.dart' as current_platform;
 
 /// We need [Group] to check test hierarchy.
 // ignore: implementation_imports
@@ -22,6 +26,38 @@ import 'package:test_api/src/backend/live_test.dart';
 ///
 /// See https://github.com/leancodepl/patrol/issues/1725
 const maxTestLength = 190;
+
+/// Cuts [name] to [maxLength].
+///
+/// ATO puts the test name in a file name, which Android limits in bytes, so on
+/// Android the limit counts UTF-8 bytes. A Korean or Japanese character takes 3.
+///
+/// Build-time test discovery runs on the host and must cut names like the
+/// device will, so there the platform the build targets decides.
+String truncateTestName(
+  String name, {
+  int maxLength = maxTestLength,
+  bool? countBytes,
+}) {
+  final forAndroid = constants.testDiscoveryEnabled
+      ? constants.testDiscoveryPlatform == 'android'
+      : current_platform.isAndroid;
+  if (!(countBytes ?? forAndroid)) {
+    return name.length > maxLength ? name.substring(0, maxLength) : name;
+  }
+
+  var bytes = 0;
+  var end = 0;
+  for (final rune in name.runes) {
+    final character = String.fromCharCode(rune);
+    bytes += utf8.encode(character).length;
+    if (bytes > maxLength) {
+      return name.substring(0, end);
+    }
+    end += character.length;
+  }
+  return name;
+}
 
 /// The name of the special internal test used to explore the test hierarchy.
 /// This is a hack around https://github.com/dart-lang/test/issues/1998.
@@ -48,11 +84,7 @@ String get currentTestFullName {
   final parentGroupName = invoker.liveTest.groups.last.name;
   final testName = invoker.liveTest.individualName;
 
-  var nameCandidate = '$parentGroupName $testName';
-  if (nameCandidate.length > 190) {
-    nameCandidate = nameCandidate.substring(0, 190);
-  }
-  return nameCandidate;
+  return truncateTestName('$parentGroupName $testName');
 }
 
 /// Returns the individual name of the current test. Omits all ancestor groups.

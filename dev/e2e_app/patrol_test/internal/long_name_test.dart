@@ -51,4 +51,14 @@ void main() {
       expect($(#counterText).text, '1');
     },
   );
+
+  patrol(
+    '가' * 100, // 300 bytes, although under 190 characters
+    ($) async {
+      await createApp($);
+
+      await $(FloatingActionButton).tap();
+      expect($(#counterText).text, '1');
+    },
+  );
 }
