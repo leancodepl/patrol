@@ -1,5 +1,8 @@
 ## Unreleased
 
+- `Adb.uninstall` gains an optional `timeout`. When it elapses, the `adb` process is killed and
+  `AdbTimeout` is thrown, instead of leaving a stalled `adb uninstall` running after the caller
+  stopped waiting. (#3458)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 
 ## 0.6.2
