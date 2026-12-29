@@ -150,19 +150,17 @@ Bear in mind that to run an iOS simulator on GitHub Actions, you have to use a
 macOS runner. 1 minute on macos-latest counts as 10 minutes on ubuntu-latest.
 You can also use a custom runner – more on that below.
 
-Custom Runners Workflows on GitHub Actions can run on external runners, in
-addition to default runners such as ubuntu-latest and macos-latest.
+**Custom Runners**
 
-One example of such a custom runner provider is BuildJet. We tried running
-Android emulator on it, hoping that the performance benefits it brings would
-help with the abysmal stability, but we've found that, even though the emulator
-works faster and is more stable, it sometimes just crashes with no actionable
-error message.
+Workflows on GitHub Actions can run on external runners, in addition to default
+runners such as ubuntu-latest and macos-latest. When we tried running Android
+emulator on a third-party runner, it was faster and more stable than on the
+default one, but it still sometimes crashed with no actionable error message.
 
 ### Other
 
 There are many more CI/CD platforms. Some of the most popular include
-[CircleCI], [CirrusCI], and [GitLab CI/CD]. There are also CI providers that are
+[CircleCI] and [GitLab CI/CD]. There are also CI providers that are
 focused specifically on mobile apps, for example [Bitrise] and [Codemagic]. If
 you used these platforms, we (and other Patrol users) will be happy to hear
 about your experiences!
@@ -183,7 +181,6 @@ about your experiences!
 [simple test farm]: https://github.com/DeviceFarmer/stf
 [so_viewfinder]: https://stackoverflow.com/questions/13818389/android-emulator-camera-custom-image
 [circleci]: https://circleci.com
-[cirrusci]: https://cirrus-ci.org
 [gitlab ci/cd]: https://docs.gitlab.com/ee/ci
 [bitrise]: https://bitrise.io
 [codemagic]: https://codemagic.io/start
