@@ -549,12 +549,16 @@ Check out our video version of this tutorial on YouTube!
 
     <Accordion id="macos-setup" title="macOS setup">
 
-    <Warning>
-        Support for macOS is in alpha stage. Please be aware that some features
-        may not work as expected. There is also no native automation support
-        for macOS yet. If you encounter any issues, please report them on
-        GitHub.
-    </Warning>
+      <Warning>
+        macOS support is in alpha. Some features may not work as expected.
+        Please report any issues on GitHub.
+      </Warning>
+
+      Use `$.platform.macos` to interact with native macOS UI. For example,
+      when your app shows an `NSAlert` with an **OK** button, dismiss it with
+      `await $.platform.macos.tapAlertButton('OK');`.
+      See [macOS-specific features](/documentation/native/feature-parity#macos-specific-features)
+      for the full list of supported interactions.
 
       <Steps>
         <Step id="open-xcworkspace">
