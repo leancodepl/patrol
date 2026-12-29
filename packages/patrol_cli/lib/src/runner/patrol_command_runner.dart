@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' as p show Platform;
 import 'dart:io' show ProcessSignal, stdin;
 
@@ -71,15 +72,15 @@ Future<int> patrolCommandRunner(List<String> args) async {
     isCI: isCI,
   );
 
-  ProcessSignal.sigint.watch().listen((signal) async {
-    logger.detail('Caught SIGINT, exiting...');
+  listenForStopSignals((signal) async {
+    logger.detail('Caught $signal, exiting...');
     await runner.dispose().onError((err, st) {
       logger
         ..err('error while disposing')
         ..err('$err')
         ..err('$st');
     });
-  });
+  }, platform: platform);
 
   final exitCode = await runner.run(args) ?? 0;
 
@@ -89,6 +90,28 @@ Future<int> patrolCommandRunner(List<String> args) async {
 
   return exitCode;
 }
+
+/// Calls [onSignal] for each signal that asks Patrol to stop, so that the
+/// processes Patrol started are stopped before it exits.
+///
+/// Without a listener, SIGTERM and SIGHUP end the Dart VM at once: no `finally`
+/// runs, and children such as `flutter run` are left running. Ctrl+C in a
+/// terminal reaches the whole process group, but a CI timeout, `timeout(1)` or
+/// a process supervisor signals Patrol's PID only.
+///
+/// SIGTERM and SIGHUP cannot be watched on Windows, where watching them throws
+/// an async `SignalException` that no surrounding try/catch sees.
+@visibleForTesting
+List<StreamSubscription<ProcessSignal>> listenForStopSignals(
+  void Function(ProcessSignal signal) onSignal, {
+  required Platform platform,
+}) => [
+  ProcessSignal.sigint.watch().listen(onSignal),
+  if (!platform.isWindows) ...[
+    ProcessSignal.sigterm.watch().listen(onSignal),
+    ProcessSignal.sighup.watch().listen(onSignal),
+  ],
+];
 
 const _gaTrackingId = 'G-W8XN8GS5BC';
 const _gaApiSecret = 'CUIwI1nCQWGJQAK8E0AIfg';

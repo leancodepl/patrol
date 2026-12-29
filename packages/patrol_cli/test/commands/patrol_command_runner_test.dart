@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io' show ProcessSignal;
+
 import 'package:args/command_runner.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
@@ -363,6 +366,44 @@ packages:
         expect(result, equals(['test', '--', '--web-headless=true']));
         verifyNever(() => logger.warn(any()));
       });
+    });
+  });
+
+  group('listenForStopSignals', () {
+    List<StreamSubscription<ProcessSignal>> listen(
+      void Function(ProcessSignal) onSignal,
+      Platform platform,
+    ) {
+      final subscriptions = listenForStopSignals(onSignal, platform: platform);
+      addTearDown(() async {
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
+        }
+      });
+      return subscriptions;
+    }
+
+    test(
+      'watches SIGINT, SIGTERM and SIGHUP elsewhere',
+      testOn: '!windows',
+      () {
+        final subscriptions = listen(
+          (_) {},
+          FakePlatform(operatingSystem: 'linux'),
+        );
+
+        expect(subscriptions, hasLength(3));
+      },
+    );
+
+    test('watches only SIGINT on Windows', () {
+      // SIGTERM and SIGHUP cannot be watched on Windows.
+      final subscriptions = listen(
+        (_) {},
+        FakePlatform(operatingSystem: 'windows'),
+      );
+
+      expect(subscriptions, hasLength(1));
     });
   });
 }
