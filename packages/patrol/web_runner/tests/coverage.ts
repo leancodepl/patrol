@@ -1,12 +1,14 @@
+import { createHash, randomUUID } from "node:crypto"
 import * as fs from "node:fs/promises"
 import * as path from "path"
 import { Page, TestInfo } from "@playwright/test"
 import { logger } from "./logger"
 
 // Set by patrol_cli for `patrol test --coverage` on web. When present, raw V8
-// coverage (plus source maps) is written here as one JSON file per test, which
-// the CLI later converts into an LCOV report.
+// coverage is written here as one JSON file per test. Newer CLIs opt in to
+// keeping script and source-map contents separate from the execution ranges.
 const coverageDir = process.env.PATROL_WEB_COVERAGE_DIR
+const shareAssets = process.env.PATROL_WEB_COVERAGE_SHARED_ASSETS === "true"
 
 export async function startCoverage(page: Page): Promise<void> {
   if (!coverageDir) {
@@ -28,6 +30,8 @@ export async function stopAndSaveCoverage(page: Page, testInfo: TestInfo): Promi
 
   try {
     const entries = await page.coverage.stopJSCoverage()
+    const assetsDir = shareAssets ? path.join(coverageDir, "assets") : undefined
+    await fs.mkdir(assetsDir ?? coverageDir, { recursive: true })
 
     const scripts: CoverageScriptEntry[] = (
       await Promise.all(
@@ -37,8 +41,17 @@ export async function stopAndSaveCoverage(page: Page, testInfo: TestInfo): Promi
           }
 
           const sourceMap = await fetchSourceMap(page, url, source)
-
-          return sourceMap ? { url, scriptId, source, sourceMap, functions } : null
+          if (!sourceMap) {
+            return null
+          }
+          if (!assetsDir) {
+            return { url, scriptId, source, sourceMap, functions }
+          }
+          const [sourceHash, sourceMapHash] = await Promise.all([
+            storeCoverageAsset(assetsDir, "js", source),
+            storeCoverageAsset(assetsDir, "map", sourceMap),
+          ])
+          return { url, scriptId, sourceHash, sourceMapHash, functions }
         }),
       )
     ).filter(s => !!s)
@@ -48,7 +61,6 @@ export async function stopAndSaveCoverage(page: Page, testInfo: TestInfo): Promi
       return
     }
 
-    await fs.mkdir(coverageDir, { recursive: true })
     // testId is stable across retries, so a retry overwrites the failed
     // attempt instead of double-counting.
     await fs.writeFile(path.join(coverageDir, `${testInfo.testId}.json`), JSON.stringify({ entries: scripts }))
@@ -60,9 +72,32 @@ export async function stopAndSaveCoverage(page: Page, testInfo: TestInfo): Promi
 type CoverageScriptEntry = {
   url: string
   scriptId: string
-  source: string
-  sourceMap: string
   functions: unknown
+} & ({ source: string; sourceMap: string } | { sourceHash: string; sourceMapHash: string })
+
+export async function storeCoverageAsset(directory: string, extension: "js" | "map", content: string): Promise<string> {
+  const hash = createHash("sha256").update(content).digest("hex")
+  const target = path.join(directory, `${hash}.${extension}`)
+  try {
+    await fs.access(target)
+    return hash
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error
+    }
+  }
+
+  // Workers can discover the same asset concurrently. Publish the complete
+  // file atomically so an interrupted worker cannot leave a truncated asset.
+  const temporary = `${target}.${randomUUID()}.tmp`
+  try {
+    await fs.writeFile(temporary, content)
+    await fs.rename(temporary, target)
+  } catch (error) {
+    await fs.rm(temporary, { force: true })
+    throw error
+  }
+  return hash
 }
 
 async function fetchSourceMap(page: Page, scriptUrl: string, source: string): Promise<string | null> {
