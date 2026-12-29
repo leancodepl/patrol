@@ -157,6 +157,12 @@ runners such as ubuntu-latest and macos-latest. When we tried running Android
 emulator on a third-party runner, it was faster and more stable than on the
 default one, but it still sometimes crashed with no actionable error message.
 
+For iOS, [XenoBox] is a paid custom runner for GitHub organizations. It runs jobs
+on hosted Macs with `runs-on: xenobox-macos-latest`. Its team ran
+`patrol_test/example_test.dart` from this repository there on an iPhone simulator
+with iOS 27.2: two tests passed and one is marked as skipped in the file. Run
+Android emulators elsewhere, because virtualization is not available in its jobs.
+
 ### Other
 
 There are many more CI/CD platforms. Some of the most popular include
@@ -166,6 +172,7 @@ you used these platforms, we (and other Patrol users) will be happy to hear
 about your experiences!
 
 [github actions]: https://github.com/features/actions
+[xenobox]: https://docs.xenobox.dev/quickstart
 [aws device farm]: https://aws.amazon.com/device-farm
 [emulator.wtf]: https://emulator.wtf
 [emulator.wtf pricing]: https://emulator.wtf/pricing
