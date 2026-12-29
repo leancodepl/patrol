@@ -66,7 +66,7 @@ The timeout can be configured globally:
 ```dart
 patrolWidgetTest(
   'logs in successfully',
-  config: PatrolTestConfig(findTimeout: Duration(seconds: 10)),
+  config: PatrolTesterConfig(visibleTimeout: Duration(seconds: 10)),
   ($) async {
   // your test code
   },
@@ -76,7 +76,7 @@ patrolWidgetTest(
 You can also change the timeout ad-hoc:
 
 ```dart
-await $(#addComment).tap(findTimeout: Duration(seconds: 30));
+await $(#addComment).tap(visibleTimeout: Duration(seconds: 30));
 ```
 
 ### You gotta pump it up! But which one to use?
@@ -93,22 +93,23 @@ loader (or other animation) finishes. Pumping mechanism does exactly this - it
 renders consecutive frames on the screen. For how long, exactly? Usually, we
 want to pump frames as long as they come. That's what [pumpAndSettle()] does.
 
-`pumpAndSettle()` method is called by default inside all actions that can be
+`pumpAndTrySettle()` method is called by default inside all actions that can be
 performed while testing - tapping, scrolling, entering text, and so on. You can
 change that by setting the `settlePolicy` argument:
 
 ```dart
 await $('Delete account').tap(settlePolicy: SettlePolicy.settle);
-await $('Confirm').tap(settlePolicy: SettlePolicy.pump);
+await $('Confirm').tap(settlePolicy: SettlePolicy.noSettle);
 ```
 
-`SettlePolicy` is an `enum` with 3 values. The default is `SettlePolicy.settle`
-but you can change it to `pump` or `trySettle`. Those values map to methods like this:
+`SettlePolicy` is an `enum` with 3 values. The default is
+`SettlePolicy.trySettle` but you can change it to `settle` or `noSettle`. Those
+values map to methods like this:
  - `noSettle` -> `pump()`,
  - `trySettle` -> `pumpAndTrySettle()`,
  - `settle` -> `pumpAndSettle()`.
 
-While `settle` and `pump` simply refer to Flutter's built-in methods,
+While `settle` and `noSettle` simply refer to Flutter's built-in methods,
 `trySettle` is available only in Patrol. How is it different from other ones?
 
 `pumpAndTrySettle()` is pretty much like `pumpAndSettle()`, the only difference
@@ -130,8 +131,7 @@ seconds by default), but if after that time there is still something new to
 render - do nothing and continue the test.
 
 We recommend using `pumpAndTrySettle()`, because it works with both kinds of
-animations - finite and infinite. This settle policy will be new default in
-future Patrol releases.
+animations - finite and infinite. That's why it is the default settle policy.
 
 ### How does `scrollTo()` work?
 
