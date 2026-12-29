@@ -4,6 +4,7 @@ import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/crossplatform/app_options.dart';
+import 'package:patrol_cli/src/crossplatform/video_recording_config.dart';
 import 'package:patrol_cli/src/devices.dart';
 import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
@@ -51,6 +52,27 @@ class TestWithoutBuildingCommand extends PatrolCommand {
 
     usesAndroidOptions();
     argParser
+      ..addFlag(
+        'record-video',
+        help: 'Record a video of each test case on an Android emulator.',
+      )
+      ..addOption(
+        'video-output-dir',
+        help:
+            'Directory to save recorded videos. '
+            'Defaults to <test-directory>/videos.',
+        valueHelp: 'path/to/videos',
+      )
+      ..addOption(
+        'video-size',
+        help: 'Video recording size (e.g., 1280x720). Android only.',
+        valueHelp: '1280x720',
+      )
+      ..addOption(
+        'video-bit-rate',
+        help: 'Video recording bit rate in bits per second. Android only.',
+        valueHelp: '4000000',
+      )
       ..addOption(
         'bundle-id',
         help: 'Bundle identifier of the iOS app under test.',
@@ -137,6 +159,16 @@ class TestWithoutBuildingCommand extends PatrolCommand {
     try {
       switch (device.targetPlatform) {
         case TargetPlatform.android:
+          final videoConfig = boolArg('record-video') && !device.real
+              ? VideoRecordingConfig(
+                  enabled: true,
+                  outputDirectory:
+                      stringArg('video-output-dir') ??
+                      '${config.testDirectory}/videos',
+                  size: stringArg('video-size'),
+                  bitRate: intArg('video-bit-rate'),
+                )
+              : null;
           await _androidTestBackend.executeWithoutBuilding(
             AndroidAppOptions(
               flutter: flutterOpts,
@@ -153,6 +185,7 @@ class TestWithoutBuildingCommand extends PatrolCommand {
             hideTestSteps: hideTestSteps,
             clearTestSteps: clearTestSteps,
             onlyTests: onlyTests,
+            videoConfig: videoConfig,
           );
         case TargetPlatform.iOS:
           await _iosTestBackend.execute(

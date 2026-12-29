@@ -61,6 +61,22 @@ void main() {
       );
     });
 
+    test('test-without-building parses emulator video recording options', () {
+      final parser = commandRunner.commands['test-without-building']!.argParser;
+      expect(parser.parse([])['record-video'], isFalse);
+
+      final args = parser.parse([
+        '--record-video',
+        '--video-output-dir=build/videos',
+        '--video-size=1280x720',
+        '--video-bit-rate=4000000',
+      ]);
+      expect(args['record-video'], isTrue);
+      expect(args['video-output-dir'], 'build/videos');
+      expect(args['video-size'], '1280x720');
+      expect(args['video-bit-rate'], '4000000');
+    });
+
     test('shows update message with compatibility warning when needed', () async {
       // Set up a compatibility list where patrol 3.17.0 is compatible only up to patrol_cli 3.8.0.
       versionCompatibilityList
