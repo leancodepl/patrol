@@ -4,6 +4,7 @@
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
+- `web_runner` launches the browser engine set by `patrol test --web-browser` (Chromium by default).
 - Fix `patrol develop` never reporting the end of a run, so `patrol mcp` waited for it until the timeout,
   when the file ends with skipped tests, a skipped group or a test that is not a `patrolTest`, or
   skips every test. The last test that runs reports the end, and a test whose `setUp` throws or a
