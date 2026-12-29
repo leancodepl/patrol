@@ -20,6 +20,9 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 5));
     // Open the search modal and type a query into its input field.
     await $.platform.mobile.tap(
+      // On iOS, match only the label: `Selector(text:)` would also match the
+      // title, value or placeholder of other elements in the webview.
+      // ignore: patrol_lints/prefer_cross_platform_selector
       MobileSelector(
         android: AndroidSelector(text: 'Open Search'),
         ios: IOSSelector(label: 'Open Search'),
@@ -40,6 +43,8 @@ void main() {
     await $.platform.mobile.tap(patrolMcpResult);
     await Future<void>.delayed(const Duration(seconds: 5));
     await $.platform.mobile.waitUntilVisible(
+      // On iOS, match only the label, as above.
+      // ignore: patrol_lints/prefer_cross_platform_selector
       MobileSelector(
         android: AndroidSelector(
           text: 'AI-powered test automation with Patrol MCP server',
