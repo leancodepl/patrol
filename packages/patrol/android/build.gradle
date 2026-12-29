@@ -25,7 +25,8 @@ def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0
 // AGP < 9 always uses KGP regardless of the flag. This plugin supports both paths.
 def usesBuiltInKotlin = project.findProperty("android.builtInKotlin") == "true"
 if (agpMajor < 9 || !usesBuiltInKotlin) {
-    apply plugin: "kotlin-android"
+    // Flutter's Gradle scanner treats an apply plugin declaration as unconditional.
+    pluginManager.apply("kotlin-android")
 }
 
 apply plugin: "org.jlleitschuh.gradle.ktlint"
