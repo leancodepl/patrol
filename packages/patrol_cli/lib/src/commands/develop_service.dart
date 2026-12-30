@@ -674,6 +674,7 @@ class DevelopService {
       scheme: options.buildMode.createScheme(iosFlavor),
       configuration: options.buildMode.createConfiguration(iosFlavor),
       simulator: !device.real,
+      simulatorId: device.real ? null : device.id,
       osVersion: options.iosVersion ?? 'latest',
       appServerPort: options.appServerPort,
       testServerPort: options.testServerPort,

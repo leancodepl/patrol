@@ -371,6 +371,39 @@ void main() {
       expect((await built.future).emitTestManifest, isTrue);
     });
 
+    for (final (real, simulatorId) in [(false, 'UDID'), (true, null)]) {
+      test('builds iOS with simulatorId $simulatorId when the device is '
+          '${real ? 'physical' : 'a simulator'}', () async {
+        when(
+          () => deviceFinder.find(
+            any(),
+            flutterCommand: any(named: 'flutterCommand'),
+          ),
+        ).thenAnswer(
+          (_) async => [
+            Device(
+              name: 'iPhone 15',
+              id: 'UDID',
+              targetPlatform: TargetPlatform.iOS,
+              real: real,
+            ),
+          ],
+        );
+        when(
+          () => iosTestBackend.getInstalledAppsEnvVariable(any()),
+        ).thenAnswer((_) async => '');
+
+        final built = Completer<IOSAppOptions>();
+        when(() => iosTestBackend.build(any())).thenAnswer((invocation) async {
+          built.complete(invocation.positionalArguments.first as IOSAppOptions);
+        });
+
+        buildService().run(options).ignore();
+
+        expect((await built.future).simulatorId, simulatorId);
+      });
+    }
+
     test('--no-emit-test-manifest overrides the pubspec value', () async {
       enableManifestInPubspec();
 

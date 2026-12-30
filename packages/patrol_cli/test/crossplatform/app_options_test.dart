@@ -568,6 +568,36 @@ void main() {
       },
     );
 
+    test('builds for the selected simulator when it is known', () {
+      options = IOSAppOptions(
+        flutter: const FlutterAppOptions(
+          command: flutterCommand,
+          target: 'patrol_test/app_test.dart',
+          buildMode: BuildMode.debug,
+          flavor: null,
+          buildName: null,
+          buildNumber: null,
+          dartDefines: {},
+          dartDefineFromFilePaths: [],
+        ),
+        scheme: 'Runner',
+        configuration: 'Debug',
+        simulator: true,
+        simulatorId: 'SIM-UDID',
+        osVersion: 'latest',
+        testServerPort: 8081,
+        appServerPort: 8082,
+      );
+
+      expect(
+        options.buildForTestingInvocation(),
+        containsAllInOrder([
+          ...['-sdk', 'iphonesimulator'],
+          ...['-destination', 'platform=iOS Simulator,id=SIM-UDID'],
+        ]),
+      );
+    });
+
     group('correctly encodes customized xcodebuild invocation for real device', () {
       const flutterOpts = FlutterAppOptions(
         command: flutterCommand,
