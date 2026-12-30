@@ -57,7 +57,7 @@ class MacOSAutomatorConfig extends MobileAutomatorConfig {
   }) {
     return MacOSAutomatorConfig(
       host: host ?? this.host,
-      port: port ?? this.port,
+      port: port ?? portOverride,
       bundleId: bundleId ?? this.bundleId,
       appName: appName ?? this.appName,
       connectionTimeout: connectionTimeout ?? this.connectionTimeout,
