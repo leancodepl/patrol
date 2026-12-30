@@ -114,11 +114,20 @@ What if we could masquerade our Flutter tests so that from the outside they
 would be truly native? This way we leverage many existing tools while
 maintaining the convenience of writing the tests in pure Dart.
 
-> For example, you can run your Patrol tests directly from Xcode. Xcode knows
-> nothing about Flutter, Dart and Patrol – it only launches your test app.
+> For example, once `patrol build ios` has built your tests, plain
+> `xcodebuild test-without-building` or a device farm can run them. They know
+> nothing about Flutter, Dart and Patrol – they only launch your test app.
 > Flutter tests are then run inside the test app and the results are reported
-> back to Xcode. This way you get the best of both worlds – the maturity of
-> native iOS development and the productivity of Flutter and Dart.
+> back as native XCTest results. This way you get the best of both worlds – the
+> maturity of native iOS development and the productivity of Flutter and Dart.
+
+<Warning>
+  On iOS and macOS, build the tests with the Patrol CLI (`patrol test` or
+  `patrol build`). Xcode and plain `xcodebuild` can't build them: the CLI first
+  bundles your Dart tests, and it's what turns on Patrol's native code. If you
+  build `RunnerUITests` without the CLI, its only test,
+  `testBuiltWithoutPatrolCli`, fails.
+</Warning>
 
 That's exactly what Patrol does (and what the default [integration_test] package
 does at well, but at a bit smaller scale).
