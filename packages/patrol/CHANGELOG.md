@@ -27,6 +27,10 @@
 - Add native screenshots on iOS: `screenshot_on_failure: true` and `$.takeNativeScreenshot('tag')`
   now work on simulators and physical devices. See the
   [docs](https://patrol.leancode.co/cli-commands/test#on-ios). (#3271)
+- Fix `grantPermissionWhenInUse`, `grantPermissionOnlyThisTime` and `denyPermission` leaving the
+  permission dialog open on slow Android devices, where the system drops a tap that comes before
+  the dialog is drawn. Patrol now checks that the dialog closed, taps again if it didn't, and fails
+  when the dialog stays open. (#3557)
 
 ## 4.12.0
 

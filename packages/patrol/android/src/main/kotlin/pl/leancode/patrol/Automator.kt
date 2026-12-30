@@ -25,6 +25,7 @@ import androidx.test.runner.screenshot.Screenshot
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject
 import androidx.test.uiautomator.UiObject2
@@ -763,7 +764,7 @@ class Automator private constructor() {
         val uiObject = waitForUiObjectByResourceId(*identifiers, timeout = timeoutMillis)
             ?: throw UiObjectNotFoundException("button to allow permission while using")
 
-        uiObject.click()
+        tapUntilPermissionDialogCloses(uiObject)
     }
 
     fun allowPermissionOnce() {
@@ -782,7 +783,7 @@ class Automator private constructor() {
         val uiObject = waitForUiObjectByResourceId(*identifiers, timeout = timeoutMillis)
             ?: throw UiObjectNotFoundException("button to allow permission once")
 
-        uiObject.click()
+        tapUntilPermissionDialogCloses(uiObject)
     }
 
     fun denyPermission() {
@@ -796,7 +797,48 @@ class Automator private constructor() {
         val uiObject = waitForUiObjectByResourceId(*identifiers, timeout = timeoutMillis)
             ?: throw UiObjectNotFoundException("button to deny permission")
 
-        uiObject.click()
+        tapUntilPermissionDialogCloses(uiObject)
+    }
+
+    /**
+     * The button is in the accessibility tree before the dialog is drawn, and Android drops a tap
+     * that comes before the dialog's first frame. The result of [UiObject.click] doesn't tell if
+     * the tap was dropped, so this checks the dialog itself.
+     */
+    private fun tapUntilPermissionDialogCloses(button: UiObject) {
+        val message = getPermissionDialogMessage()
+        val startTime = System.currentTimeMillis()
+
+        do {
+            button.click()
+
+            val tapTime = System.currentTimeMillis()
+            do {
+                // A request for many permissions shows its next dialog with the same button.
+                if (!button.exists() || getPermissionDialogMessage() != message) {
+                    return
+                }
+                delay(ms = 100)
+            } while (System.currentTimeMillis() - tapTime < AutomatorConstants.PERMISSION_DIALOG_CLOSE_TIMEOUT)
+
+            Logger.i("Permission dialog is still open after the tap")
+        } while (System.currentTimeMillis() - startTime < timeoutMillis)
+
+        throw PatrolException("Permission dialog is still open after tapping ${button.selector}")
+    }
+
+    private fun getPermissionDialogMessage(): String? {
+        val identifiers = arrayOf(
+            "com.android.packageinstaller:id/permission_message", // API <= 28
+            "com.android.permissioncontroller:id/permission_message", // API >= 29
+            "android:id/message" // for battery permission
+        )
+
+        return try {
+            identifiers.firstNotNullOfOrNull { uiDevice.findObject(By.res(it))?.text }
+        } catch (e: StaleObjectException) {
+            null
+        }
     }
 
     fun allowPermission() {
