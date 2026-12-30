@@ -11,7 +11,8 @@ class InteractivePrompts {
   /// Prompts the user to select an option from a list.
   ///
   /// Returns the index of the selected option, or null if the user cancels.
-  /// Throws [UnsupportedError] if stdin doesn't have a terminal.
+  /// Throws [UnsupportedError] if stdin doesn't have a terminal, and
+  /// [NoInputException] if stdin ends before an option is selected.
   int? selectFromList<T>({
     required String prompt,
     required List<T> options,
@@ -38,9 +39,14 @@ class InteractivePrompts {
       stdout.write(
         'Please select an option (1-${options.length}, q to quit): ',
       );
-      final input = stdin.readLineSync()?.trim();
+      final line = stdin.readLineSync();
+      if (line == null) {
+        stdout.writeln();
+        throw const NoInputException();
+      }
 
-      if (input == null || input.isEmpty) {
+      final input = line.trim();
+      if (input.isEmpty) {
         _logger.warn('Please enter a valid option.\n');
         continue;
       }
@@ -60,4 +66,12 @@ class InteractivePrompts {
       return selection - 1; // Convert to 0-based index
     }
   }
+}
+
+/// Thrown by [InteractivePrompts] when stdin ends before the user answers.
+class NoInputException implements Exception {
+  const NoInputException();
+
+  @override
+  String toString() => 'NoInputException: stdin ended before an answer';
 }
