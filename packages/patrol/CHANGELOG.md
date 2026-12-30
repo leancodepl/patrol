@@ -1,13 +1,13 @@
-## Unreleased
+## 5.0.0-dev.4
 
 - Fix `RunnerUITests` failing to build on iOS and macOS without the patrol CLI, for example from Xcode
   or with `xcodebuild build-for-testing`: `FULL_ISOLATION` and `CLEAR_PERMISSIONS` were undeclared, and
   Patrol's native classes, such as `PatrolServer`, were missing. Both flags are now off unless set. As
   Patrol's native code is built only by the CLI, a runner built without it has a single test that fails
-  and says so. Requires the next `patrol_cli` 5.0 version. (#3564)
+  and says so. Requires `patrol_cli` 5.0.0-dev.4. (#3564)
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
-  dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
+  dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3551)
 - Replace `custom_lint` with `leancode_lint` 28, which runs as an analyzer plugin, and fix the new lint warnings. No behavior changes. (#3523)
 
 ## 5.0.0-dev.3
