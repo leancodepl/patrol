@@ -388,3 +388,7 @@ the Inbox before 5.0.0 is released.
   `PATROL_FARM_COVERAGE_PACKAGES` and `PATROL_FARM_COVERAGE_FORCE_COMPILE`. The `PATROL_BS_COVERAGE*`
   names still work; switch when convenient. Coverage log lines now start with `DeviceFarmCoverage:`
   instead of `BrowserStackCoverage:` / `BS coverage:`, so update scripts that grep the device log.
+- #3564, `patrol` (iOS/macOS): `RunnerUITests` built without the patrol CLI (from Xcode or with plain
+  `xcodebuild`) builds, but can't run Patrol tests: its only test fails and says to use `patrol test` or
+  `patrol build`. Update `patrol_cli` together with `patrol`: with an older CLI, that failing test is
+  all that runs. Apps need no change.

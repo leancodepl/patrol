@@ -7,6 +7,16 @@
 //  5. Copy the macro back here
 //  6. Go back to using a macro in RunnerUITests.m
 
+// Set by patrol_cli from `--full-isolation`; off when built without it.
+#ifndef FULL_ISOLATION
+#define FULL_ISOLATION 0
+#endif
+
+// Set by patrol_cli from `--clear-permissions`; off when built without it.
+#ifndef CLEAR_PERMISSIONS
+#define CLEAR_PERMISSIONS 0
+#endif
+
 // Set by patrol_cli from `screenshot_on_failure`; off when built without it.
 #ifndef PATROL_SCREENSHOT_ON_FAILURE
 #define PATROL_SCREENSHOT_ON_FAILURE 0
@@ -268,6 +278,9 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
 // one subclass per Dart test file with real test_ methods, and this class runs
 // none. Without it, this class asks the app for its Dart tests at runtime and
 // registers one dynamic method per test, reported as a native XCTest result.
+#if !PATROL_ENABLED
+#define PATROL_INTEGRATION_TEST_IOS_RUNNER(__test_class) PATROL_RUNNER_WITHOUT_CLI(__test_class)
+#else
 #define PATROL_INTEGRATION_TEST_IOS_RUNNER(__test_class)                                                            \
   @interface __test_class : XCTestCase                                                                              \
   @property(class, strong, nonatomic, readonly) NSArray<NSString *> *selectedTestNames;                             \
@@ -733,6 +746,7 @@ static inline void PatrolWithoutQuiescenceWait(void (^block)(void)) {
   }                                                                                                                 \
                                                                                                                     \
   @end
+#endif
 
 // Deprecated: the runner above handles build-time discovery too. Kept so that
 // RunnerUITests.m files set up for build-time discovery in Patrol 4.x still compile.
