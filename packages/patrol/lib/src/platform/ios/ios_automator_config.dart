@@ -56,7 +56,7 @@ class IOSAutomatorConfig extends MobileAutomatorConfig {
   }) {
     return IOSAutomatorConfig(
       host: host ?? this.host,
-      port: port ?? this.port,
+      port: port ?? portOverride,
       iosInstalledApps: iosInstalledApps ?? this.iosInstalledApps,
       bundleId: bundleId ?? this.bundleId,
       appName: appName ?? this.appName,

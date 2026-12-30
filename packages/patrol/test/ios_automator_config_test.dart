@@ -33,5 +33,21 @@ void main() {
       expect(copy.bundleId, 'com.example.other');
       expect(copy.iosInstalledApps, '["com.example.other"]');
     });
+
+    test('copyWith does not turn the default port into an explicit one', () {
+      const config = IOSAutomatorConfig();
+
+      final copy = config.copyWith(findTimeout: const Duration(seconds: 1));
+
+      expect(copy.portOverride, isNull);
+    });
+
+    test('copyWith keeps an explicit port', () {
+      const config = IOSAutomatorConfig(port: '9000');
+
+      final copy = config.copyWith(findTimeout: const Duration(seconds: 1));
+
+      expect(copy.portOverride, '9000');
+    });
   });
 }
