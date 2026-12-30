@@ -271,6 +271,12 @@ jobs:
             flutter config --enable-swift-package-manager
           else
             flutter config --no-enable-swift-package-manager
+            # RunnerTests always links patrol via SwiftPM, which doesn't resolve
+            # when Flutter uses CocoaPods. The Runner scheme doesn't build it.
+            sed -i.bak \
+              -e '/^[[:space:]]*EE9F4A102D5B8A000000000[12] .* = {$/,/^[[:space:]]*};$/d' \
+              -e '/EE9F4A102D5B8A000000000[123]/d' \
+              Runner.xcodeproj/project.pbxproj
           fi
 
       - name: Generate iOS build files
