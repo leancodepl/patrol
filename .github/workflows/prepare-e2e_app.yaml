@@ -225,7 +225,6 @@ jobs:
             -configuration Debug \
             -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath ../build/ios_unit \
-            OTHER_CFLAGS='$(inherited) -D FULL_ISOLATION=0 -D CLEAR_PERMISSIONS=0' \
           | xcbeautify --renderer github-actions
 
   prepare-flutter:
