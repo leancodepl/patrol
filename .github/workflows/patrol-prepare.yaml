@@ -250,6 +250,82 @@ jobs:
           fi
           "$GITHUB_WORKSPACE/.github/scripts/check-darwin-release-app.sh" "$app"
 
+  ui-tests-build-ios:
+    name: ios RunnerUITests build without patrol CLI (${{ matrix.dependency-manager }})
+    runs-on: macos-26
+
+    strategy:
+      fail-fast: false
+      matrix:
+        dependency-manager: [cocoapods, swiftpm]
+        flutter-version: ['3.50.x']
+        flutter-channel: ['stable']
+
+    defaults:
+      run:
+        working-directory: packages/patrol/example
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: ${{ matrix.flutter-channel }}
+
+      - name: Preload Flutter artifacts
+        run: flutter precache --ios
+
+      - name: Choose the dependency manager
+        run: |
+          if [ '${{ matrix.dependency-manager }}' = swiftpm ]; then
+            flutter config --enable-swift-package-manager
+          else
+            flutter config --no-enable-swift-package-manager
+          fi
+
+      - name: Generate iOS build files
+        run: flutter build ios --config-only --simulator --flavor dev
+
+      # Like a build from Xcode: Patrol's native code isn't built, and the
+      # runner must not need it.
+      - name: Build RunnerUITests with plain xcodebuild
+        working-directory: packages/patrol/example/ios
+        run: |
+          xcodebuild build-for-testing -quiet \
+            -workspace Runner.xcworkspace -scheme dev -configuration Debug-dev \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ../build/ios_without_cli
+
+      # With Patrol's native code, but without the CLI's OTHER_CFLAGS, and then
+      # with them. The assertions check what RunnerUITests.m sees after
+      # `@import patrol;`.
+      - name: Build RunnerUITests with Patrol's native code
+        working-directory: packages/patrol/example/ios
+        env:
+          PATROL_ENABLED: '1'
+        run: |
+          build() {
+            xcodebuild build-for-testing -quiet \
+              -workspace Runner.xcworkspace -scheme dev -configuration Debug-dev \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath ../build/ios_with_native_code \
+              'OTHER_LDFLAGS=$(inherited) -weak_framework XCTest -F$(PLATFORM_DIR)/Developer/Library/Frameworks -L$(PLATFORM_DIR)/Developer/usr/lib' \
+              "$@"
+          }
+
+          runner=RunnerUITests/RunnerUITests.m
+          cp "$runner" "$RUNNER_TEMP/RunnerUITests.m"
+
+          echo '_Static_assert(!FULL_ISOLATION && !CLEAR_PERMISSIONS, "must be off by default");' >> "$runner"
+          build
+
+          cp "$RUNNER_TEMP/RunnerUITests.m" "$runner"
+          echo '_Static_assert(FULL_ISOLATION && CLEAR_PERMISSIONS, "must follow OTHER_CFLAGS");' >> "$runner"
+          build 'OTHER_CFLAGS=$(inherited) -D FULL_ISOLATION=1 -D CLEAR_PERMISSIONS=1'
+
   prepare-published-deps:
     name: Resolve against published dependencies
     runs-on: ubuntu-latest

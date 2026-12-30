@@ -1,7 +1,10 @@
 ## Unreleased
 
-- Fix iOS builds that call `xcodebuild` directly, without `patrol_cli`, failing with undeclared
-  `FULL_ISOLATION` and `CLEAR_PERMISSIONS`. Both are now off unless set. (#3564)
+- Fix `RunnerUITests` failing to build on iOS and macOS without the patrol CLI, for example from Xcode
+  or with `xcodebuild build-for-testing`: `FULL_ISOLATION` and `CLEAR_PERMISSIONS` were undeclared, and
+  Patrol's native classes, such as `PatrolServer`, were missing. Both flags are now off unless set. As
+  Patrol's native code is built only by the CLI, a runner built without it has a single test that fails
+  and says so. (#3564)
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)

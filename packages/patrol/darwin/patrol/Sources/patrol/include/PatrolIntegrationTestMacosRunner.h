@@ -12,6 +12,9 @@
 // one subclass per Dart test file with real test_ methods, and this class runs
 // none. Without it, this class asks the app for its Dart tests at runtime and
 // registers one dynamic method per test, reported as a native XCTest result.
+#if PATROL_NATIVE_CODE_DISABLED
+#define PATROL_INTEGRATION_TEST_MACOS_RUNNER(__test_class) PATROL_RUNNER_WITHOUT_CLI(__test_class)
+#else
 #define PATROL_INTEGRATION_TEST_MACOS_RUNNER(__test_class)                                                       \
   @interface __test_class : XCTestCase                                                                           \
   @end                                                                                                           \
@@ -255,3 +258,4 @@
   }                                                                                                              \
                                                                                                                  \
   @end
+#endif
