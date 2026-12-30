@@ -17,6 +17,7 @@ class PatrolLogReader {
     required this.hideTestSteps,
     required this.clearTestSteps,
     this.hideTestLifecycle = false,
+    this.testFileSuffix = TestEntry.defaultTestFileSuffix,
     this.onLogEntry,
   }) : _scope = scope;
 
@@ -26,6 +27,10 @@ class PatrolLogReader {
   final bool hideTestSteps;
   final bool clearTestSteps;
   final bool hideTestLifecycle;
+
+  /// The project's `patrol.test_file_suffix`, used to recognize the test file
+  /// prefix in test names.
+  final String testFileSuffix;
   final void Function(Entry entry)? onLogEntry;
   final StreamSubscription<void> Function(
     void Function(String) onData, {
@@ -41,7 +46,7 @@ class PatrolLogReader {
 
   /// List of tests entries.
   final List<PatrolSingleTestEntry> _singleEntries = [];
-  final Map<String, List<PatrolSingleTestEntry>> _openEntriesByName = {};
+  final List<PatrolSingleTestEntry> _openEntries = [];
 
   /// List of tests names that were skipped.
   final List<String> _skippedTests = [];
@@ -85,8 +90,9 @@ class PatrolLogReader {
 
   /// Returns `String` that have printed in bullet points name of failed tests
   /// with relative path to file that contains the test.
-  String get failedTestsList =>
-      failedTests.map((e) => '  - ${e.nameWithPath}').join('\n');
+  String get failedTestsList => failedTests
+      .map((e) => '  - ${e.nameWithPathFor(testFileSuffix: testFileSuffix)}')
+      .join('\n');
 
   /// Parse the line from the process output.
   void parse(String line) {
@@ -207,15 +213,12 @@ class PatrolLogReader {
           final singleEntry = PatrolSingleTestEntry(entry);
           _singleEntries.add(singleEntry);
           if (entry.status == TestEntryStatus.start) {
-            final normalizedTestName = _normalizeTestName(entry.name);
-            _openEntriesByName
-                .putIfAbsent(normalizedTestName, () => [])
-                .add(singleEntry);
+            _openEntries.add(singleEntry);
           }
 
           // Print the test entry to the console.
           if (!hideTestLifecycle) {
-            log(entry.pretty());
+            log(entry.pretty(testFileSuffix: testFileSuffix));
           }
 
           // Reset the counters needed for clearing the lines.
@@ -239,7 +242,7 @@ class PatrolLogReader {
           // Print test entry summary to console.
           if (!hideTestLifecycle) {
             log(
-              '${entry.pretty()} '
+              '${entry.pretty(testFileSuffix: testFileSuffix)} '
               '${executionTime != null ? '${AnsiCodes.gray}(${executionTime}s)${AnsiCodes.reset}' : ''}',
             );
           }
@@ -290,32 +293,44 @@ class PatrolLogReader {
     return null;
   }
 
+  /// Takes the oldest open entry that [testName] of a finish entry belongs to.
+  ///
+  /// The first word of a description can look like a file prefix, e.g.
+  /// `unit_test grants permission`, so names are compared as they are before
+  /// comparing them without their prefix.
   PatrolSingleTestEntry? _takeOpenSingleEntry(String testName) {
-    final normalizedTestName = _normalizeTestName(testName);
-    final openEntries = _openEntriesByName[normalizedTestName];
-    if (openEntries == null || openEntries.isEmpty) {
-      return null;
+    final strippedTestName = _stripFilePrefix(testName);
+    final matchers = <bool Function(String startName)>[
+      (startName) => startName == testName,
+      (startName) => startName == strippedTestName,
+      (startName) => _stripFilePrefix(startName) == testName,
+      (startName) => _stripFilePrefix(startName) == strippedTestName,
+    ];
+
+    for (final matches in matchers) {
+      final index = _openEntries.indexWhere((entry) => matches(entry.name));
+      if (index != -1) {
+        return _openEntries.removeAt(index);
+      }
     }
 
-    final singleEntry = openEntries.removeAt(0);
-    if (openEntries.isEmpty) {
-      _openEntriesByName.remove(normalizedTestName);
-    }
-
-    return singleEntry;
+    return null;
   }
 
-  /// Finish entries on web/mobile may contain a prefix, e.g. `web.some_test`
-  /// or `patrol_test.app_test`. This normalizes test names from start
-  /// and finish entries so they can be matched reliably by stripping the prefix.
-  String _normalizeTestName(String testName) {
+  /// Finish entries on web/mobile may contain a prefix, e.g. `web.some_test`,
+  /// `patrol_test.app_test` or, for a top-level test file, `app_test`. This
+  /// returns [testName] without that prefix.
+  String _stripFilePrefix(String testName) {
     final firstSpace = testName.indexOf(' ');
     if (firstSpace == -1) {
       return testName;
     }
 
     final firstToken = testName.substring(0, firstSpace);
-    if (!firstToken.contains('.')) {
+    final fileNameSuffix = TestEntry.fileNameSuffix(testFileSuffix);
+    final hasFileNameSuffix =
+        fileNameSuffix.isNotEmpty && firstToken.endsWith(fileNameSuffix);
+    if (!firstToken.contains('.') && !hasFileNameSuffix) {
       return testName;
     }
 
