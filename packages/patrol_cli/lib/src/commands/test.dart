@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, FileMode;
+import 'dart:io' as io show File;
 
+import 'package:file/file.dart';
 import 'package:glob/glob.dart';
 import 'package:patrol_cli/src/analytics/analytics.dart';
 import 'package:patrol_cli/src/android/android_test_backend.dart';
 import 'package:patrol_cli/src/android/android_test_layout.dart';
+import 'package:patrol_cli/src/base/exceptions.dart';
 import 'package:patrol_cli/src/base/extensions/core.dart';
 import 'package:patrol_cli/src/base/logger.dart';
 import 'package:patrol_cli/src/commands/dart_define_utils.dart';
@@ -22,6 +24,9 @@ import 'package:patrol_cli/src/ios/ios_test_backend.dart';
 import 'package:patrol_cli/src/linux/linux_test_backend.dart';
 import 'package:patrol_cli/src/macos/macos_test_backend.dart';
 import 'package:patrol_cli/src/pubspec_reader.dart';
+import 'package:patrol_cli/src/reuse_build/android_kernel_swapper.dart';
+import 'package:patrol_cli/src/reuse_build/build_reuse.dart';
+import 'package:patrol_cli/src/reuse_build/native_fingerprint.dart';
 import 'package:patrol_cli/src/runner/patrol_command.dart';
 import 'package:patrol_cli/src/test_bundler.dart';
 import 'package:patrol_cli/src/test_finder.dart';
@@ -46,9 +51,11 @@ class TestCommand extends PatrolCommand {
     required this._linuxTestBackend,
     required this._coverageTool,
     required this._webCoverageTool,
+    required BuildReuseTools buildReuseTools,
     required this._analytics,
     required this._logger,
-  }) : _macosTestBackend = macOSTestBackend {
+  }) : _macosTestBackend = macOSTestBackend,
+       _reuse = buildReuseTools {
     usesTargetOption();
     usesDeviceOption();
     usesBuildModeOption();
@@ -76,6 +83,7 @@ class TestCommand extends PatrolCommand {
     usesEmitTestManifestOption();
 
     usesWeb();
+    usesReuseBuildOptions();
 
     argParser.addOption(
       resultsFileOption,
@@ -104,6 +112,7 @@ class TestCommand extends PatrolCommand {
   final LinuxTestBackend _linuxTestBackend;
   final CoverageTool _coverageTool;
   final WebCoverageTool _webCoverageTool;
+  final BuildReuseTools _reuse;
 
   final Analytics _analytics;
   final Logger _logger;
@@ -466,8 +475,22 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       testServerPort: super.testServerPort,
     );
 
+    final reuseFrom = stringArg('reuse-build-from');
+    final reuseBuild = boolArg('reuse-build') || reuseFrom != null;
+    _ReusePlan? reusePlan;
+    if (reuseBuild) {
+      reusePlan = await _planReuse(
+        device: device,
+        flutterOpts: flutterOpts,
+        androidOpts: androidOpts,
+        iosOpts: iosOpts,
+        reuseFrom: reuseFrom,
+      );
+    }
+
     // No need to build web app for testing. It's done in the execute method.
-    if (device.targetPlatform != TargetPlatform.web) {
+    if (device.targetPlatform != TargetPlatform.web &&
+        reusePlan?.artifacts == null) {
       await _build(
         androidOpts,
         iosOpts,
@@ -511,7 +534,22 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
       testDirectory: testDirectory,
       screenshotsOutputDir:
           stringArg('screenshots-output-dir') ?? '$testDirectory/screenshots',
+      reusedBuild: reusePlan?.artifacts,
     );
+
+    // Recorded only now, from the inputs as the build left them: the build
+    // itself can rewrite some (Podfile.lock, Package.resolved), and Gradle's
+    // connected test task packages the APKs again.
+    if (reusePlan case _ReusePlan(:final inputs, recordBuild: true)) {
+      final built = _locateBuilt(inputs, androidOpts, iosOpts);
+      if (built != null) {
+        _reuse.cache.record(
+          inputs,
+          fingerprint: await _reuse.cache.fingerprint(inputs, flutterCommand),
+          artifacts: built.stamped,
+        );
+      }
+    }
 
     // Converted after the run, once the runner has written the raw JS coverage.
     // _execute signals failures via its return value, so failed runs still
@@ -612,6 +650,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     required bool clearTestSteps,
     required String testDirectory,
     required String screenshotsOutputDir,
+    _ReusedBuild? reusedBuild,
   }) async {
     Future<void> Function() action;
     Future<void> Function()? finalizer;
@@ -624,7 +663,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     );
 
     final results = switch (stringArg(resultsFileOption)) {
-      final path? => File(path).openSync(mode: FileMode.append),
+      final path? => io.File(path).openSync(mode: FileMode.append),
       null => null,
     };
     // An entry can still arrive from a log reader after the run returns.
@@ -640,18 +679,31 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
 
     switch (device.targetPlatform) {
       case TargetPlatform.android:
-        action = () => _androidTestBackend.execute(
-          android,
-          device,
-          showFlutterLogs: showFlutterLogs,
-          hideTestSteps: hideTestSteps,
-          flavor: flutterOpts.flavor,
-          clearTestSteps: clearTestSteps,
-          onLogEntry: onLogEntry,
-          videoConfig: videoConfig,
-          pullScreenshots: true,
-          screenshotsOutputDir: screenshotsOutputDir,
-        );
+        final reusedApks = reusedBuild?.apks;
+        action = reusedApks != null
+            ? () => _androidTestBackend.executeReusedBuild(
+                android,
+                device,
+                apks: reusedApks,
+                showFlutterLogs: showFlutterLogs,
+                hideTestSteps: hideTestSteps,
+                clearTestSteps: clearTestSteps,
+                onLogEntry: onLogEntry,
+                videoConfig: videoConfig,
+                screenshotsOutputDir: screenshotsOutputDir,
+              )
+            : () => _androidTestBackend.execute(
+                android,
+                device,
+                showFlutterLogs: showFlutterLogs,
+                hideTestSteps: hideTestSteps,
+                flavor: flutterOpts.flavor,
+                clearTestSteps: clearTestSteps,
+                onLogEntry: onLogEntry,
+                videoConfig: videoConfig,
+                pullScreenshots: true,
+                screenshotsOutputDir: screenshotsOutputDir,
+              );
         if (uninstall) {
           finalizer = () => _androidTestBackend.uninstall(android, device);
         }
@@ -667,6 +719,7 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
           onLogEntry: onLogEntry,
           videoConfig: videoConfig,
           screenshotsOutputDir: screenshotsOutputDir,
+          productsRoot: reusedBuild?.products?.path,
         );
         final bundleId = ios.bundleId;
         if (bundleId != null && uninstall) {
@@ -720,6 +773,211 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
     return allPassed;
   }
 
+  void usesReuseBuildOptions() {
+    argParser
+      ..addFlag(
+        'reuse-build',
+        negatable: false,
+        help:
+            'Skip the native build when only Dart code changed since the last '
+            '--reuse-build run: compile the Dart code and put it into that build. '
+            'The first run builds in full. Android and iOS simulators need a '
+            'debug build, physical iOS devices a release build. Changes to '
+            'native code, plugins, assets declared in pubspec.yaml, the '
+            'Flutter version and native build options are detected and '
+            'trigger a full build.',
+      )
+      ..addOption(
+        'reuse-build-from',
+        help:
+            'Like --reuse-build, but use the build in this directory without '
+            'checking that it matches the project. Android: a directory with '
+            'one app APK and one test APK, e.g. from '
+            '`patrol build android --develop`. iOS: a Build/Products '
+            'directory with the .xctestrun file.',
+        valueHelp: 'path',
+      );
+  }
+
+  /// Decides whether `--reuse-build` can reuse a native build and, if so, compiles
+  /// the Dart code and puts it into a copy of that build.
+  Future<_ReusePlan> _planReuse({
+    required Device device,
+    required FlutterAppOptions flutterOpts,
+    required AndroidAppOptions androidOpts,
+    required IOSAppOptions iosOpts,
+    required String? reuseFrom,
+  }) async {
+    final platform = switch (device.targetPlatform) {
+      TargetPlatform.android => ReusePlatform.android,
+      TargetPlatform.iOS when device.real => ReusePlatform.iosDevice,
+      TargetPlatform.iOS => ReusePlatform.iosSimulator,
+      TargetPlatform.macOS ||
+      TargetPlatform.web ||
+      TargetPlatform.windows ||
+      TargetPlatform.linux => throwToolExit(
+        '--reuse-build supports Android and iOS only.',
+      ),
+    };
+    // Physical iOS devices run release builds (see IOSTestBackend.build).
+    final requiredMode = platform == ReusePlatform.iosDevice
+        ? 'release'
+        : 'debug';
+    if (flutterOpts.buildMode.name != requiredMode) {
+      throwToolExit(
+        '--reuse-build needs a $requiredMode build on '
+        '${platform == ReusePlatform.iosDevice ? 'physical iOS devices' : 'this device'}.',
+      );
+    }
+    // Build-time test discovery generates native test classes, one per Dart
+    // test file. Generate them first, as a build would, so they count as
+    // native inputs: changing a test's body reuses the build, adding or
+    // renaming a test builds in full.
+    if (platform.isIOS) {
+      await _iosTestBackend.prepareTestDiscovery(iosOpts);
+    } else {
+      await _androidTestBackend.prepareTestDiscovery(androidOpts);
+    }
+
+    final inputs = NativeBuildInputs(
+      platform: platform,
+      flavor: flutterOpts.flavor,
+      buildName: flutterOpts.buildName,
+      buildNumber: flutterOpts.buildNumber,
+      appServerPort: super.appServerPort,
+      testServerPort: super.testServerPort,
+      fullIsolation: iosOpts.fullIsolation,
+      clearPermissions: iosOpts.clearIOSPermissions,
+      screenshotOnFailure: iosOpts.screenshotOnFailure,
+      noTreeShakeIcons: flutterOpts.noTreeShakeIcons,
+      emitTestManifest: platform.isIOS
+          ? iosOpts.emitTestManifest
+          : androidOpts.emitTestManifest,
+    );
+
+    final _BuiltArtifacts base;
+    if (reuseFrom != null) {
+      final dir = _reuse.cache.directory.fileSystem.directory(reuseFrom);
+      base = switch (platform) {
+        ReusePlatform.android => _BuiltArtifacts(
+          apks: AndroidApks.fromDirectory(dir),
+        ),
+        ReusePlatform.iosSimulator ||
+        ReusePlatform.iosDevice => _BuiltArtifacts(products: dir),
+      };
+      _logger.info('Reusing the native build in $reuseFrom');
+    } else {
+      final fingerprint = await _reuse.cache.fingerprint(
+        inputs,
+        flutterCommand,
+      );
+      final built = _locateBuilt(inputs, androidOpts, iosOpts);
+      final reason = built == null
+          ? 'no build found'
+          : _reuse.cache.whyNotReusable(
+              inputs,
+              fingerprint: fingerprint,
+              artifacts: built.stamped,
+            );
+      if (built == null || reason != null) {
+        _logger.info(
+          'Building the native app in full ($reason). The next --reuse-build runs '
+          'reuse this build.',
+        );
+        return _ReusePlan(inputs: inputs, recordBuild: true);
+      }
+      base = built;
+      _logger.info('Native inputs unchanged, reusing the last native build');
+    }
+
+    final outputDir = _reuse.cache.outputDirectory(inputs);
+    final _ReusedBuild artifacts;
+    switch (platform) {
+      case ReusePlatform.android:
+        artifacts = _ReusedBuild(
+          apks: await _reuse.androidSwapper.swap(
+            base: base.apks!,
+            kernel: await _androidTestBackend.buildKernel(androidOpts),
+            outputDir: outputDir,
+            javaHome: () => _androidTestBackend.findJavaHome(flutterCommand),
+          ),
+        );
+      case ReusePlatform.iosSimulator:
+        artifacts = _ReusedBuild(
+          products: await _reuse.iosPatcher.swapKernel(
+            products: base.products!,
+            configuration: iosOpts.configuration,
+            kernel: await _iosTestBackend.buildKernel(
+              iosOpts,
+              dartDefines: flutterOpts.dartDefines,
+              appVersion: _pubspecReader.getAppVersion(),
+              defaultFlavor: _pubspecReader.getDefaultFlavor(),
+            ),
+            outputDir: outputDir.childDirectory('Products'),
+          ),
+        );
+      case ReusePlatform.iosDevice:
+        artifacts = _ReusedBuild(
+          products: await _reuse.iosPatcher.swapAppFramework(
+            products: base.products!,
+            configuration: iosOpts.configuration,
+            appFramework: await _iosTestBackend.buildAppFramework(
+              iosOpts,
+              dartDefines: flutterOpts.dartDefines,
+              appVersion: _pubspecReader.getAppVersion(),
+              defaultFlavor: _pubspecReader.getDefaultFlavor(),
+            ),
+            outputDir: outputDir.childDirectory('Products'),
+          ),
+        );
+    }
+    return _ReusePlan(inputs: inputs, artifacts: artifacts);
+  }
+
+  /// The native build Gradle or Xcode last wrote for [inputs], or `null`.
+  _BuiltArtifacts? _locateBuilt(
+    NativeBuildInputs inputs,
+    AndroidAppOptions androidOpts,
+    IOSAppOptions iosOpts,
+  ) {
+    final root = _reuse.cache.directory.parent.parent;
+    switch (inputs.platform) {
+      case ReusePlatform.android:
+        final apks = AndroidApks.locateBuilt(
+          root,
+          layout: androidOpts.testLayout,
+          flavor: inputs.flavor,
+        );
+        return apks == null ? null : _BuiltArtifacts(apks: apks);
+      case ReusePlatform.iosSimulator || ReusePlatform.iosDevice:
+        final sdk = inputs.platform == ReusePlatform.iosDevice
+            ? 'iphoneos'
+            : 'iphonesimulator';
+        final products = root.fileSystem.directory(
+          root.fileSystem.path.join(
+            root.path,
+            IOSTestBackend.productsDirectoryPath,
+          ),
+        );
+        final configDir = products.childDirectory(
+          '${iosOpts.configuration}-$sdk',
+        );
+        if (!configDir.existsSync()) {
+          return null;
+        }
+        final xctestruns = products.listSync().whereType<File>().where((f) {
+          final name = f.basename;
+          return name.endsWith('.xctestrun') &&
+              name.startsWith('${iosOpts.scheme}_') &&
+              name.contains(sdk);
+        }).toList();
+        if (xctestruns.isEmpty) {
+          return null;
+        }
+        return _BuiltArtifacts(products: products, xctestruns: xctestruns);
+    }
+  }
+
   void useCoverageOptions() {
     argParser
       ..addFlag(
@@ -751,4 +1009,41 @@ See https://github.com/leancodepl/patrol/issues/1316 to learn more.
         splitCommas: false,
       );
   }
+}
+
+/// What `--reuse-build` decided: reuse a build ([artifacts] set), or build in full
+/// and record the build ([recordBuild]).
+class _ReusePlan {
+  const _ReusePlan({
+    required this.inputs,
+    this.recordBuild = false,
+    this.artifacts,
+  });
+
+  final NativeBuildInputs inputs;
+  final bool recordBuild;
+  final _ReusedBuild? artifacts;
+}
+
+/// A build with a freshly compiled kernel, ready to run.
+class _ReusedBuild {
+  const _ReusedBuild({this.apks, this.products});
+
+  final AndroidApks? apks;
+  final Directory? products;
+}
+
+/// A native build Gradle or Xcode wrote.
+class _BuiltArtifacts {
+  const _BuiltArtifacts({this.apks, this.products, this.xctestruns = const []});
+
+  final AndroidApks? apks;
+  final Directory? products;
+  final List<File> xctestruns;
+
+  /// Files whose modification times tell whether the build changed.
+  List<FileSystemEntity> get stamped => [
+    if (apks case final apks?) ...[apks.app, apks.test],
+    ...xctestruns,
+  ];
 }

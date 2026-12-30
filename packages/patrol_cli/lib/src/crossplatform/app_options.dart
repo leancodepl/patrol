@@ -438,6 +438,43 @@ class IOSAppOptions {
     ];
   }
 
+  /// Translates these options into the `flutter assemble` invocation that
+  /// builds the `App.framework` (machine code and assets) of a release build
+  /// for physical devices, with the same inputs Xcode passes for it.
+  ///
+  /// [dartDefines] and [defaultFlavor] are the ones
+  /// [toKernelAssembleInvocation] takes.
+  List<String> toAppFrameworkAssembleInvocation({
+    required String outputDir,
+    required String sdkRoot,
+    required String sourceRoot,
+    required Map<String, String> dartDefines,
+    required String? defaultFlavor,
+  }) {
+    return [
+      ...[flutter.command.executable, ...flutter.command.arguments],
+      'assemble',
+      '--no-version-check',
+      '--suppress-analytics',
+      '--output=$outputDir/',
+      '-dTargetPlatform=ios',
+      '-dTargetFile=${flutter.target}',
+      '-dBuildMode=release',
+      if (flutter.flavor ?? defaultFlavor case final flavor?)
+        '-dFlavor=$flavor',
+      '-dConfiguration=$configuration',
+      '-dIosArchs=arm64',
+      '-dSdkRoot=$sdkRoot',
+      '-dTreeShakeIcons=${!flutter.noTreeShakeIcons}',
+      '-dTrackWidgetCreation=false',
+      '-dDartObfuscation=false',
+      '-dAction=build',
+      '--DartDefines=${encodeDartDefines(dartDefines)}',
+      '-dSrcRoot=$sourceRoot',
+      'release_ios_bundle_flutter_assets',
+    ];
+  }
+
   /// Translates these options into a proper `xcodebuild build-for-testing`
   /// invocation.
   List<String> buildForTestingInvocation() {
