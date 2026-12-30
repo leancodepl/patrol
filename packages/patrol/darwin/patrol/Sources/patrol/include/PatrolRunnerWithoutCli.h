@@ -1,9 +1,6 @@
-// The test runner used when the app is built without the patrol CLI. Patrol's native code is not built then (see
-// Package.swift and patrol.podspec), so this runner must not reference it. RunnerUITests still builds, and its test
-// fails with an explanation.
-//
-// PATROL_NATIVE_CODE_DISABLED selects it. It is set by include_without_cli/patrol.h with SwiftPM, and by patrol.podspec
-// with CocoaPods.
+// The test runner used when RunnerUITests is built without the patrol CLI, which defines PATROL_ENABLED. Patrol's
+// native code is not built then (see Package.swift and patrol.podspec), so this runner must not reference it.
+// RunnerUITests still builds, and its test fails with an explanation.
 #define PATROL_RUNNER_WITHOUT_CLI(__test_class)                                                                 \
   @interface __test_class : XCTestCase                                                                          \
   @end                                                                                                          \

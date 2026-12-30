@@ -74,9 +74,7 @@ let package = Package(
       dependencies: [.product(name: "FlutterFramework", package: "FlutterFramework")]
         + (patrolEnabled ? ["PatrolImpl"] : []),
       path: "Sources/patrol",
-      // SwiftPM can't pass a define to RunnerUITests, so the headers differ: these
-      // make the runner macros build without PatrolImpl.
-      publicHeadersPath: patrolEnabled ? "include" : "include_without_cli",
+      publicHeadersPath: "include",
       cSettings: patrolEnabled ? [.define("PATROL_ENABLED", to: "1")] : []
     ),
   ]

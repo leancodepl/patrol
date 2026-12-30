@@ -24,9 +24,7 @@ Runs tests that use flutter_test and patrol APIs as native macOS / iOS integrati
   #  - patrol.h: SwiftPM umbrella with ObjC stubs for PatrolImpl @objc types.
   #    Under CocoaPods the Swift sources are in the same module, so those stubs
   #    would duplicate the generated interfaces.
-  #  - include_without_cli: SwiftPM headers for builds without the patrol CLI,
-  #    see user_target_xcconfig below for CocoaPods.
-  s.exclude_files = 'patrol/Sources/patrol/include/module.modulemap', 'patrol/Sources/patrol/include/patrol.h', 'patrol/Sources/patrol/include_without_cli/**/*'
+  s.exclude_files = 'patrol/Sources/patrol/include/module.modulemap', 'patrol/Sources/patrol/include/patrol.h'
   s.ios.dependency 'Flutter'
   s.osx.dependency 'FlutterMacOS'
   s.ios.deployment_target = '13.0'
@@ -62,12 +60,6 @@ Runs tests that use flutter_test and patrol APIs as native macOS / iOS integrati
     'PATROL_EXCLUDED_SOURCES_' => '*.swift *.c *.lproj *.strings *.xcprivacy *-dummy.m',
     'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) $(PATROL_DEFINES_$(PATROL_ENABLED))',
     'PATROL_DEFINES_1' => 'PATROL_ENABLED=1',
-  }
-  # RunnerUITests sees this define, so without PATROL_ENABLED the runner macros
-  # don't use the Swift classes that aren't built.
-  s.user_target_xcconfig = {
-    'GCC_PREPROCESSOR_DEFINITIONS' => '$(inherited) $(PATROL_RUNNER_DEFINES_$(PATROL_ENABLED))',
-    'PATROL_RUNNER_DEFINES_' => 'PATROL_NATIVE_CODE_DISABLED=1',
   }
   s.swift_version = '5.0'
 end
