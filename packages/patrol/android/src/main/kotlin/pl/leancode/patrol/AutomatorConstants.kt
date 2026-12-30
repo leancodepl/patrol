@@ -10,6 +10,11 @@ object AutomatorConstants {
     const val PERMISSION_DIALOG_WAIT_TIMEOUT = 2000L
 
     /**
+     * Timeout for waiting for permission dialog to close after a tap, before tapping again (in milliseconds)
+     */
+    const val PERMISSION_DIALOG_CLOSE_TIMEOUT = 2000L
+
+    /**
      * Resource ID for emulator camera shutter button
      * Used on Android emulator devices
      */
