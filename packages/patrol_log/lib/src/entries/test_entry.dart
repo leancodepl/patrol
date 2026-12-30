@@ -87,27 +87,33 @@ class TestEntry extends Entry {
     if (firstSpace == -1) {
       return false;
     }
-    final firstToken = name.substring(0, firstSpace);
     final suffix = fileNameSuffix(testFileSuffix);
     // A suffix like `.dart` leaves nothing to tell a file prefix apart.
-    return suffix.isNotEmpty && firstToken.endsWith(suffix);
+    return suffix.isNotEmpty && _bundledFileName.endsWith(suffix);
   }
 
   /// Returns the file path of the test, for test files ending with
   /// [testFileSuffix].
   ///
-  /// The file path is the first part of the test name.
-  /// '.' is replaced with '/' to create a valid file path, and the sanitized
-  /// suffix is replaced with [testFileSuffix], e.g. `example_spec` becomes
-  /// `example.spec.dart` for the `.spec.dart` suffix.
+  /// The file path is the first part of the test name. `__` is replaced with
+  /// `/` to create a valid file path, and the sanitized suffix is replaced with
+  /// [testFileSuffix], e.g. `example_spec` becomes `example.spec.dart` for the
+  /// `.spec.dart` suffix.
   String _filePath(String testFileSuffix) {
-    final prefix = name.split(' ').first.replaceAll('.', '/');
-    final base = prefix.substring(
+    final fileName = _bundledFileName;
+    final base = fileName.substring(
       0,
-      prefix.length - fileNameSuffix(testFileSuffix).length,
+      fileName.length - fileNameSuffix(testFileSuffix).length,
     );
-    return '$base$testFileSuffix';
+    return '${base.replaceAll('__', '/')}$testFileSuffix';
   }
+
+  /// The first word of [name] with each `.` turned back into `__`.
+  ///
+  /// `patrol_cli` replaces every `__` with `.` in group names, including one
+  /// that is part of the file name or of the suffix, e.g. `example.spec` for
+  /// `example__spec.dart`.
+  String get _bundledFileName => name.split(' ').first.replaceAll('.', '__');
 
   /// Returns the test name without the file path.
   ///

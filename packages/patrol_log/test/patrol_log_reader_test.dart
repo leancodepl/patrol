@@ -108,7 +108,7 @@ void main() {
       });
     });
 
-    group('_normalizeTestName (via test matching)', () {
+    group('_stripFilePrefix (via test matching)', () {
       late PatrolLogReader reader;
 
       setUp(() async {
@@ -217,6 +217,88 @@ void main() {
           await pumpEventQueue();
 
           expect(reader.totalTests, 1);
+          expect(reader.successfulTests, 1);
+        },
+      );
+
+      for (final startName in ['unit_test grants it', 'example.com loads']) {
+        test(
+          'matches a start entry whose description looks prefixed: $startName',
+          () async {
+            reader
+              ..parse(
+                _patrolLogLine(
+                  _testEntryJson(name: startName, status: 'start'),
+                ),
+              )
+              ..parse(
+                _patrolLogLine(
+                  _testEntryJson(
+                    name: 'flows.example_test $startName',
+                    status: 'success',
+                  ),
+                ),
+              );
+
+            await pumpEventQueue();
+
+            expect(reader.totalTests, 1);
+            expect(reader.successfulTests, 1);
+          },
+        );
+      }
+
+      test(
+        'prefers the exact name over one that matches when stripped',
+        () async {
+          reader
+            ..parse(
+              _patrolLogLine(_testEntryJson(name: 'my test', status: 'start')),
+            )
+            ..parse(
+              _patrolLogLine(
+                _testEntryJson(name: 'unit_test my test', status: 'start'),
+              ),
+            )
+            ..parse(
+              _patrolLogLine(
+                _testEntryJson(
+                  name: 'unit_test my test',
+                  status: 'failure',
+                  error: 'Error',
+                ),
+              ),
+            )
+            ..parse(
+              _patrolLogLine(
+                _testEntryJson(name: 'my test', status: 'success'),
+              ),
+            );
+
+          await pumpEventQueue();
+
+          expect(reader.successfulTests, 1);
+          expect(reader.failedTests.single.name, 'unit_test my test');
+        },
+      );
+
+      test(
+        'matches prefixed start entry to non-prefixed finish entry',
+        () async {
+          reader
+            ..parse(
+              _patrolLogLine(
+                _testEntryJson(name: 'flows.a_test my test', status: 'start'),
+              ),
+            )
+            ..parse(
+              _patrolLogLine(
+                _testEntryJson(name: 'my test', status: 'success'),
+              ),
+            );
+
+          await pumpEventQueue();
+
           expect(reader.successfulTests, 1);
         },
       );

@@ -166,6 +166,25 @@ void main() {
       expect(nameWithPath, contains('/example.spec.dart'));
     });
 
+    // The bundler turns every `__` of a file name into a `.`.
+    for (final (suffix, name, path) in [
+      ('__spec.dart', 'example.spec', '/example__spec.dart'),
+      ('__spec.dart', 'flows.example.spec', '/flows/example__spec.dart'),
+      ('_spec.dart', 'example.spec', '/example__spec.dart'),
+      ('_spec.dart', 'flows._spec', '/flows/_spec.dart'),
+    ]) {
+      test('recognizes $name for the $suffix suffix', () {
+        final entry = TestEntry(
+          name: '$name grants permission',
+          status: TestEntryStatus.success,
+        );
+
+        final nameWithPath = entry.nameWithPathFor(testFileSuffix: suffix);
+        expect(nameWithPath, startsWith('grants permission'));
+        expect(nameWithPath, contains('$path)'));
+      });
+    }
+
     test('keeps the name intact when the suffix is only .dart', () {
       final entry = TestEntry(
         name: 'Sign up full onboarding flow',
