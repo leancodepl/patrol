@@ -7,6 +7,16 @@
 //  5. Copy the macro back here
 //  6. Go back to using a macro in RunnerUITests.m
 
+// Set by patrol_cli from `--full-isolation`; off when built without it.
+#ifndef FULL_ISOLATION
+#define FULL_ISOLATION 0
+#endif
+
+// Set by patrol_cli from `--clear-permissions`; off when built without it.
+#ifndef CLEAR_PERMISSIONS
+#define CLEAR_PERMISSIONS 0
+#endif
+
 // Set by patrol_cli from `screenshot_on_failure`; off when built without it.
 #ifndef PATROL_SCREENSHOT_ON_FAILURE
 #define PATROL_SCREENSHOT_ON_FAILURE 0

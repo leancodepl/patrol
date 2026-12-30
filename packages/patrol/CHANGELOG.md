@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix iOS builds that call `xcodebuild` directly, without `patrol_cli`, failing with undeclared
+  `FULL_ISOLATION` and `CLEAR_PERMISSIONS`. Both are now off unless set. (#2913)
 - Fix permission methods such as `grantPermissionWhenInUse` and `denyPermission` failing on iOS 27.2
   and newer with "Multiple matching elements found", which left the dialog open. The permission
   dialog there lists the same button twice, one inside the other, and Patrol now taps the first. (#3340)
